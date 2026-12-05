@@ -108,6 +108,10 @@ const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').o
 const closeSheet = async page => { await page.keyboard.press('Escape'); await until(async () => !(await sheetOpen(page)), 'the sheet to close'); };
 const more = async (page, name) => { await row(page, name).locator('.more').click(); await until(() => sheetOpen(page), 'the sheet'); };
 const toastUndo = async page => { await page.locator('#toast button').waitFor(); await wait(500); await page.click('#toast button'); };
+// A tick shows on its row at once, and the page is drawn again as soon as the screen has shown it (app.js
+// drawAfterPaint): drawn() waits for that, and tickRow() ticks a row and waits for it.
+const drawn = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r))));
+const tickRow = async (page, name) => { await row(page, name).locator('.tick').click(); await drawn(page); };
 
 async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [], typed = false }) {
   await page.click('text=Plan a trip');
@@ -183,8 +187,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
 
   // Ticking, and it keeps.
   const total = +(await page.locator('.progress p').innerText()).match(/of (\d+)/)[1];
-  await row(page, 'Toothpaste').locator('.tick').click();
-  await row(page, 'Phone charger').locator('.tick').click();
+  await tickRow(page, 'Toothpaste');
+  await tickRow(page, 'Phone charger');
   assert.match(await page.locator('.progress p').innerText(), new RegExp(`^2 of ${total}`));
   assert.equal(await row(page, 'Toothpaste').locator('.tick').getAttribute('aria-checked'), 'true');
   await page.reload();
@@ -289,7 +293,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.locator('.switch input').uncheck();
 
   // Coming home: the hotel checklist first, then only what went, without why it went.
-  await row(page, 'Plug adapter').locator('.tick').click();
+  await tickRow(page, 'Plug adapter');
   assert.match(await row(page, 'Plug adapter').locator('small.why').innerText(), /Type C\/F/, 'going, it says why');
   await page.click('text=Coming home');
   const back = await rowsText(page);
@@ -1170,8 +1174,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await liquids.locator('.bag-note').innerText(), 'In the side pocket');
 
   // Back two days later: three pairs of socks ticked aren't five, so the tick goes, and Undo puts it back.
-  await tick('Socks').click();
-  await tick('Belt').click();
+  await tickRow(page, 'Socks');
+  await tickRow(page, 'Belt');
   assert.equal(await row(page, 'Socks').locator('.name').innerText(), 'Socks ×3');
   await page.click('[aria-label="Edit this trip"]');
   await page.fill('#end', await day(page, 6));
@@ -1190,7 +1194,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.fill('.sheet input[type="text"]', 'Travel umbrella');
   await page.selectOption('.sheet select', { label: '🎒 Day bag' });
   await page.click('.sheet .btn.primary');
-  await tick('Travel umbrella').click();
+  await tickRow(page, 'Travel umbrella');
   const packed = await page.locator('.progress p').innerText();
   await more(page, 'Travel umbrella');
   await page.click('text=Add it to my list for every trip');
@@ -1230,7 +1234,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await said(), 'Warm coat is on the list, in Clothes.');
   await toastUndo(page);
   assert.equal(await row(page, 'Warm coat').count(), 0, 'Undo leaves it off again');
-  await tick('Floss').click();
+  await tickRow(page, 'Floss');
   await page.locator('.bag', { hasText: 'Toiletries bag' }).locator('.bag-head .icon-btn').click();
   await page.click('text=It’s all packed already');
   assert.equal(await said(), 'All 9 in the Toiletries bag are packed.');
@@ -1347,7 +1351,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal((await toasts()).length, n, 'nothing said');
   // Longer, and somewhere else: the socks ticked for the shorter trip come unticked, and what changed waits for that
   // toast's Undo to go.
-  await row(page, 'Socks').locator('.tick').click();
+  await tickRow(page, 'Socks');
   await page.click('[aria-label="Edit this trip"]');
   await page.click('[aria-label="Pick another place"]');
   await page.fill('#where', 'Lisb');
@@ -1413,18 +1417,18 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await addHome('Souvenir mug', '🎒 Day bag');
   assert.equal(await said(), 'Souvenir mug is in the Day bag, to bring home.');
   assert.ok((await rowsText(page)).includes('Belt'), 'the rest still listed');
-  await tick('Souvenir mug').click();
+  await tickRow(page, 'Souvenir mug');
   assert.equal(await tick('Souvenir mug').getAttribute('aria-checked'), 'true');
   await toastUndo(page);
   assert.equal(await row(page, 'Souvenir mug').count(), 0, 'Undo takes it off');
   // With things ticked going, coming home lists only those: something bought there is listed with them.
   await page.click('text=Going');
-  for (const n of ['Belt', 'Shoes']) await tick(n).click();
+  for (const n of ['Belt', 'Shoes']) await tickRow(page, n);
   await page.click('text=Coming home');
   const things = () => page.locator('main .bag:not(.jobs) .name').allInnerTexts();
   await addHome('Maple syrup', '👕 Clothes');
   assert.deepEqual((await things()).sort(), ['Belt', 'Maple syrup', 'Shoes']);
-  await tick('Maple syrup').click();
+  await tickRow(page, 'Maple syrup');
   assert.equal(await tick('Maple syrup').getAttribute('aria-checked'), 'true', 'and tickable');
   // Packed going, then deleted from My list on the trip: it still comes home, and says so.
   const tripAt = page.url();
@@ -1435,7 +1439,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.waitForSelector('.pass h1');
   assert.deepEqual((await things()).sort(), ['Belt', 'Maple syrup', 'Shoes']);
   assert.match(await row(page, 'Belt').innerText(), /No longer on your list/);
-  await tick('Belt').click();
+  await tickRow(page, 'Belt');
   assert.equal(await tick('Belt').getAttribute('aria-checked'), 'true');
   // Something just for this trip, packed going, then put on My list, where it comes one a day: it was packed, so
   // on a trip under way its tick stays, and it comes home too.
@@ -1444,7 +1448,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.fill('.sheet input[type="text"]', 'Wool socks');
   await page.selectOption('.sheet select', { label: '👕 Clothes' });
   await page.click('.sheet .btn.primary');
-  await tick('Wool socks').click();
+  await tickRow(page, 'Wool socks');
   await more(page, 'Wool socks');
   await page.click('text=Add it to my list for every trip');
   assert.equal(await row(page, 'Wool socks').locator('.name').innerText(), 'Wool socks ×3');
@@ -1459,7 +1463,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await toastUndo(page);
   assert.doesNotMatch(await row(page, 'Shoes').innerText(), /Not coming back/, 'Undo brings it back');
   assert.equal(await tick('Shoes').getAttribute('aria-checked'), 'false');
-  await tick('Shoes').click();
+  await tickRow(page, 'Shoes');
   await more(page, 'Shoes');
   await page.click('text=Not bringing it back');
   await toastUndo(page);
@@ -1554,7 +1558,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   // Scrolled back to the start by hand, it stays there when the page is drawn again.
   await strip.evaluate(el => { el.scrollLeft = 0; });
   await until(() => strip.evaluate(el => el.scrollLeft === 0), 'the strip at its start');
-  await row(page, 'Toothbrush').locator('.tick').click();
+  await tickRow(page, 'Toothbrush');
   assert.equal(await row(page, 'Toothbrush').locator('.tick').getAttribute('aria-checked'), 'true');
   assert.equal(await strip.evaluate(el => el.scrollLeft), 0, 'still at its start after a tick');
   await ctx.close();
@@ -2287,7 +2291,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
-  for (const n of ['Toothbrush', 'Floss', 'Phone charger', 'Passport']) await row(page, n).locator('.tick').click();
+  for (const n of ['Toothbrush', 'Floss', 'Phone charger', 'Passport']) await tickRow(page, n);
   assert.match(await page.locator('.progress p').innerText(), /^4 of /);
   const tripAt = page.url();
   // Their own ids, not the starter list's.
@@ -2419,7 +2423,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
   const bag = name => page.locator('.bag', { hasText: name });
-  const top = async name => (await row(page, name).boundingBox())?.y;
+  // Read in one go: the page is drawn again a frame after a tick, and a row found before that and measured after it
+  // would be one that's gone.
+  const top = name => page.evaluate(n => [...document.querySelectorAll('main .bag li.row')].find(li => new RegExp(`^${n}( ×\\d+)?$`).test(li.querySelector('.name').textContent))?.getBoundingClientRect().top, name);
   const tap = async name => { const b = await row(page, name).locator('.tick').boundingBox(); return page.touchscreen.tap(b.x + 40, b.y + b.height / 2); };
   const ticked = () => page.evaluate(() => { const { store } = window.carryOn; const t = Object.values(store.doc.trips)[0]; return Object.keys(t.marks || {}).filter(k => t.marks[k].v === 1).map(k => store.doc.items[k.slice(2)].name).sort(); });
 
@@ -2435,9 +2441,45 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(async () => !(await row(page, 'Razor').count()), 'Hide done to put them away');
   await page.locator('.switch input').uncheck();
 
+  // A tick shows at once on the row tapped, with its bag's count, before the page is drawn again.
+  const inPage = (name, fn) => page.evaluate(([n, fn]) => eval(fn)([...document.querySelectorAll('main li.row')].find(li => li.querySelector('.name').textContent === n)), [name, fn.toString()]);
+  assert.deepEqual(await inPage('Lip balm', li => { li.querySelector('.tick').click(); return [li.isConnected, li.className, li.querySelector('.tick').getAttribute('aria-checked'), li.closest('.bag').querySelector('.count [aria-hidden]').textContent]; }),
+    [true, 'row done just', 'true', '3/9'], 'the tick, on the row tapped, at once');
+  await drawn(page);
+  await tickRow(page, 'Lip balm');
+  // Two taps on the same row before the page is drawn again: ticked, then unticked.
+  await inPage('Toothbrush', li => { li.querySelector('.tick').click(); li.querySelector('.tick').click(); });
+  await drawn(page);
+  assert.deepEqual(await ticked(), ['Floss', 'Razor'], 'two taps on one row in one frame leave it unticked');
+  assert.equal(await row(page, 'Toothbrush').locator('.tick').getAttribute('aria-checked'), 'false');
+  // From the keyboard, the focus stays on the same button through the redraw, so a screen reader says "checked" once
+  // rather than the whole thing again on a new button; a redraw on its own (a forecast, a sync) says nothing.
+  await row(page, 'Toothbrush').locator('.tick').focus();
+  await page.evaluate(() => { window.focusWas = document.activeElement; });
+  await page.keyboard.press('Space');
+  await drawn(page);
+  const same = () => page.evaluate(() => [document.activeElement === window.focusWas, document.activeElement.getAttribute('aria-checked'), document.activeElement.isConnected]);
+  assert.deepEqual(await same(), [true, 'true', true], 'the same button, ticked');
+  await page.evaluate(() => window.carryOn.render());
+  assert.deepEqual(await same(), [true, 'true', true], 'still the same button after a redraw');
+  await page.keyboard.press('Space');
+  await drawn(page);
+  assert.deepEqual(await same(), [true, 'false', true], 'unticked, the same button');
+  // An Undo tapped between a tick and the page drawn again undoes what it says, and the tick stays.
+  await more(page, 'Belt');
+  await page.click('text=Leave it off this trip');
+  await page.locator('#toast button').waitFor();
+  await wait(500);
+  await inPage('Shoes', li => { li.querySelector('.tick').click(); document.querySelector('#toast button').click(); });
+  await drawn(page);
+  assert.equal(await row(page, 'Belt').count(), 1, 'Undo puts the belt back');
+  assert.deepEqual(await ticked(), ['Floss', 'Razor', 'Shoes'], 'and the shoes stay ticked');
+  assert.equal(await row(page, 'Shoes').locator('.tick').getAttribute('aria-checked'), 'true');
+  await tickRow(page, 'Shoes');
+
   // The last thing in a bag: the tick shows where it was tapped, then the bag folds and the next one stays put.
   const docs = bag('Documents and money');
-  for (const n of ['Wallet', 'Keys', 'ID', 'Credit cards']) await row(page, n).locator('.tick').click();
+  for (const n of ['Wallet', 'Keys', 'ID', 'Credit cards']) await tickRow(page, n);
   await row(page, 'Health insurance card').evaluate(el => el.scrollIntoView({ block: 'center' }));
   const next = await top('Underwear');
   await tap('Health insurance card');
@@ -2447,7 +2489,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(async () => /All 5 packed/.test(await docs.innerText()), 'the bag to fold', 3000);
   assert.ok(Math.abs((await top('Underwear')) - next) <= 2, `the next bag stayed put (${next} → ${await top('Underwear')})`);
   // Changing your mind in that moment: the bag waits for the last tap.
-  for (const n of ['Toothbrush', 'Hairbrush or comb', 'Nail clippers', 'Lip balm', 'Glasses or contacts', 'Prescriptions']) await row(page, n).locator('.tick').click();
+  for (const n of ['Toothbrush', 'Hairbrush or comb', 'Nail clippers', 'Lip balm', 'Glasses or contacts', 'Prescriptions']) await tickRow(page, n);
   await row(page, 'Pain reliever').evaluate(el => el.scrollIntoView({ block: 'center' }));
   await tap('Pain reliever');
   await wait(300);
@@ -2459,7 +2501,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.doesNotMatch(await bag('Toiletries bag').innerText(), /All 9 packed/, 'still open after the first tap’s moment');
   await until(async () => /All 9 packed/.test(await bag('Toiletries bag').innerText()), 'the bag to fold');
   // From the keyboard, the bag's fold button takes the focus once it folds.
-  for (const n of ['Phone charger', 'Headphones', 'Laptop and charger', 'Watch charger', 'Power bank']) await row(page, n).locator('.tick').click();
+  for (const n of ['Phone charger', 'Headphones', 'Laptop and charger', 'Watch charger', 'Power bank']) await tickRow(page, n);
   await row(page, 'Car charger').locator('.tick').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.evaluate(() => document.activeElement.closest('li')?.querySelector('.name').textContent), 'Car charger');
@@ -2480,7 +2522,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   }, [mode, name]);
   await allBut('go', 'Shoes');
   assert.deepEqual(await toasts(), []);
-  await row(page, 'Shoes').locator('.tick').click();
+  await tickRow(page, 'Shoes');
   assert.deepEqual(await toasts(), ['Everything for Chicago is packed.']);
   assert.equal(await page.locator('.progress p.all').innerText(), 'All packed');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -2488,7 +2530,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.deepEqual(await toasts(), ['Everything for Chicago is packed.'], 'just the once');
   await page.click('text=Coming home');
   await allBut('back', 'Shoes');
-  await row(page, 'Shoes').locator('.tick').click();
+  await tickRow(page, 'Shoes');
   assert.deepEqual((await toasts()).slice(1), ['All back in the bags. Safe trip home.']);
   assert.match(await page.locator('.progress p.all').innerText(), /All back in the bags/);
   // Not when the trip opens already packed.
@@ -2515,7 +2557,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await chips.filter({ hasText: '👕' }).click();
   await atTop('Clothes');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Clothes', 'the focus on its name');
-  await row(page, 'Belt').locator('.tick').click();
+  await tickRow(page, 'Belt');
   assert.equal(await chips.filter({ hasText: '👕' }).getAttribute('aria-label'), 'Clothes, 1 of 8 packed');
   // A bag all packed is ticked.
   await page.locator('.bag', { hasText: 'Electronics' }).locator('.bag-head .icon-btn').click();
@@ -2549,7 +2591,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const switchAt = async () => Math.round((await page.locator('.seg.mode').boundingBox()).y);
   await reopen();
   assert.equal(await page.evaluate(() => scrollY), 0, 'nothing ticked: at the top');
-  await row(page, 'Belt').locator('.tick').click();
+  await tickRow(page, 'Belt');
   await reopen();
   assert.ok(Math.abs(await switchAt() - bar - 8) <= 1, `something ticked: the switch under the top bar (${await switchAt()}, bar ${bar})`);
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'the focus on the trip’s name, as on any screen');
@@ -2589,7 +2631,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
   const wake = () => page.evaluate(() => window.wake.splice(0));
-  const tick = name => row(page, name).locator('.tick').click();
+  const tick = name => tickRow(page, name);
   const away = hidden => page.evaluate(hidden => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     if (hidden) window.held?.release(); // the browser lets go of it while the page is hidden
@@ -2639,7 +2681,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await line.count(), 0);
   assert.equal(await page.locator('main .switch').count(), 1);
   assert.equal(await stamp.count(), 0, 'not packed yet: no stamp');
-  await row(page, 'Shoes').locator('.tick').click();
+  await tickRow(page, 'Shoes');
   // A rubber stamp across the boarding pass, which a screen reader skips: "All packed" says it.
   assert.equal(await stamp.innerText(), 'PACKED');
   assert.equal(await stamp.getAttribute('aria-hidden'), 'true');
@@ -2671,6 +2713,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await clothes.locator('.bag-done').click();
   assert.ok(await clothes.locator('li.row.done').count() > 1, 'Hide done hides nothing while it’s all packed');
   await clothes.locator('li.row.done .tick').first().click();
+  await drawn(page);
   assert.equal(await page.locator('main .switch').count(), 1, 'unticked, Hide done is back');
   // The rest stay for the moment, as after a tick, and then the list closes up around the row unticked.
   assert.ok(await clothes.locator('li.row.done').count() > 1, 'for the moment, the rest stay');
@@ -2743,6 +2786,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.goBack();
   await page.waitForSelector('.pass h1');
   await last.locator('.tick').click();
+  await drawn(page);
   assert.equal(await page.locator('.progress p').innerText(), `All packed but ${jobs} for the morning`);
   await fits(page, 'the trip with the last things out the door');
   // For one trip, from a thing's ⋯: in the morning, or with the rest, and Undo.
@@ -2833,8 +2877,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const marks = id => page.evaluate(([tid, id]) => ['p:', 'x:'].map(k => window.carryOn.store.doc.trips[tid].marks[k + id]?.v ?? null), [tid, id]);
   const ticked = name => row(page, name).locator('.tick').getAttribute('aria-checked');
   const comingHome = async () => { await page.click('.seg.mode >> text=Coming home'); const n = await rowsText(page); await page.click('.seg.mode >> text=Going'); return n; };
-  await row(page, 'Toothbrush').locator('.tick').click();
-  await row(page, 'Toothpaste').locator('.tick').click();
+  await tickRow(page, 'Toothbrush');
+  await tickRow(page, 'Toothpaste');
   await more(page, 'Toothpaste');
   await page.click('#sheet >> text=Buy it there');
   assert.deepEqual(await marks('s-liquids-toothpaste'), [0, 'buy'], 'the tick goes with it');
@@ -2894,7 +2938,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
-  await row(page, 'Toothpaste').locator('.tick').click();
+  await tickRow(page, 'Toothpaste');
   await page.click('main >> text=Copy as text');
   await until(async () => (await page.locator('#toast span').innerText().catch(() => '')) === 'Copied. Paste it into Messages, Keep or Notes.', 'the toast');
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -3332,7 +3376,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     const real = window.realSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) { if (k === 'carry-on') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return real.call(this, k, v); };
   });
-  await row(page, 'Toothbrush').locator('.tick').click();
+  await tickRow(page, 'Toothbrush');
   await line.waitFor();
   const at = await page.evaluate(() => new Date(window.carryOn.store.failing.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
   assert.equal(await line.innerText(), `Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes. Save a backup in Settings.`);
@@ -3364,7 +3408,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Saving works again: the next change saves everything, and the line goes.
   await page.evaluate(() => { Storage.prototype.setItem = window.realSetItem; });
   await page.goto(base + '#/trip/full');
-  await row(page, 'Belt').locator('.tick').click();
+  await tickRow(page, 'Belt');
   await until(async () => (await line.count()) === 0, 'the line to go');
   const saved = await page.evaluate(() => { const { M, R } = window.carryOn, d = M.cleanDoc(JSON.parse(localStorage.getItem('carry-on'))); return [M.bags(d).some(b => b.name === 'Electronics'), d.trips.full.marks['p:s-toiletries-toothbrush']?.v, R.units(d)]; });
   assert.deepEqual(saved, [false, 1, 'C'], 'all of it saved');
@@ -3537,7 +3581,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const a = await phone({ google: g }), b = await phone({ google: g });
   await a.page.click('text=Start with a starter list');
   await planTrip(a.page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
-  await row(a.page, 'Belt').locator('.tick').click();
+  await tickRow(a.page, 'Belt');
   await a.page.goto(base + '#/settings');
   await a.page.click('text=Save to Google Drive');
   await until(async () => g.files().some(f => f.appProperties?.carryon === 'sync' && f.body), 'the file in Drive');
@@ -3556,12 +3600,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await b.page.click('.tag-card');
   assert.equal(await row(b.page, 'Belt').locator('.tick').getAttribute('aria-checked'), 'true', 'the tick came along');
   assert.ok(!(await rowsText(b.page)).includes('Eye mask and earplugs'), 'driving, so no eye mask');
-  await row(b.page, 'Shoes').locator('.tick').click();
+  await tickRow(b.page, 'Shoes');
   await until(() => b.page.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'the second phone to sync');
   await wait(1500);
   // Meanwhile the first phone ticked something else.
   await a.page.goto(base + '#/trip/' + await a.page.evaluate(() => Object.keys(window.carryOn.store.doc.trips)[0]));
-  await row(a.page, 'Wallet').locator('.tick').click();
+  await tickRow(a.page, 'Wallet');
   await wait(1500);
   await a.page.click('#cloud');
   await until(async () => (await row(a.page, 'Shoes').locator('.tick').getAttribute('aria-checked')) === 'true', 'the second phone’s tick on the first');

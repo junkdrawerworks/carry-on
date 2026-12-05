@@ -77,6 +77,7 @@ try { history.scrollRestoration = 'manual'; } catch { /* the browser keeps its o
 addEventListener('scroll', () => { if (shownTrip) tripY = scrollY; }, { passive: true });
 function render() {
   drawn++;
+  drawPending = false;
   const hash = location.hash || '#/';
   if (hash.startsWith('#list=')) { takeLink(hash.slice(6)); return; }
   // Back to a trip that Delete stepped back to: it goes, and Trips takes its place.
@@ -104,8 +105,8 @@ function render() {
   const near = key ? around(byKey(main, key)) : [];
   const caret = was?.selectionStart != null ? [was.selectionStart, was.selectionEnd] : null;
   const typed = moved ? [] : [...main.querySelectorAll('input[data-key]:not([type="checkbox"])')].filter(x => x.value).map(x => [x.dataset.key, x.value]);
-  const nodes = view(page, decodeURIComponent(id));
-  main.replaceChildren(...[nodes].flat(Infinity).filter(Boolean));
+  const nodes = [view(page, decodeURIComponent(id))].flat(Infinity).filter(Boolean);
+  if (moved || !keepTick(was, nodes)) main.replaceChildren(...nodes);
   for (const [k, v] of typed) { const x = byKey(main, k); if (x && !x.value) x.value = v; }
   // The screen's heading names the page in the tab and the history ("Lisbon · Carry On"; Trips and the first screen
   // are plain "Carry On"), and on a new screen the focus goes to it, so a screen reader says where it is.
@@ -144,6 +145,45 @@ function around(el) {
 }
 function focusFirst(keys) {
   for (const k of keys) { const x = byKey(main, k); if (x) { x.focus({ preventScroll: true }); return; } }
+}
+
+// A redraw put off until the screen has shown what a tap did (a tick, a bag folding), so the tap shows at once even
+// on a slow phone with a long list: drawing the whole trip again takes most of a second there. One at a time, and
+// none if the page has been drawn meanwhile.
+let drawPending = false;
+function drawAfterPaint(redraw = render) {
+  drawPending = true;
+  requestAnimationFrame(() => setTimeout(() => { if (drawPending) redraw(); }));
+}
+
+// The tick with the focus stays the same button through a redraw, taking on the new one's state, words and tap, so
+// a screen reader says a tick once ("checked") rather than the whole thing again as the focus lands on a new button,
+// and a redraw that comes on its own (a forecast, a sync) says nothing. Only it and the elements it's in are kept
+// (none of which listens for anything), each with the new one's attributes; everything around them is the new
+// drawing. False, and nothing touched, when the new drawing has no such tick in the same place.
+function keepTick(was, nodes) {
+  if (!was?.matches?.('.tick[data-key]') || !main.contains(was)) return false;
+  const sel = `[data-key="${CSS.escape(was.dataset.key)}"]`;
+  let fresh = null;
+  for (const n of nodes) if ((fresh = n.matches?.(sel) ? n : n.querySelector?.(sel))) break;
+  if (!fresh) return false;
+  const olds = [], news = [];
+  for (let x = was; x && x !== main; x = x.parentElement) olds.unshift(x);
+  for (let x = fresh; x; x = x.parentElement) news.unshift(x);
+  if (olds.length !== news.length || olds.some((x, i) => x.tagName !== news[i].tagName)) return false;
+  let kids = nodes;
+  olds.forEach((o, i) => {
+    const n = news[i], at = kids.indexOf(n);
+    for (const c of [...o.parentNode.childNodes]) if (c !== o) c.remove();
+    o.before(...kids.slice(0, at));
+    o.after(...kids.slice(at + 1));
+    for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+    kids = [...n.childNodes];
+  });
+  was.replaceChildren(...kids);
+  was.onclick = fresh.onclick;
+  return true;
 }
 
 function view(page, id) {
@@ -806,10 +846,13 @@ let lingerT = null, lingerAt = '';
 const LINGER_MS = 1200;
 
 // Things that move, once. render() draws every row and meter afresh, so a transition on them never runs, and an
-// animation on a class that stays would play again on every redraw. So the row just ticked is marked for the one
-// redraw the tick makes (popKey), and each meter starts at the width it was last drawn at, per trip and way of
+// animation on a class that stays would play again on every redraw. So the row just ticked pops as it's ticked, in
+// place, and a redraw while it's popping (the one the tick puts off, say) carries the pop on from where it is rather
+// than starting it again (popKey, popAt); each meter starts at the width it was last drawn at, per trip and way of
 // packing, or per luggage tag, and moves to the new one a frame later.
-let popKey = '';
+let popKey = '', popAt = 0;
+const POP_MS = 260; // css/app.css: tick-pop .26s
+const popping = key => key === popKey && performance.now() - popAt < POP_MS;
 const meterAt = new Map();
 function meter(key, done, total) {
   const now = total ? 100 * done / total : 0, was = meterAt.get(key);
@@ -863,6 +906,9 @@ function jumpTo(id) {
   bag.querySelector('h2')?.focus({ preventScroll: true });
 }
 
+// A bag's count for a screen reader: "3 of 8 packed", "3 of 8 back in", "2 of 6 done".
+const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`;
+
 function bagCard(t, g, mode, hide, why, jobs = false) {
   const b = g.bag, done = g.rows.filter(r => r.done).length, all = done === g.rows.length;
   const held = linger.has(mode + ':' + b.id);
@@ -873,7 +919,7 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
     h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
     b.when?.length ? h('span', { class: 'bag-cond' }, b.when.map(k => R.condInfo(doc(), k)?.icon).join('')) : null,
     h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
-      h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`)),
+      h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, countWords(done, g.rows.length, mode, jobs))),
     b.id !== '_loose' && b.id !== R.LAST.id ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null);
   return h('section', { class: 'bag' + (all ? ' all' : '') + (jobs ? ' jobs' : ''), 'data-bag': b.id },
     head,
@@ -885,8 +931,12 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
 }
 
 function itemRow(t, g, r, mode, whyMap, jobs, hide) {
-  const toggle = () => {
-    const was = (t.marks?.[r.key]?.v || 0) > 0;
+  // The tick shows at once on the row tapped, with its bag's count, and the page is drawn again just after (see
+  // drawAfterPaint). Until then the rows on screen are as drawn before, so what's ticked is read from the trip as it
+  // is now: a second quick tap on the same row unticks it.
+  const toggle = e => {
+    const ticked = k => (doc().trips[t.id]?.marks?.[k]?.v || 0) > 0;
+    const was = ticked(r.key);
     keepAwake(t.id);
     store.apply(d => M.mark(d, t.id, r.key, was ? 0 : 1));
     const bag = mode + ':' + g.bag.id;
@@ -897,14 +947,25 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       if (store.hide && !hide) for (const x of main.querySelectorAll('.row.done .tick')) linger.add(x.dataset.key);
     } else {
       if (hide) linger.add(r.key);
-      if (g.rows.every(x => x === r || x.done)) linger.add(bag);
+      if (g.rows.every(x => ticked(x.key))) linger.add(bag);
     }
     clearTimeout(lingerT);
     lingerT = linger.size ? setTimeout(settle, LINGER_MS) : null;
     lingerAt = r.key;
-    popKey = r.key;
-    render();
-    popKey = '';
+    if (!was) { popKey = r.key; popAt = performance.now(); } else if (popKey === r.key) popKey = '';
+    const li = e?.currentTarget?.closest?.('li.row');
+    if (li?.isConnected) {
+      li.classList.toggle('done', !was);
+      li.classList.toggle('just', !was);
+      e.currentTarget.setAttribute('aria-checked', String(!was));
+      const count = li.closest('.bag')?.querySelector('.bag-head .count'), n = g.rows.filter(x => ticked(x.key)).length;
+      if (count) {
+        count.classList.toggle('all', n === g.rows.length);
+        count.querySelector(':scope > [aria-hidden="true"]').textContent = `${n}/${g.rows.length}`;
+        count.querySelector('.sr-only').textContent = countWords(n, g.rows.length, mode, jobs);
+      }
+      drawAfterPaint();
+    } else render();
   };
   // A screen reader hears the tick by its name and how many ("Socks, 5"), then the lines under it, without the
   // conditions' pictures. Coming home, why each thing went ("Rain likely Fri", "Added for this trip") no longer
@@ -925,12 +986,15 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
     going && r.extra ? line('why', 'Just for this trip') : null,
     r.deleted ? line('why', 'No longer on your list') : null,
   ];
-  return h('li', { class: 'row' + (r.done ? ' done' : '') + (r.done && r.key === popKey ? ' just' : '') + (r.gone ? ' gone' : '') },
-    h('button', { type: 'button', class: 'tick', role: 'checkbox', 'aria-checked': String(r.done), 'data-key': r.key, 'aria-label': r.qty > 1 ? `${r.name}, ${r.qty}` : r.name, 'aria-describedby': lines.join(' ') || null, onclick: toggle },
-      h('span', { class: 'box', html: ICONS.check }),
-      h('span', { class: 'what' },
-        h('span', { class: 'name' }, r.name, r.qty > 1 ? h('span', { class: 'qty' }, ' ×' + r.qty) : null),
-        under)),
+  const pop = r.done && popping(r.key);
+  const tick = h('button', { type: 'button', class: 'tick', role: 'checkbox', 'aria-checked': String(r.done), 'data-key': r.key, 'aria-label': r.qty > 1 ? `${r.name}, ${r.qty}` : r.name, 'aria-describedby': lines.join(' ') || null },
+    h('span', { class: 'box', html: ICONS.check, style: pop ? { animationDelay: `${Math.round(popAt - performance.now())}ms` } : null }),
+    h('span', { class: 'what' },
+      h('span', { class: 'name' }, r.name, r.qty > 1 ? h('span', { class: 'qty' }, ' ×' + r.qty) : null),
+      under));
+  // A property rather than a listener, so a redraw can hand the tick with the focus its new tap (keepTick).
+  tick.onclick = toggle;
+  return h('li', { class: 'row' + (r.done ? ' done' : '') + (pop ? ' just' : '') + (r.gone ? ' gone' : '') }, tick,
     jobs && mode === 'back' ? null : h('button', { type: 'button', class: 'icon-btn more', 'data-key': 'more:' + r.key, 'aria-label': `More for ${r.name}`, html: ICONS.more, onclick: () => itemSheet(t, r, mode, jobs) }));
 }
 

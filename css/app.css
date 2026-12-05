@@ -415,7 +415,8 @@ main > h1 + .card { margin-top: 14px; }
 .tick:focus-visible, .edit-row:focus-visible, .bag-done:focus-visible { outline-offset: -3px; }
 .tick .box {
   flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--ink) 50%, transparent); color: transparent; transition: background .12s, border-color .12s, transform .12s;
+  /* Only the press eases: a tick fills the box at once, on the row tapped (app.js itemRow), and pops. */
+  border: 2px solid color-mix(in srgb, var(--ink) 50%, transparent); color: transparent; transition: transform .12s;
 }
 .tick .box svg { width: 17px; height: 17px; }
 .tick:active .box { transform: scale(.9); }
