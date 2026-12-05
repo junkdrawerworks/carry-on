@@ -140,7 +140,7 @@ function around(el) {
   if (!el) return [];
   const step = list => { const i = list.indexOf(el); return i < 0 ? [] : [...list.slice(i + 1), ...list.slice(0, i).reverse()].map(x => x.dataset.key); };
   const box = el.closest('.bag, .left');
-  const own = !box ? [] : box.dataset.bag ? ['fold:' + box.dataset.bag, 'bagmore:' + box.dataset.bag, 'all-bags'] : ['left'];
+  const own = !box ? [] : box.dataset.bag ? ['fold:' + box.dataset.bag, 'done:' + box.dataset.bag, 'bagmore:' + box.dataset.bag, 'all-bags'] : ['left'];
   return [...(box ? step([...box.querySelectorAll('.rows [data-key]')]) : []), ...own, ...step([...main.querySelectorAll('[data-key]')])];
 }
 function focusFirst(keys) {
@@ -913,9 +913,14 @@ const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'd
 
 function bagCard(t, g, mode, hide, why, jobs = false) {
   const b = g.bag, done = g.rows.filter(r => r.done).length, all = done === g.rows.length;
-  const held = linger.has(mode + ':' + b.id);
-  const open = printing || !all || held || store.isOpen(t.id + ':' + b.id);
-  const rows = g.rows.filter(r => !hide || !r.done || linger.has(r.key));
+  const held = linger.has(mode + ':' + b.id), shown = store.isOpen(t.id + ':' + b.id);
+  const open = printing || !all || held || shown;
+  // With Hide done on, what's packed can still be found: a bag shown from its folded line shows what's in it, and
+  // one partly packed has a line at its foot that shows its packed things on this device ("3 packed · show"), and
+  // folds them away again. A tick by mistake can be unticked there.
+  const peek = hide && (store.isOpen(t.id + ':' + b.id + ':done') || (all && shown && !held));
+  const rows = g.rows.filter(r => !hide || !r.done || linger.has(r.key) || peek);
+  const hidden = hide && !all ? g.rows.length - rows.length : 0;
   const head = h('header', { class: 'bag-head' },
     h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
     h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
@@ -929,7 +934,9 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
     all && !open
       ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { store.setOpen(t.id + ':' + b.id, true); render(); })
       : rows.length ? h('ul', { class: 'rows' }, rows.map(r => itemRow(t, g, r, mode, why, jobs, hide))) : h('p', { class: 'muted small pad' }, 'All done here.'),
-    all && open && !held && !printing ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, 'Fold it up'), e => foldUp(e.currentTarget, t, g, mode, jobs)) : null);
+    all && open && !held && !printing ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, 'Fold it up'), e => foldUp(e.currentTarget, t, g, mode, jobs)) : null,
+    hidden ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, `${hidden} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`, h('span', { class: 'muted' }, ' · show')), () => { store.setOpen(t.id + ':' + b.id + ':done', true); render(); })
+      : peek && !all && done ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, jobs ? 'Hide what’s done' : mode === 'go' ? 'Hide packed' : 'Hide what’s back in'), e => { store.setOpen(t.id + ':' + b.id + ':done', false); holdStill(e.currentTarget.getBoundingClientRect().top, render); }) : null);
 }
 
 // A packed bag folded into one line: "All 8 packed · show".
@@ -940,6 +947,7 @@ const foldedWords = (g, mode, jobs) => [jobs ? `All ${plural(g.rows.length, 'job
 // folds at once, and the trip is drawn again after, as a tick is.
 function foldUp(btn, t, g, mode, jobs) {
   store.setOpen(t.id + ':' + g.bag.id, false);
+  store.setOpen(t.id + ':' + g.bag.id + ':done', false);
   const y = btn.getBoundingClientRect().top;
   btn.closest('.bag')?.querySelector(':scope > .rows, :scope > .pad')?.remove();
   btn.replaceChildren(...foldedWords(g, mode, jobs));
@@ -954,6 +962,8 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
   const toggle = e => {
     const ticked = k => (doc().trips[t.id]?.marks?.[k]?.v || 0) > 0;
     const was = ticked(r.key);
+    // Unticked in a packed bag shown from its folded line, with Hide done on: its packed things stay shown.
+    if (was && hide && g.rows.every(x => ticked(x.key)) && store.isOpen(t.id + ':' + g.bag.id)) store.setOpen(t.id + ':' + g.bag.id + ':done', true);
     keepAwake(t.id);
     store.apply(d => M.mark(d, t.id, r.key, was ? 0 : 1));
     const bag = mode + ':' + g.bag.id;

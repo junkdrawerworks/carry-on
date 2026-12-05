@@ -2738,6 +2738,55 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= With Hide done on, what's packed can be found again =================
+// A tick by mistake goes after the moment, as Hide done says, but the bag's foot says how many it hides and shows
+// them on this device, to untick it; Hide packed folds them away again. A packed bag shown from its folded line shows
+// what's in it too.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  await page.locator('.switch input').check();
+  const line = page.locator('main .bag[data-bag="s-toiletries"] .bag-done');
+  await tickRow(page, 'Floss');
+  assert.equal(await line.count(), 0, 'for the moment the tick stays, and nothing is hidden');
+  await until(async () => !(await row(page, 'Floss').count()), 'the tick to go');
+  assert.equal(await line.innerText(), '1 packed · show');
+  await line.click();
+  assert.equal(await row(page, 'Floss').locator('.tick').getAttribute('aria-checked'), 'true', 'shown again');
+  assert.equal(await line.innerText(), 'Hide packed');
+  await tickRow(page, 'Floss');
+  assert.equal(await row(page, 'Floss').locator('.tick').getAttribute('aria-checked'), 'false', 'unticked');
+  assert.equal(await line.count(), 0, 'nothing packed in it, nothing to show or hide');
+  // While they're showing, what's ticked stays; Hide packed folds it away, keeping the line where it was.
+  await tickRow(page, 'Floss');
+  await tickRow(page, 'Razor');
+  await wait(1500);
+  assert.equal(await row(page, 'Razor').count(), 1, 'showing, a tick stays');
+  await line.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
+  const y = await line.evaluate(el => el.getBoundingClientRect().top);
+  await line.click();
+  assert.equal(await row(page, 'Razor').count(), 0, 'Hide packed hides them');
+  assert.equal(await line.innerText(), '2 packed · show');
+  assert.ok(Math.abs(await line.evaluate(el => el.getBoundingClientRect().top) - y) <= 1, 'the line stays where it was');
+  // This device's, like Hide done: nothing of it goes in the list or to Google Drive.
+  await line.click();
+  assert.ok(await page.evaluate(() => /:done"/.test(localStorage.getItem('carry-on.device')) && !JSON.stringify(window.carryOn.store.doc).includes(':done')), 'kept on this device only');
+  // A packed bag folded into its line shows what's in it, and something unticked there leaves the rest showing.
+  const docs = page.locator('main .bag[data-bag="s-documents"]');
+  await docs.locator('.bag-head .icon-btn').click();
+  await page.click('#sheet >> text=It’s all packed already');
+  await until(async () => /^All 5 packed · show$/.test(await docs.locator('.bag-done').innerText()), 'the bag to fold');
+  await docs.locator('.bag-done').click();
+  assert.equal(await docs.locator('li.row.done').count(), 5, 'shown, its packed things show');
+  await tickRow(page, 'Wallet');
+  await wait(1500);
+  assert.equal(await docs.locator('li.row.done').count(), 4, 'the rest stay');
+  assert.equal(await docs.locator('.bag-done').innerText(), 'Hide packed');
+  await fits(page, 'a trip with a bag’s packed things to show');
+  await ctx.close();
+}
+
 // ================= Fold it up keeps the bag on screen =================
 // At the foot of a long packed bag, Fold it up folds the bag at once into its one line where the button was, with the
 // bag's name just above it, rather than leaving it up past the top of the screen.
