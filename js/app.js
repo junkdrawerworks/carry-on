@@ -114,6 +114,10 @@ function render() {
   // focus goes back to the control with the same key (the one tapped, in Safari), and if that's gone (left off,
   // packed, deleted), to the nearest one still there.
   const was = document.activeElement, onTitle = !moved && was?.tagName === 'H1' && main.contains(was);
+  // With Hide done on, a ticked thing stays while the keyboard is on it (its tick or its ⋯), so the Tab after a tick
+  // goes on to the next thing however long the pause; it goes at the first redraw after the focus moves on. A tap
+  // doesn't show the focus ring (:focus-visible), so what's tapped goes after the moment, as before.
+  kbRow = !moved && main.contains(was) && was.matches(':focus-visible') ? was.closest('li.row')?.querySelector('.tick')?.dataset.key || '' : '';
   const key = moved ? '' : pressedKey(main), fid = !moved && !key && main.contains(was) ? was.id : '';
   const near = key ? around(byKey(main, key)) : [];
   const caret = was?.selectionStart != null ? [was.selectionStart, was.selectionEnd] : null;
@@ -887,6 +891,8 @@ function letSleep() {
 // tap starts the moment again. When it ends, the list closes up around the rows under the finger.
 const linger = new Set(); // 'go:BAGID' or 'back:BAGID' for a bag, a row's mark key for a row
 let lingerT = null, lingerAt = '';
+// The row the keyboard is on, which Hide done keeps (render() sets it): its tick's mark key.
+let kbRow = '';
 const LINGER_MS = 1200;
 
 // Things that move, once. render() draws every row and meter afresh, so a transition on them never runs, and an
@@ -961,7 +967,7 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
   // one partly packed has a line at its foot that shows its packed things on this device ("3 packed · show"), and
   // folds them away again. A tick by mistake can be unticked there.
   const peek = hide && (store.isOpen(t.id + ':' + b.id + ':done') || (all && shown && !held));
-  const rows = g.rows.filter(r => !hide || !r.done || linger.has(r.key) || peek);
+  const rows = g.rows.filter(r => !hide || !r.done || linger.has(r.key) || r.key === kbRow || peek);
   const hidden = hide && !all ? g.rows.length - rows.length : 0;
   const head = h('header', { class: 'bag-head' },
     h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
@@ -1037,7 +1043,9 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
         count.querySelector(':scope > [aria-hidden="true"]').textContent = `${n}/${g.rows.length}`;
         count.querySelector('.sr-only').textContent = countWords(n, g.rows.length, mode, jobs);
       }
-      drawAfterPaint();
+      // A ticked row the keyboard has just left goes in this redraw, so the row ticked stays where it is on the screen.
+      const y = li.getBoundingClientRect().top;
+      drawAfterPaint(kbRow && kbRow !== r.key ? () => holdStill(y, render) : render);
     } else render();
   };
   // A screen reader hears the tick by its name and how many ("Socks, 5"), then the lines under it, without the

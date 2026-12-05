@@ -75,8 +75,10 @@ const browser = await pw.chromium.launch();
 const problems = [];
 const ALLOWED = /^https:\/\/(geocoding-api|api|archive-api)\.open-meteo\.com\/|^https:\/\/(accounts\.google\.com|www\.googleapis\.com)\//;
 
-async function phone({ weather = {}, google = null, sw = 'block', mobile = false, userAgent, init } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: mobile, serviceWorkers: sw, ...(userAgent ? { userAgent } : {}) });
+// desk: a computer instead, 1280 by 800, with a mouse and a keyboard and no touch screen.
+async function phone({ weather = {}, google = null, sw = 'block', mobile = false, desk = false, userAgent, init } = {}) {
+  const screen = desk ? { viewport: { width: 1280, height: 800 } } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true };
+  const ctx = await browser.newContext({ ...screen, isMobile: mobile, serviceWorkers: sw, ...(userAgent ? { userAgent } : {}) });
   if (init) await ctx.addInitScript(init);
   await openMeteo(ctx, weather);
   if (google) await google.install(ctx, { rewrite: { '**/js/sync.js': s => s.replace("['https://carry-on.junkdrawer.works']", `['https://carry-on.junkdrawer.works', '${origin}']`) } });
@@ -2969,6 +2971,57 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await docs.locator('li.row.done').count(), 4, 'the rest stay');
   assert.equal(await docs.locator('.bag-done').innerText(), 'Hide packed');
   await fits(page, 'a trip with a bag’s packed things to show');
+  await ctx.close();
+}
+
+// ================= Packing from the keyboard with Hide done on =================
+// A ticked thing stays while the keyboard is on it, so the Tab after a tick goes on to the next thing however long the
+// pause: a steady Space, then Tab past its ⋯ to the next tick, ticks every thing in turn. It goes once the focus has
+// moved on, and it isn't counted as hidden while it shows. A tap, or a click, still puts it away after the moment.
+{
+  const { ctx, page } = await phone({ desk: true });
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.locator('.switch input').focus();
+  await page.keyboard.press('Space');
+  const bag = page.locator('main .bag[data-bag="s-toiletries"]');
+  const names = await bag.locator('.row .name').allInnerTexts();
+  const ticked = () => page.evaluate(() => { const { store } = window.carryOn, t = Object.values(store.doc.trips)[0]; return Object.keys(t.marks || {}).filter(k => t.marks[k].v === 1).map(k => store.doc.items[k.slice(2)].name); });
+  const focusedName = () => page.evaluate(() => document.activeElement.closest('li.row')?.querySelector('.name')?.textContent);
+  await bag.locator('.tick').first().focus();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Space');
+    await wait(1500);
+    assert.equal(await focusedName(), names[i], `after the moment, still on ${names[i]}`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+  }
+  assert.deepEqual((await ticked()).filter(n => names.includes(n)).sort(), names.slice(0, 5).sort(), 'the first five things, none skipped');
+  assert.equal(await focusedName(), names[5], 'and the focus on the sixth');
+  assert.equal(await row(page, names[4]).count(), 1, 'the fifth still showing till the page is drawn again');
+  assert.equal(await bag.locator('.bag-done').innerText(), '4 packed · show', 'not counted as hidden while it shows');
+  await page.evaluate(() => window.carryOn.render());
+  assert.equal(await row(page, names[4]).count(), 0, 'gone once the focus has moved on');
+  assert.equal(await bag.locator('.bag-done').innerText(), '5 packed · show');
+  assert.equal(await focusedName(), names[5], 'the focus stays on the sixth');
+  // A click puts it away after the moment, as a tap does.
+  await bag.locator('.tick').nth(1).click();
+  const clicked = names[6];
+  assert.equal(await row(page, clicked).locator('.tick').getAttribute('aria-checked'), 'true');
+  await until(async () => !(await row(page, clicked).count()), 'a clicked tick to go after the moment', 4000);
+  await ctx.close();
+}
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  await page.locator('.switch input').check();
+  await row(page, 'Floss').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const b = await row(page, 'Floss').locator('.tick').boundingBox();
+  await page.touchscreen.tap(b.x + 40, b.y + b.height / 2);
+  await wait(300);
+  assert.equal(await row(page, 'Floss').count(), 1, 'a tapped tick stays for the moment');
+  await until(async () => !(await row(page, 'Floss').count()), 'a tapped tick to go after the moment', 4000);
   await ctx.close();
 }
 
