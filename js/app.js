@@ -1000,6 +1000,10 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
     if (was && hide && g.rows.every(x => ticked(x.key)) && store.isOpen(t.id + ':' + g.bag.id)) store.setOpen(t.id + ':' + g.bag.id + ':done', true);
     keepAwake(t.id);
     store.apply(d => M.mark(d, t.id, r.key, was ? 0 : 1));
+    // Unticked till nothing in the bag is packed: there's nothing left to show, so its packed things stop showing,
+    // and the next tick in it goes after the moment, as Hide done says, rather than staying with no word why.
+    const shownKey = t.id + ':' + g.bag.id + ':done';
+    if (was && store.isOpen(shownKey) && !g.rows.some(x => ticked(x.key))) store.setOpen(shownKey, false);
     const bag = mode + ':' + g.bag.id;
     if (was) {
       linger.delete(r.key); linger.delete(bag);

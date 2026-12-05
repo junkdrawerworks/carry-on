@@ -2862,8 +2862,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await tickRow(page, 'Floss');
   assert.equal(await row(page, 'Floss').locator('.tick').getAttribute('aria-checked'), 'false', 'unticked');
   assert.equal(await line.count(), 0, 'nothing packed in it, nothing to show or hide');
-  // While they're showing, what's ticked stays; Hide packed folds it away, keeping the line where it was.
+  // With nothing packed in it the showing is over: the next tick goes after the moment too, as Hide done says.
   await tickRow(page, 'Floss');
+  await until(async () => !(await row(page, 'Floss').count()), 'the next tick to go too');
+  assert.equal(await line.innerText(), '1 packed · show');
+  // While they're showing, what's ticked stays; Hide packed folds it away, keeping the line where it was.
+  await line.click();
   await tickRow(page, 'Razor');
   await wait(1500);
   assert.equal(await row(page, 'Razor').count(), 1, 'showing, a tick stays');
