@@ -489,6 +489,9 @@ main > h1 + .card { margin-top: 14px; }
 @media (hover: hover) { .results button:hover { background: var(--chip); } }
 /* The latest trips' places, to pick with one tap while nothing's typed. */
 .recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+/* A place typed in can be one long word (Llanfairpwllgwyngyll…): its chip breaks it rather than widening the page. */
+.recent li { min-width: 0; max-width: 100%; }
+.recent .chip { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .recent[hidden] { display: none; }
 .where-status { margin: 4px 2px 0; }
 .where-status:empty { margin: 0; }
@@ -506,8 +509,9 @@ main > h1 + .card { margin-top: 14px; }
 .stops { margin: -6px 0 16px; }
 .stop { margin: 0 0 12px 6px; padding: 2px 0 2px 14px; border-left: 3px solid var(--line); }
 .stop .field { margin-bottom: 10px; }
-.stop-night { display: flex; align-items: flex-end; gap: 8px; }
-.stop-night .field { flex: 1; min-width: 0; max-width: 300px; margin-bottom: 0; }
+/* On a narrow phone, Take this stop off goes under the night rather than squeezing the date. */
+.stop-night { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.stop-night .field { flex: 1 1 150px; min-width: 0; max-width: 300px; margin-bottom: 0; }
 .add-stop { border-style: dashed; background: none; }
 
 /* ---------- settings ---------- */
@@ -588,9 +592,11 @@ main > h1 + .card { margin-top: 14px; }
 .sheet-actions .btn.primary { min-width: 120px; }
 .sheet h3:first-of-type { margin-top: 0; }
 .sheet .field { margin-bottom: 14px; }
-/* Under the bag picker: where arrow keys have moved something to. Empty, it takes no room. */
-.moved { margin: -16px 0 0; font-weight: 600; color: var(--ok); }
-.moved:empty { margin-bottom: 8px; }
+/* Under the bag picker: where arrow keys have moved something to. Empty, it takes no room between the buttons, and
+   stays a live region a screen reader listens to (hidden, it wouldn't be). */
+.moved { margin: -2px 0 0; font-weight: 600; color: var(--ok); }
+.moved:empty { position: absolute; }
+.stack > .field { margin-bottom: 0; }
 
 @media (min-width: 720px) {
   /* In the middle of the screen, it fades in where it is. */

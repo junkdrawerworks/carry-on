@@ -649,6 +649,13 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.waitForSelector('#where');
   assert.equal(await page.locator('text=Plan another like this').count(), 0);
   await fits(page, 'Plan a trip with recent places');
+  // A place typed in without a lookup can be one long word, which its chip breaks rather than widen the page.
+  await page.evaluate(() => { const { store, M, D } = window.carryOn, t0 = D.today(); store.apply(d => M.putTrip(d, { id: 'llan', place: { name: 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch', admin: '', country: '', cc: '' }, start: D.add(t0, 70), end: D.add(t0, 72), travel: 'fly', name: '' })); });
+  await page.click('.crumb');
+  await page.click('text=Plan a trip');
+  await page.waitForSelector('#where');
+  assert.match((await recent.allInnerTexts())[0], /^Llanfairpwll/);
+  await fits(page, 'Plan a trip with a long place typed in among the recent ones');
   await ctx.close();
 }
 
@@ -753,6 +760,12 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.click('[aria-label="Edit this trip"]');
   assert.equal(await page.locator('.stop .picked b').innerText(), 'Paris');
   assert.equal(await page.inputValue('.stop input[type=date]'), await day(page, 6));
+  // On a narrow phone (360 wide), Take this stop off goes under the night, leaving the date room to show.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await fits(page, 'Edit trip with a stop, 360 wide');
+  const [date, off] = await Promise.all(['.stop input[type=date]', '.stop .stop-night .btn'].map(s => page.locator(s).boundingBox()));
+  assert.ok(date.width >= 150 && off.y >= date.y + date.height, `the night ${Math.round(date.width)} wide, Take this stop off under it`);
+  await page.setViewportSize({ width: 390, height: 844 });
   // Leave and Back both moved later or both earlier, the stop moves by as many days as Leave did, so London keeps
   // its nights and Paris gains or loses any; with only one moved, or the two moved in opposite directions, or a trip
   // too much shorter to move it, it keeps its night. One picked by hand stays as picked.
@@ -2943,6 +2956,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const said = () => page.locator('#toast span').innerText();
   await page.locator('main .bag', { has: page.locator('h2', { hasText: 'Electronics' }) }).locator('.bag-done').click();
   await more(page, 'Headphones');
+  // The buttons evenly apart, the bag picker among them.
+  const gaps = await page.evaluate(() => { const r = [...document.querySelectorAll('#sheet .stack > *')].map(e => e.getBoundingClientRect()).filter(b => b.height); return r.slice(1).map((b, i) => Math.round(b.top - r[i].bottom)); });
+  assert.deepEqual([...new Set(gaps)], [8], `8 px between each (${gaps})`);
   await page.click('#sheet >> text=Pack it in the morning');
   assert.equal(await said(), 'Headphones waits for the morning, with the last things out the door.');
   // Both packed already, so the group is folded: what's in it, from the trip itself.
