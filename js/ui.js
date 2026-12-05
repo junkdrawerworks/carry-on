@@ -181,7 +181,8 @@ export function pressedKey(box) {
 export const byKey = (box, key) => (key ? box.querySelector(`[data-key="${CSS.escape(key)}"]`) : null);
 
 // ---------- bottom sheet ----------
-// sheet('Title', body => [...nodes]) opens it; the body function gets a close() to call.
+// sheet('Title', body => [...nodes]) opens it; the body function gets a close() to call. The title can be nodes too
+// (a bag's picture, hidden from a screen reader, and its name).
 let onClose = null;
 // The control the sheet was opened from, and on which screen. Closing the sheet puts the focus back on it, but the
 // page is often drawn afresh while the sheet is open, and in Safari it never had the focus, so it's found by its key.

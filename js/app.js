@@ -23,6 +23,9 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // How many a day, in words: "one", "two", "three", then numbers.
 const perDay = n => ['one', 'two', 'three'][(n || 1) - 1] || String(n);
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// A picture and its words on a button or a title, the picture left out for a screen reader, which would read it out
+// ("briefcase Work"). One span, so it lays out as the words did on their own.
+const pic = (icon, words) => h('span', {}, h('span', { 'aria-hidden': 'true' }, icon + ' '), words);
 // A first guess at when a new thing is needed (share.js guess) names only occasions that are here: one deleted since
 // would keep the thing home on every trip. With Swimming deleted, a snorkel comes on every trip, a swimsuit when it's hot.
 const liveOnly = g => ({ ...g, when: (g.when || []).filter(k => R.condInfo(doc(), k)), unless: (g.unless || []).filter(k => R.condInfo(doc(), k)) });
@@ -973,10 +976,13 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
   const peek = hide && (store.isOpen(t.id + ':' + b.id + ':done') || (all && shown && !held));
   const rows = g.rows.filter(r => !hide || !r.done || linger.has(r.key) || r.key === kbRow || peek);
   const hidden = hide && !all ? g.rows.length - rows.length : 0;
+  const forWhat = (b.when || []).map(k => R.condInfo(doc(), k)?.name).filter(Boolean);
   const head = h('header', { class: 'bag-head' },
     h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
     h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
-    b.when?.length ? h('span', { class: 'bag-cond' }, b.when.map(k => R.condInfo(doc(), k)?.icon).join('')) : null,
+    // A bag that comes only for an occasion shows its picture, said in words: "Work bag, for Work".
+    b.when?.length ? [h('span', { class: 'bag-cond', 'aria-hidden': 'true' }, b.when.map(k => R.condInfo(doc(), k)?.icon).join('')),
+      forWhat.length ? h('span', { class: 'sr-only' }, 'for ' + andList(forWhat)) : null] : null,
     h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
       h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, countWords(done, g.rows.length, mode, jobs))),
     b.id !== '_loose' && b.id !== R.LAST.id ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null);
@@ -1225,7 +1231,7 @@ function toList(t, r, bag) {
 function bagSheet(t, g, mode) {
   const b = g.bag, keys = g.rows.map(r => r.key);
   const all = g.rows.every(r => r.done);
-  sheet(`${b.icon} ${b.name}`, close => [
+  sheet(pic(b.icon, b.name), close => [
     h('div', { class: 'stack' },
       h('button', { type: 'button', class: 'btn', onclick: () => {
         close();
@@ -1303,16 +1309,16 @@ function condSheet(id, at = '') {
     const t = doc().trips[id];
     const c = R.conditions(doc(), t);
     sheet('What this trip calls for', () => [
-      h('h3', {}, 'What’s on'),
-      h('div', { class: 'chips pick' }, M.tags(doc()).map(g => {
+      h('h3', { id: 'condTags' }, 'What’s on'),
+      h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'condTags' }, M.tags(doc()).map(g => {
         const on = !!t.set?.[g.id]?.v;
-        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'data-key': 'tag:' + g.id, 'data-k': g.id, 'aria-pressed': String(on), onclick: () => { store.apply(d => M.setCond(d, id, g.id, on ? null : true)); draw(); render(); } }, `${g.icon} ${g.name}`);
+        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'data-key': 'tag:' + g.id, 'data-k': g.id, 'aria-pressed': String(on), onclick: () => { store.apply(d => M.setCond(d, id, g.id, on ? null : true)); draw(); render(); } }, pic(g.icon, g.name));
       })),
       h('p', { class: 'brings muted small' }, brings(new Set(M.tags(doc()).filter(g => t.set?.[g.id]?.v).map(g => g.id)))),
-      h('h3', {}, 'Getting there'),
-      h('div', { class: 'seg' }, M.TRAVEL.map(k => {
+      h('h3', { id: 'condTravel' }, 'Getting there'),
+      h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'condTravel' }, M.TRAVEL.map(k => {
         const info = R.CONDITIONS.find(x => x.k === k);
-        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => M.putTrip(d, { id, travel: k })); draw(); render(); } }, `${info.icon} ${info.name}`);
+        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => M.putTrip(d, { id, travel: k })); draw(); render(); } }, pic(info.icon, info.name));
       })),
       h('h3', {}, 'Place and weather'),
       h('p', { class: 'muted small' }, 'Auto follows the place and the forecast. Yes or No sets it for this trip only.'),
@@ -1610,17 +1616,17 @@ function tripForm(t, again = false) {
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Getting there'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Getting there' }, M.TRAVEL.map(k => {
           const info = R.CONDITIONS.find(x => x.k === k);
-          const b = h('button', { type: 'button', 'aria-pressed': String(st.travel === k), onclick: () => { set('travel', k); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); } }, `${info.icon} ${info.name}`);
+          const b = h('button', { type: 'button', 'aria-pressed': String(st.travel === k), onclick: () => { set('travel', k); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); } }, pic(info.icon, info.name));
           return b;
         }))),
-      h('div', { class: 'field' }, h('span', { class: 'label' }, 'What’s on?'),
-        h('div', { class: 'chips pick' }, M.tags(doc()).map(g => {
+      h('div', { class: 'field' }, h('span', { class: 'label', id: 'whatsOn' }, 'What’s on?'),
+        h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'whatsOn' }, M.tags(doc()).map(g => {
           const b = h('button', { type: 'button', class: 'chip' + (st.tags.has(g.id) ? ' on' : ''), 'aria-pressed': String(st.tags.has(g.id)), onclick: () => {
             if (st.tags.has(g.id)) st.tags.delete(g.id); else st.tags.add(g.id);
             set('tags', st.tags);
             b.classList.toggle('on', st.tags.has(g.id)); b.setAttribute('aria-pressed', String(st.tags.has(g.id)));
             broughtLine.textContent = brings(st.tags);
-          } }, `${g.icon} ${g.name}`);
+          } }, pic(g.icon, g.name));
           return b;
         })),
         broughtLine),
@@ -1631,7 +1637,7 @@ function tripForm(t, again = false) {
             if (dr.picked.has(x.id)) dr.picked.delete(x.id); else dr.picked.add(x.id);
             changed();
             b.classList.toggle('on', dr.picked.has(x.id)); b.setAttribute('aria-pressed', String(dr.picked.has(x.id)));
-          } }, `${bag.icon} ${x.name}`);
+          } }, pic(bag.icon, x.name));
           return b;
         })),
         h('small', { class: 'muted' }, 'Just for that trip. Tap any to bring it again.')) : null,
@@ -1695,7 +1701,7 @@ function listView() {
       h('h2', {}, 'Occasions'),
       h('p', { class: 'muted small' }, 'Pick these when you plan a trip. Things can come along only for some of them.'),
       h('div', { class: 'chips pick' },
-        M.tags(doc()).map(g => h('button', { type: 'button', class: 'chip', 'data-key': 'occ:' + g.id, onclick: () => tagEditor(g) }, `${g.icon} ${g.name}`)),
+        M.tags(doc()).map(g => h('button', { type: 'button', class: 'chip', 'data-key': 'occ:' + g.id, onclick: () => tagEditor(g) }, pic(g.icon, g.name))),
         h('button', { type: 'button', class: 'chip add', 'data-key': 'occ:new', onclick: () => tagEditor(null) }, '+ Add one'))),
     h('section', { class: 'card' },
       h('h2', {}, 'Share or bring in a list'),
@@ -1770,7 +1776,7 @@ function condPicker(picked, { travel = true } = {}) {
       const b = h('button', { type: 'button', class: 'chip' + (picked.has(c.k) ? ' on' : ''), 'aria-pressed': String(picked.has(c.k)), onclick: () => {
         if (picked.has(c.k)) picked.delete(c.k); else picked.add(c.k);
         b.classList.toggle('on', picked.has(c.k)); b.setAttribute('aria-pressed', String(picked.has(c.k)));
-      } }, `${c.icon} ${c.name}`);
+      } }, pic(c.icon, c.name));
       return b;
     })),
   ]));

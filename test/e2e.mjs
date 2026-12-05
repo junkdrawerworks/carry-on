@@ -1282,7 +1282,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.evaluate(() => {
     const { store, M, D, render } = window.carryOn, t0 = D.today();
     const lis = { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, tok = { name: 'Tokyo', admin: 'Tokyo', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.6917 };
-    store.apply(d => M.putTrip(d, { id: 'lis', place: lis, start: D.add(t0, 4), end: D.add(t0, 8), travel: 'fly', name: '' }));
+    store.apply(d => M.setCond(M.putTrip(d, { id: 'lis', place: lis, start: D.add(t0, 4), end: D.add(t0, 8), travel: 'fly', name: '' }), 'lis', 'work', true));
     store.apply(d => M.putTrip(d, { id: 'old1', place: lis, start: D.add(t0, -40), end: D.add(t0, -35), travel: 'fly', name: '' }));
     store.apply(d => M.putTrip(d, { id: 'old2', place: tok, start: D.add(t0, -90), end: D.add(t0, -80), travel: 'train', name: '' }));
     render();
@@ -1310,6 +1310,23 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual(await ax('.pass-top .icon-btn'), { name: 'Edit this trip', description: '' });
   assert.deepEqual(await ax('.wx-at .icon-btn'), { name: 'Look up the weather again', description: '' });
   assert.deepEqual(await ax('.jump .chip'), { name: 'Liquids bag, 0 of 7 packed', description: '' });
+  // The pictures on a bag that comes for an occasion, on a bag's sheet, on the conditions sheet and on Plan a trip
+  // aren't read out ("briefcase"), and the occasions are a group with a name.
+  const spoken = loc => loc.evaluate(el => { const c = el.cloneNode(true); c.querySelectorAll('[aria-hidden="true"]').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); });
+  assert.match(await spoken(page.locator('.bag[data-bag="s-work"] .bag-head')), /^Work bag ?for Work ?\d+ of \d+ packed$/);
+  await page.locator('.bag[data-bag="s-toiletries"] .bag-head .icon-btn').click();
+  await until(() => sheetOpen(page), 'the bag’s sheet');
+  assert.equal((await ax('#sheet')).name, 'TOILETRIES BAG', 'the sheet named without its picture');
+  await closeSheet(page);
+  await page.click('.needs .btn');
+  await until(() => sheetOpen(page), 'the conditions sheet');
+  assert.equal(await page.getByRole('group', { name: 'What’s on', exact: true }).getByRole('button', { name: 'Work', exact: true, pressed: true }).count(), 1);
+  assert.equal(await page.getByRole('group', { name: 'Getting there', exact: true }).getByRole('button', { name: 'Flying', exact: true, pressed: true }).count(), 1);
+  await closeSheet(page);
+  await page.goto(base + '#/new');
+  await page.waitForSelector('main h1');
+  assert.equal(await page.getByRole('group', { name: 'What’s on?', exact: true }).getByRole('button', { name: 'Work', exact: true, pressed: false }).count(), 1, 'Plan a trip’s Work');
+  assert.equal(await page.getByRole('group', { name: 'Getting there', exact: true }).getByRole('button', { name: 'Driving', exact: true }).count(), 1);
   await page.goto(base + '#/list');
   await page.waitForSelector('.jump .chip');
   assert.deepEqual(await ax('.jump .chip'), { name: 'Liquids bag', description: '' }, 'My list’s bag chips too');
