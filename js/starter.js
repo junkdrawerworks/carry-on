@@ -85,12 +85,27 @@ const BAGS = [
     Under the bed and in the closet`],
 ];
 
-export function starterList() {
+// The jobs for when you're home, undoing what leaving the house and a long stay shut down. Not on the starter list
+// itself, so nobody's list gains them unasked: My list offers them under When you're home, as it offers the starter's
+// other checklists to a list without them. A list of kind 'back' with home on (model.js).
+const HOME = [
+  ['home', '🏡', 'Back home', 'back', '', `
+    Thermostat back to normal
+    Water main and water heater back on
+    Mail and deliveries back on
+    Garbage service back on
+    Groceries for the fridge`],
+];
+
+export function starterList() { return listOf(BAGS); }
+export function starterHome() { return listOf(HOME, { home: true }); }
+
+function listOf(defs, extra = {}) {
   const bags = [], items = [];
-  for (const [id, icon, name, kind, extra, lines] of BAGS) {
+  for (const [id, icon, name, kind, more, lines] of defs) {
     // For bags, the fifth field is a note, or for the work bag its condition.
-    const isCond = extra === 'work';
-    bags.push({ id: 's-' + id, name, icon, kind, when: isCond ? [extra] : [], unless: [], note: isCond ? '' : extra });
+    const isCond = more === 'work';
+    bags.push({ id: 's-' + id, name, icon, kind, when: isCond ? [more] : [], unless: [], note: isCond ? '' : more, ...extra });
     for (const line of lines.trim().split('\n')) {
       const [n, when = '', per = '', note = ''] = line.split('|').map(s => s.trim());
       const slug = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

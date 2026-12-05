@@ -6,7 +6,7 @@ import * as W from './weather.js';
 import * as D from './days.js';
 import { store } from './store.js';
 import { drive } from './sync.js';
-import { starterList } from './starter.js';
+import { starterList, starterHome } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText, fitList } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
@@ -30,7 +30,7 @@ const pic = (icon, words) => h('span', {}, h('span', { 'aria-hidden': 'true' }, 
 // would keep the thing home on every trip. With Swimming deleted, a snorkel comes on every trip, a swimsuit when it's hot.
 const liveOnly = g => ({ ...g, when: (g.when || []).filter(k => R.condInfo(doc(), k)), unless: (g.unless || []).filter(k => R.condInfo(doc(), k)) });
 const guessHere = (name, forBag) => liveOnly(guess(name, forBag));
-const BAG_ICONS = ['🧳', '🧴', '🪥', '💊', '🔌', '🛂', '👜', '🎒', '👕', '👟', '💼', '🏋️', '🧸', '🍼', '📷', '🎮', '⛳', '🏕️', '🎿', '🏖️', '🐶', '📚', '🍫', '🏠', '🏨'];
+const BAG_ICONS = ['🧳', '🧴', '🪥', '💊', '🔌', '🛂', '👜', '🎒', '👕', '👟', '💼', '🏋️', '🧸', '🍼', '📷', '🎮', '⛳', '🏕️', '🎿', '🏖️', '🐶', '📚', '🍫', '🏠', '🏨', '🏡'];
 const TAG_ICONS = ['🏷️', '💼', '🏋️', '🏊', '👔', '🥾', '💍', '🎉', '⛳', '🎿', '🏕️', '👶', '🐶', '🎭', '🏖️', '🎸', '🚴', '🎣'];
 
 // ---------- drawing ----------
@@ -830,20 +830,26 @@ function tripView(t) {
   // tapped. Unticking something opens them again, and Hide done goes while there's nothing left to hide.
   const allKey = `${t.id}:bags:${mode}`;
   if (!complete && store.isOpen(allKey)) store.setOpen(allKey, false);
+  // The jobs for when you're home, on Coming home and from the trip's last day on, after the bags (beside Used up, once
+  // it's over): drawn as Coming home draws its jobs, and ticked apart from what's back in the bags, so a tick there is
+  // no moment for the bags (lingering is only for the rest).
+  const homeJobs = p.home.length && (mode === 'back' || today() >= t.end) ? p.home : [];
+  const homeKeys = new Set(homeJobs.flatMap(g => ['back:' + g.bag.id, ...g.rows.map(r => r.key)]));
+  const lingering = [...linger].some(k => !homeKeys.has(k));
   // Printed, every bag shows.
-  const oneLine = !printing && complete && !linger.size && !store.isOpen(allKey);
+  const oneLine = !printing && complete && !lingering && !store.isOpen(allKey);
   const n = D.nights(t.start, t.end);
   const onKeys = Object.keys(c.on).filter(k => c.on[k] && R.condInfo(doc(), k));
   const order = k => { const i = R.CONDITIONS.findIndex(x => x.k === k); return i < 0 ? 100 : i; };
   onKeys.sort((a, b) => order(a) - order(b));
   // Hide done hides nothing while everything is packed, once the moment after the last tick has passed: its switch
   // has gone, so the bags shown from the one line show what's in them, and anything can be unticked.
-  const hide = !printing && store.hide && !(complete && !linger.size);
+  const hide = !printing && store.hide && !(complete && !lingering);
   // Nothing on the trip (no list, a list with nothing in it, or all of it left off or to buy there): no meter, no count,
   // no Hide done and nothing to copy, just why. Going or Coming home stays while the other way has something on it.
   const none = !p.total, neither = none && !R.plan(doc(), t, mode === 'go' ? 'back' : 'go').total;
   // The check pops once nothing is held: usually as the bags fold, or at once when nothing was (a whole bag packed).
-  const pop = !!cheer?.check && !linger.size && !printing;
+  const pop = !!cheer?.check && !lingering && !printing;
   if (pop) cheer.check = false;
   const jobs = p.tasks.map(g => bagCard(t, g, mode, hide, c.why, true));
   return [
@@ -890,7 +896,7 @@ function tripView(t) {
       h('p', { class: complete ? 'all' + (pop ? ' just' : '') : null }, complete ? h('span', { html: ICONS.check }) : null, h('b', {}, packedWords(p, mode)[0]), packedWords(p, mode)[1]),
       complete ? null : h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-key': 'hide', checked: hide, onchange: e => { store.hide = e.target.checked; drawAfterPaint(); } }), h('span', {}, 'Hide done'))),
     // Each bag, in the order they come, with how much of it is done, to go straight to it on a long list.
-    oneLine ? null : jumpRow((mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).map(g => {
+    oneLine ? null : jumpRow([...(mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)), ...homeJobs].map(g => {
       const done = g.rows.filter(r => r.done).length, jobs = g.bag.kind !== 'bag';
       return { bag: g.bag, count: `${done}/${g.rows.length}`, all: done === g.rows.length, said: `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}` };
     }), shownTrip),
@@ -920,6 +926,7 @@ function tripView(t) {
       p.last && !oneLine ? bagCard(t, p.last, mode, hide, c.why) : null,
       mode === 'go' && !oneLine ? jobs : null,
       p.buy.length ? buyThere(t, p.buy) : null,
+      homeJobs.map(g => bagCard(t, g, 'back', hide, c.why, true)),
       usedUpList(t),
       p.left.length || p.leftBags.length ? leftOff(t, p.left, p.leftBags, mode) : null),
     // The whole trip, somewhere else.
@@ -1227,6 +1234,9 @@ const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'd
 // morning, which tripView says.
 function tickWords(t, bagId, mode, jobs, ticked) {
   const trip = doc().trips[t.id], p = trip && R.plan(doc(), trip, mode);
+  // The jobs for when you're home don't finish the trip, so each tick there says how far along they are.
+  const home = p?.home.find(x => x.bag.id === bagId);
+  if (home) { const n = home.rows.filter(r => r.done).length; return n === home.rows.length ? `${home.bag.name} is done.` : `${home.bag.name}: ${n} of ${home.rows.length} done`; }
   const g = p && (mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).find(x => x.bag.id === bagId);
   if (!g || (ticked && p.total && p.done === p.total) || (ticked && p.morning && !jobs && bagId !== R.LAST.id && !g.last)) return '';
   const b = g.bag, n = g.rows.filter(r => r.done).length, of = g.rows.length, going = mode === 'go';
@@ -1313,7 +1323,7 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       linger.delete(r.key); linger.delete(bag);
       // Unticked when everything was packed, with Hide done on but hiding nothing: the rows it hides again stay for
       // the moment, as a tick's does, and then the list closes up around this one.
-      if (store.hide && !hide) for (const x of main.querySelectorAll('.row.done .tick')) linger.add(x.dataset.key);
+      if (store.hide && !hide && !g.home) for (const x of main.querySelectorAll('.row.done .tick')) linger.add(x.dataset.key);
     } else {
       if (hide) linger.add(r.key);
       if (g.rows.every(ticked)) linger.add(bag);
@@ -2007,8 +2017,8 @@ function condChips(x) {
     unless.length ? h('span', {}, when.length ? ', not ' : 'Not ', unless) : null);
 }
 
-// My list's bags, then its lists of jobs under a heading for each kind.
-const KINDS = [['bag', 'Bags'], ['leave', 'Before you leave home'], ['back', 'Before you leave the hotel']];
+// My list's bags, then its lists of jobs under a heading for each kind (model.js kindOf).
+const KINDS = [['bag', 'Bags'], ['leave', 'Before you leave home'], ['back', 'Before you leave the hotel'], ['home', 'When you’re home']];
 const kindHead = kind => KINDS.find(([k]) => k === kind)[1];
 function listView() {
   const all = M.bags(doc());
@@ -2020,9 +2030,9 @@ function listView() {
     M.trips(doc()).length ? null : h('section', { class: 'card ready' },
       h('p', {}, 'Your list is ready. Plan a trip and it picks what this one calls for.'),
       h('a', { class: 'btn primary', href: '#/new' }, h('span', { html: ICONS.plus }), 'Plan a trip')),
-    jumpRow(kinds.flatMap(([kind]) => all.filter(b => b.kind === kind)).map(b => ({ bag: b })), 'list'),
+    jumpRow(kinds.flatMap(([kind]) => all.filter(b => M.kindOf(b) === kind)).map(b => ({ bag: b })), 'list'),
     kinds.map(([kind, label]) => {
-      const bs = all.filter(b => b.kind === kind), none = kind !== 'bag' && !bs.length;
+      const bs = all.filter(b => M.kindOf(b) === kind), none = kind !== 'bag' && !bs.length;
       // No list of jobs of this kind: the starter's to add, unless one was taken off on purpose.
       if (none && M.jobsTakenOff(doc(), kind)) return null;
       return [
@@ -2086,16 +2096,17 @@ function bringBack({ kind, x, items: its = [] }) {
 }
 
 // Under a heading for jobs with none, the starter list's checklist, to add as if typed: the hotel's is what Coming
-// home starts with. Its jobs are named, as a sentence: "Take out the trash, set the thermostat, …".
+// home starts with, and the one for when you're home (starter.js starterHome) comes after the bags. Its jobs are named,
+// as a sentence: "Take out the trash, set the thermostat, …".
 function starterJobs(kind) {
-  const list = starterList(), bag = list.bags.find(b => b.kind === kind), jobs = list.items.filter(x => x.bag === bag.id);
-  const what = kind === 'back' ? 'hotel checklist' : 'house checklist';
+  const list = kind === 'home' ? starterHome() : starterList(), bag = list.bags.find(b => M.kindOf(b) === kind), jobs = list.items.filter(x => x.bag === bag.id);
+  const what = { leave: 'house checklist', back: 'hotel checklist', home: 'home checklist' }[kind];
   const lower = s => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
   return h('div', { class: 'jobs-offer' },
     h('button', { type: 'button', class: 'btn small dashed', 'data-key': 'starter-jobs:' + kind, onclick: () => {
       const now = store.apply(d => M.addList(d, { bags: [bag], items: jobs, tags: [] }));
       render();
-      const added = M.bags(now).find(b => b.kind === kind);
+      const added = M.bags(now).find(b => M.kindOf(b) === kind);
       if (added) main.querySelector(`[data-key="head:${CSS.escape(added.id)}"]`)?.focus();
       toast(`The starter’s ${what} is in: ${plural(jobs.length, 'job')}. Change them like anything on your list.`);
     } }, h('span', { html: ICONS.plus }), `Add the starter’s ${what}`),
@@ -2169,14 +2180,14 @@ const ordinal = n => n + (Math.floor(n / 10) % 10 === 1 ? 'th' : ['th', 'st', 'n
 function nudger(coll, id) {
   const said = h('p', { class: 'small moved', role: 'status' });
   const now = () => {
-    const x = doc()[coll][id], list = coll === 'bags' ? M.bags(doc()).filter(b => b.kind === x.kind) : M.items(doc(), x.bag);
+    const x = doc()[coll][id], list = coll === 'bags' ? M.bags(doc()).filter(b => M.kindOf(b) === M.kindOf(x)) : M.items(doc(), x.bag);
     return { x, i: list.findIndex(y => y.id === id), n: list.length };
   };
   const words = () => {
     const { x, i, n } = now(), at = n === 1 ? 'the only one' : i === 0 ? 'first' : i === n - 1 ? 'last' : ordinal(i + 1);
     if (coll === 'items') return `${x.name} is ${at}${n > 1 && at !== 'first' && at !== 'last' ? ` of ${n}` : ''} in ${theBag(doc().bags[x.bag])}.`;
-    if (n === 1) return `${x.name} is the only one ${x.kind === 'bag' ? 'of the bags' : `under “${kindHead(x.kind)}”`}.`;
-    return `${x.name} is ${at} of ${n} ${x.kind === 'bag' ? 'bags' : `under “${kindHead(x.kind)}”`}.`;
+    if (n === 1) return `${x.name} is the only one ${x.kind === 'bag' ? 'of the bags' : `under “${kindHead(M.kindOf(x))}”`}.`;
+    return `${x.name} is ${at} of ${n} ${x.kind === 'bag' ? 'bags' : `under “${kindHead(M.kindOf(x))}”`}.`;
   };
   const can = (b, ok) => (ok ? b.removeAttribute('aria-disabled') : b.setAttribute('aria-disabled', 'true'));
   const ends = () => { const { i, n } = now(); can(up, i > 0); can(down, i < n - 1); };
@@ -2307,7 +2318,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
   // closed and put the focus back on what opened it.
   let landed = null;
   // A new one is called what It holds says it is, a bag or a list of jobs, with a name to match for an example.
-  const NEW = { bag: ['Add a bag', 'Toiletries bag'], leave: ['Add a list of jobs', 'Leaving the house'], back: ['Add a list of jobs', 'Leaving the cabin'] };
+  const NEW = { bag: ['Add a bag', 'Toiletries bag'], leave: ['Add a list of jobs', 'Leaving the house'], back: ['Add a list of jobs', 'Leaving the cabin'], home: ['Add a list of jobs', 'Back home'] };
   sheet(isNew ? NEW.bag[0] : `${b.icon} ${b.name}`, close => {
     const [moved, nudge] = isNew ? [] : nudger('bags', b.id);
     const icons = h('div', { class: 'icon-pick', role: 'group', 'aria-label': 'Icon' }, BAG_ICONS.map(i => {
@@ -2325,12 +2336,14 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
       const id = b?.id || M.newId('b');
-      if (!then && !trip && (isNew || kind.value !== b.kind)) landed = { id, said: isNew ? `${n} is in.` : `${n} is under “${kindHead(kind.value)}” now.` };
+      if (!then && !trip && (isNew || kind.value !== M.kindOf(b))) landed = { id, said: isNew ? `${n} is in.` : `${n} is under “${kindHead(kind.value)}” now.` };
       if (!then) close();
       // Saved only when it changes, so a bag that never had it still has none.
       const lastNow = kind.value === 'bag' && last.checked !== !!b?.last?.v ? { last: last.checked } : {};
       const aheadNow = kind.value === 'leave' && +ahead.value !== (b?.ahead?.v || 0) ? { ahead: +ahead.value } : {};
-      apply(d => M.putBag(d, { id, name: n, kind: kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless], ...lastNow, ...aheadNow }));
+      // For when you're home: a hotel's kind of list, marked so (model.js isHome); marked off only where it was on.
+      const home = kind.value === 'home', homeNow = home !== M.isHome(b) && (home || b?.home) ? { home } : {};
+      apply(d => M.putBag(d, { id, name: n, kind: home ? 'back' : kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless], ...lastNow, ...aheadNow, ...homeNow }));
       if (trip) sayChange({ now: true });
       then?.(id);
     };
@@ -2347,7 +2360,8 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       } },
         h('option', { value: 'bag', selected: !b || b.kind === 'bag' }, 'Things to pack'),
         h('option', { value: 'leave', selected: b?.kind === 'leave' }, 'Jobs before leaving home'),
-        h('option', { value: 'back', selected: b?.kind === 'back' }, 'Jobs before leaving the hotel'))),
+        h('option', { value: 'back', selected: !!b && M.kindOf(b) === 'back' }, 'Jobs before leaving the hotel'),
+        h('option', { value: 'home', selected: M.isHome(b) }, 'Jobs for when you’re home'))),
       h('label', { class: 'field' }, h('span', {}, 'Note'), note = h('input', { type: 'text', value: b?.note || '', maxlength: 140, placeholder: 'Shows under its name', autocomplete: 'off' })),
       h('details', { class: 'unless', open: when.size > 0 },
         h('summary', {}, 'Bring it only when the trip calls for…'), whenBox),

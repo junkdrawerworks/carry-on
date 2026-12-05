@@ -120,6 +120,7 @@ const ICONS = [
 export function bagIcon(name, kind = 'bag') {
   if (kind === 'leave') return '🏠';
   if (kind === 'back') return '🏨';
+  if (kind === 'home') return '🏡';
   for (const [re, icon] of ICONS) if (re.test(name)) return icon;
   return '🧳';
 }

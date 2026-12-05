@@ -2231,6 +2231,95 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Jobs for when you're home =================
+// My list offers the starter's checklist for when you're home. A trip shows it after the bags on Coming home and from
+// its last day on, and beside Used up once it's over, with ticks that don't count toward getting back in the bags.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.bag.edit');
+  assert.deepEqual(await page.locator('.kind-head').allInnerTexts(), ['BEFORE YOU LEAVE HOME', 'BEFORE YOU LEAVE THE HOTEL', 'WHEN YOU’RE HOME']);
+  assert.equal(await page.locator('.jobs-offer').last().locator('p').innerText(), 'Thermostat back to normal, water main and water heater back on, mail and deliveries back on, garbage service back on, groceries for the fridge.');
+  await page.click('[data-key="starter-jobs:home"]');
+  assert.equal(await page.locator('#toast span').innerText(), 'The starter’s home checklist is in: 5 jobs. Change them like anything on your list.');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Back home');
+  await page.locator('[data-key="bagmore:s-home"]').click();
+  await until(() => sheetOpen(page), 'the list’s sheet');
+  assert.equal(await page.locator('.sheet select').first().evaluate(s => s.selectedOptions[0].textContent), 'Jobs for when you’re home');
+  await closeSheet(page);
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today(), chi = { name: 'Chicago', admin: 'Illinois', country: 'United States', cc: 'US', lat: 41.85, lon: -87.65 };
+    store.apply(d => M.putTrip(d, { id: 'mid', place: chi, start: D.add(t0, -2), end: D.add(t0, 2), travel: 'drive', name: 'Midway' }));
+    store.apply(d => M.putTrip(d, { id: 'last', place: chi, start: D.add(t0, -2), end: t0, travel: 'drive', name: 'Last day' }));
+    store.apply(d => M.putTrip(d, { id: 'over', place: chi, start: D.add(t0, -9), end: D.add(t0, -5), travel: 'drive', name: 'Over' }));
+  });
+  const home = page.locator('.bag[data-bag="s-home"]');
+  const progress = () => page.locator('.progress p').innerText();
+  // Under way, going: not yet. Coming home: after the bags.
+  await page.goto(base + '#/trip/mid');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await home.count(), 0, 'going, before the last day');
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.trip-list > .bag')].at(-1).dataset.bag), 's-home', 'after the bags');
+  assert.equal(await page.evaluate(() => document.querySelector('.trip-list > .bag').dataset.bag), 's-back', 'the hotel checklist still first');
+  // The last day: on Coming home, where it opens, and ticked apart from what's back in the bags.
+  await page.goto(base + '#/trip/last');
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  await drawn(page);
+  assert.equal(await page.locator('.seg.mode [aria-pressed="true"]').innerText(), 'Coming home');
+  const was = await progress();
+  await tickRow(page, 'Thermostat back to normal');
+  assert.equal(await progress(), was, 'not in the count');
+  assert.equal(await home.locator('.count > [aria-hidden="true"]').innerText(), '1/5');
+  await until(async () => (await page.locator('#said').textContent()) === 'Back home: 1 of 5 done', 'what a screen reader hears', 2000);
+  assert.equal(await page.locator('.jump li').last().locator('button').getAttribute('aria-label'), 'Back home, 1 of 5 done');
+  // Going, on the last day, too.
+  await page.click('.seg.mode >> text=Going');
+  await drawn(page);
+  assert.equal(await row(page, 'Thermostat back to normal').locator('.tick').getAttribute('aria-checked'), 'true', 'the same tick');
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  // All back in the bags, with Hide done on: a tick for home is no moment for the bags, which stay folded.
+  await page.locator('.switch input').check();
+  await drawn(page);
+  await page.evaluate(() => {
+    const { store, M, R, render } = window.carryOn, p = R.plan(store.doc, store.doc.trips.last, 'back');
+    store.apply(d => M.markAll(d, 'last', [...p.groups, ...p.tasks].flatMap(g => g.rows).map(r => r.key), 1));
+    render();
+  });
+  await page.waitForSelector('.all-bags');
+  // The last of them ticked, which holds its list open for the moment, as a bag's last tick does.
+  await page.evaluate(() => {
+    const { store, M, render } = window.carryOn, jobs = ['water-main-and-water-heater-back-on', 'garbage-service-back-on', 'groceries-for-the-fridge'];
+    store.apply(d => M.markAll(d, 'last', jobs.map(x => 'r:s-home-' + x), 1));
+    render();
+  });
+  await tickRow(page, 'Mail and deliveries back on');
+  assert.equal(await page.locator('.all-bags').count(), 1, 'folded at once');
+  assert.equal(await home.locator('.count > [aria-hidden="true"]').innerText(), '5/5');
+  await wait(1500);
+  assert.equal(await page.locator('.all-bags').count(), 1, 'and after the moment');
+  assert.match(await home.locator('.bag-done').innerText(), /^All 5 jobs done/, 'the list folds');
+  await home.locator('.bag-done').click();
+  await drawn(page);
+  await row(page, 'Mail and deliveries back on').locator('.tick').click();
+  await drawn(page);
+  assert.equal(await page.locator('.all-bags').count(), 1, 'unticked: still folded');
+  // Over: beside Used up, on Coming home, where it opens.
+  await page.evaluate(() => {
+    const { store, M, render } = window.carryOn;
+    store.apply(d => M.mark(M.mark(d, 'over', 'p:s-liquids-toothpaste', 1), 'over', 'r:s-liquids-toothpaste', 2));
+    render();
+  });
+  await page.goto(base + '#/trip/over');
+  await page.waitForSelector('.used-up');
+  assert.equal(await page.evaluate(() => document.querySelector('.used-up').previousElementSibling?.dataset.bag), 's-home');
+  await fits(page, 'a trip that’s over with its jobs for home');
+  await ctx.close();
+}
+
 // ================= A trip under way =================
 // On its last day a trip opens on Coming home, and its luggage tag counts the same way. Its weather shows today,
 // with the days gone by faint, and a strip that scrolls sideways starts at today and stays where it's put.
@@ -2321,6 +2410,8 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await titled('ADD A LIST OF JOBS', 'Leaving the house');
   await page.selectOption('.sheet select', 'back');
   await titled('ADD A LIST OF JOBS', 'Leaving the cabin');
+  await page.selectOption('.sheet select', 'home');
+  await titled('ADD A LIST OF JOBS', 'Back home');
   await page.selectOption('.sheet select', 'bag');
   await titled('ADD A BAG', 'Toiletries bag');
   await page.fill('.sheet input[type="text"] >> nth=0', 'Camera bag');
@@ -2863,10 +2954,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.deepEqual(await page.locator('.bag.edit h2').allInnerTexts(), ['ELECTRONICS', 'ATTIRE', 'NOT IN A BAG', 'LEAVING THE HOUSE']);
   assert.match(await page.locator('.edit-row', { hasText: 'Socks' }).innerText(), /one a day/);
   assert.match(await page.locator('.edit-row', { hasText: 'Swimsuit' }).innerText(), /Only when 🌡️ it’s hot or for 🏊 swimming/);
-  // No hotel checklist came with it: under that heading, the starter's, to add as if typed.
-  const offer = page.locator('.jobs-offer');
-  assert.equal(await offer.count(), 1, 'just the hotel’s: the pasted list has jobs for leaving the house');
-  assert.match(await offer.evaluate(el => el.previousElementSibling.textContent), /^Before you leave the hotel$/);
+  // No hotel checklist came with it: under that heading, the starter's, to add as if typed (and the one for when you're
+  // home, as ever).
+  const offer = page.locator('.jobs-offer', { has: page.locator('[data-key="starter-jobs:back"]') });
+  assert.deepEqual(await page.locator('.jobs-offer').evaluateAll(els => els.map(el => el.previousElementSibling.textContent)), ['Before you leave the hotel', 'When you’re home'], 'not the house’s: the pasted list has jobs for leaving the house');
   assert.equal(await offer.locator('p').innerText(), 'Chargers out of the outlets, the safe and the drawers, the fridge and the hooks on the doors, the bathroom and the shower, under the bed and in the closet.');
   await page.click('text=Add the starter’s hotel checklist');
   assert.equal(await page.locator('#toast span').innerText(), 'The starter’s hotel checklist is in: 5 jobs. Change them like anything on your list.');
@@ -2878,7 +2969,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('[aria-label="Change Leaving the hotel"]');
   await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
   await until(async () => !(await sheetOpen(page)), 'the sheet to close');
-  assert.deepEqual(await page.locator('.kind-head').allInnerTexts(), ['BEFORE YOU LEAVE HOME']);
+  assert.deepEqual(await page.locator('.kind-head').allInnerTexts(), ['BEFORE YOU LEAVE HOME', 'WHEN YOU’RE HOME']);
   assert.equal(await offer.count(), 0);
   await ctx.close();
 }

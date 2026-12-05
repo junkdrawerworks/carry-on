@@ -3,11 +3,16 @@
 // The list:
 //   bag   { id, name, icon, kind, order, when, unless, note, t, del?, last? }
 //           kind 'bag' holds things to pack; 'leave' holds jobs before leaving the house; 'back' jobs before
-//           leaving the hotel. when/unless are condition keys (rules.js): the bag comes along only when one of
+//           leaving the hotel, or with home on, jobs for when you're home (kindOf). when/unless are condition keys
+//           (rules.js): the bag comes along only when one of
 //           `when` applies (or always, when it's empty) and none of `unless` does. last: the whole bag packed last,
 //           after the others, for the morning (a dog's bag, in use till the door): { v, t }, as a thing's is.
 //           ahead: for a list of jobs before leaving the house, Do it ahead: how many days before a trip its jobs are due
 //           (stop the mail a week before): { v: days, 0 for none, t }, as a thing's last is (rules.js aheadOf).
+//           home: for a list of kind 'back', jobs for when you're home (the water main back on, the mail back), rather
+//           than before leaving the hotel: { v, t }, as last is. Not a kind of its own: a copy of Carry On from before
+//           would read an unknown kind as a bag of things to pack, on every phone, where it reads this one as a hotel
+//           checklist, with the same ticks, and its saving the list doesn't take it away.
 //   item  { id, name, bag, order, when, unless, qty, per, note, t, del?, last? }
 //           per 'day': qty for each day of the trip (one, two or three), up to the laundry limit's days; otherwise
 //           qty of it. A copy of Carry On from before two or three a day reads per 'day' as one a day.
@@ -124,7 +129,7 @@ export function cleanBag(x, id = x?.id) {
   }), x, BAG_OWN);
 }
 
-// Packed last, every day: { v, t } as saved, or true or false as a list or a change gives it, which takes the record's
+// Packed last, every day, a list for when you're home: { v, t } as saved, or true or false as a list or a change gives it, which takes the record's
 // own time.
 const cleanFlag = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v === 'object' && typeof v.v === 'boolean' ? { v: v.v, t: tOk(v.t) } : null);
 // The fields of a bag or a thing with a change time of their own (see the top of this file): how each is cleaned, and
@@ -137,9 +142,13 @@ const cleanBuy = (v, t) => (Array.isArray(v) ? { v: keys(v), t } : v && typeof v
 // Whole days, up to two weeks.
 const aheadDays = v => Math.round(numOk(v, 0, 14));
 const cleanAhead = (v, t) => (typeof v === 'number' && Number.isFinite(v) ? { v: aheadDays(v), t } : v && typeof v === 'object' && typeof v.v === 'number' && Number.isFinite(v.v) ? { v: aheadDays(v.v), t: tOk(v.t) } : null);
-const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []], ahead: [cleanAhead, 0] };
+const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []], ahead: [cleanAhead, 0], home: [cleanFlag, false] };
 const OWN_KEYS = Object.keys(OWN);
-const ITEM_OWN = ['last', 'every', 'buy', 'ahead'], BAG_OWN = ['last', 'ahead'];
+const ITEM_OWN = ['last', 'every', 'buy', 'ahead'], BAG_OWN = ['last', 'ahead', 'home'];
+// A list of jobs for when you're home: kind 'back' with home on, as saved or as a list has it.
+export const isHome = b => b?.kind === 'back' && (b.home === true || b.home?.v === true);
+// What a bag holds, as My list sorts them: 'bag', 'leave', 'back' (the hotel), or 'home'.
+export const kindOf = b => (isHome(b) ? 'home' : b.kind);
 // The condition keys of Buy it there when…, as saved or as a list has them.
 export const buyKeys = x => (Array.isArray(x?.buy) ? x.buy : x?.buy?.v) || [];
 // Buy it there when… with each key as f gives it, as saved or as a list has it.
@@ -363,7 +372,7 @@ export function deletedLately(doc, now = Date.now()) {
   const liveBags = bags(doc), there = new Set(liveBags.map(b => b.id)), liveItems = items(doc), liveTags = tags(doc);
   for (const x of Object.values(doc.trips)) if (recent(x)) out.push({ kind: 'trip', x, at: x.del });
   for (const x of Object.values(doc.bags)) {
-    if (!recent(x) || h.has(x.id) || liveBags.some(b => b.kind === x.kind && sameName(b.name, x.name))) continue;
+    if (!recent(x) || h.has(x.id) || liveBags.some(b => kindOf(b) === kindOf(x) && sameName(b.name, x.name))) continue;
     const its = Object.values(doc.items).filter(i => i.bag === x.id && gone(i) && i.del >= x.del - 2000).sort(byOrder);
     out.push({ kind: 'bag', x, at: x.del, items: its });
   }
@@ -486,7 +495,7 @@ export function mergeDocs(local, remote, { first = false, keepAll = false } = {}
       if (name === 'items') for (const [id, x] of Object.entries(a)) if (bagMap[x.bag]) a[id] = { ...x, bag: bagMap[x.bag] };
       if (name !== 'tags') for (const [id, x] of Object.entries(a)) if ([...x.when, ...x.unless, ...buyKeys(x)].some(k => tagMap[k])) a[id] = { ...x, when: tagKeys(x.when), unless: tagKeys(x.unless), ...(x.buy ? { buy: { ...x.buy, v: tagKeys(x.buy.v) } } : {}) };
       const same = name === 'tags' ? (x, y) => norm(x.name) === norm(y.name)
-        : name === 'bags' ? (x, y) => norm(x.name) === norm(y.name) && x.kind === y.kind : (x, y) => norm(x.name) === norm(y.name) && x.bag === y.bag;
+        : name === 'bags' ? (x, y) => norm(x.name) === norm(y.name) && kindOf(x) === kindOf(y) : (x, y) => norm(x.name) === norm(y.name) && x.bag === y.bag;
       const taken = new Set();
       for (const [id, x] of Object.entries(a)) {
         if (gone(x) || own(b, id)) continue;
@@ -576,7 +585,7 @@ export function removeBag(doc, id) {
 // Whether a list of jobs of this kind ('leave' or 'back') was taken off on purpose: deleted from My list, or left out
 // of a list used instead after it was made or changed here. A starter list nobody touched, which a pasted list or one
 // from another phone took the place of, doesn't count, so My list can offer the starter's checklist instead.
-export const jobsTakenOff = (doc, kind) => Object.values(doc.bags).some(b => b.kind === kind && gone(b) && b.t > 0);
+export const jobsTakenOff = (doc, kind) => Object.values(doc.bags).some(b => kindOf(b) === kind && gone(b) && b.t > 0);
 export function restoreBag(doc, id, itemIds = []) {
   let next = restore(doc, 'bags', id);
   for (const i of itemIds) next = restore(next, 'items', i);
@@ -600,7 +609,7 @@ export const restoreItem = (doc, id) => restore(doc, 'items', id);
 export function nudge(doc, coll, id, dir) {
   const x = doc[coll][id];
   if (!there(doc, coll, x)) return doc;
-  const list = coll === 'bags' ? bags(doc).filter(b => b.kind === x.kind) : items(doc, x.bag);
+  const list = coll === 'bags' ? bags(doc).filter(b => kindOf(b) === kindOf(x)) : items(doc, x.bag);
   const i = list.findIndex(y => y.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return doc;
   const want = list.map(y => y.id);
@@ -788,8 +797,8 @@ function sameIds(doc, list) {
   const takenB = new Set(bagsIn.filter(b => live('bags', b.id)).map(b => b.id));
   for (const b of bagsIn) {
     if (live('bags', b.id)) continue;
-    const kind = KINDS.includes(b.kind) ? b.kind : 'bag';
-    const hit = bags(doc).find(x => !takenB.has(x.id) && x.kind === kind && norm(x.name) === norm(b.name));
+    const kind = KINDS.includes(b.kind) ? kindOf(b) : 'bag';
+    const hit = bags(doc).find(x => !takenB.has(x.id) && kindOf(x) === kind && norm(x.name) === norm(b.name));
     if (hit) { takenB.add(hit.id); bagMap[b.id] = hit.id; }
   }
   const takenI = new Set(itemsIn.filter(x => live('items', x.id)).map(x => x.id));
@@ -916,7 +925,7 @@ export function addList(doc, list) {
   let next = doc;
   const added = {};
   const free = (coll, id, prefix) => (next[coll][id] || (coll === 'items' && added[id]) ? newId(prefix) : id);
-  const have = new Set(items(next).map(x => next.bags[x.bag].kind + ' ' + norm(x.name)));
+  const have = new Set(items(next).map(x => kindOf(next.bags[x.bag]) + ' ' + norm(x.name)));
   const onList = (it, kind) => have.has(kind + ' ' + norm(it.name));
   const orders = new Map(), orderIn = bag => { const n = orders.has(bag) ? orders.get(bag) : nextOrder(items(next, bag)); orders.set(bag, n + 1); return n; };
   const tagMap = {}, waiting = new Map();
@@ -932,18 +941,18 @@ export function addList(doc, list) {
     return { ...x, when: x.when.map(k => tagMap[k] || k), unless: x.unless.map(k => tagMap[k] || k), ...(x.buy ? { buy: mapBuy(x.buy, k => tagMap[k] || k) } : {}) };
   };
   for (const b of Object.values(fresh.bags).sort(byOrder)) {
-    let bag = bags(next).find(x => bagKey(x.name) === bagKey(b.name) && x.kind === b.kind)?.id;
+    let bag = bags(next).find(x => bagKey(x.name) === bagKey(b.name) && kindOf(x) === kindOf(b))?.id;
     const its = Object.values(fresh.items).filter(x => x.bag === b.id).sort(byOrder);
     // tie() first: it can bring an occasion in, which changes next.
     const make = () => { const x = tie(b); bag = free('bags', b.id, 'b'); next = putBag(next, { ...x, ...plainOwn(b), id: bag, order: undefined }); };
     for (const it of its) {
-      if (onList(it, b.kind)) continue;
+      if (onList(it, kindOf(b))) continue;
       if (!bag) make();
       const x = tie(it), id = free('items', it.id, 'i');
       const y = cleanItem({ ...x, id, bag, order: orderIn(bag), ...plainOwn(it), t: stamp(next.items[id]) }, id);
       if (!y) throw new Error('That needs a name.');
       added[id] = y;
-      have.add(b.kind + ' ' + norm(it.name));
+      have.add(kindOf(b) + ' ' + norm(it.name));
     }
     if (!its.length && !bag) make();
   }
@@ -954,8 +963,8 @@ export function addList(doc, list) {
 // here, a job among jobs of the same kind, in the order they come. [the incoming thing]
 export function alreadyOn(doc, list) {
   const fresh = listDoc(list, 0);
-  const here = new Set(items(doc).map(x => doc.bags[x.bag].kind + ' ' + norm(x.name)));
-  return Object.values(fresh.bags).sort(byOrder).flatMap(b => Object.values(fresh.items).filter(x => x.bag === b.id && here.has(b.kind + ' ' + norm(x.name))).sort(byOrder));
+  const here = new Set(items(doc).map(x => kindOf(doc.bags[x.bag]) + ' ' + norm(x.name)));
+  return Object.values(fresh.bags).sort(byOrder).flatMap(b => Object.values(fresh.items).filter(x => x.bag === b.id && here.has(kindOf(b) + ' ' + norm(x.name))).sort(byOrder));
 }
 
 // What a shared link or a backup of the list holds: the bags, things and occasions, in order. The occasions are the
