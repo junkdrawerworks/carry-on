@@ -1559,6 +1559,30 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 }
 
 // ================= A pasted list =================
+// A Carry On list link pasted, copied rather than tapped (a computer's chat, the home-screen copy with no address
+// bar): the list in it, as if the link was opened. Cut short, it says so, and the text and the sheet stay.
+{
+  const { ctx, page } = await phone();
+  const link = `https://carry-on.junkdrawer.works/#list=${await encodeList({ bags: [{ id: 'w1', name: 'Wash bag', icon: '🧴', kind: 'bag' }, { id: 'w2', name: 'Dog bag', icon: '🐶', kind: 'bag' }], items: [{ id: 'v1', name: 'Toothbrush', bag: 'w1' }, { id: 'v2', name: 'Leash', bag: 'w2' }, { id: 'v3', name: 'Poop bags', bag: 'w2' }], tags: [] })}`;
+  await page.click('text=Paste my own list');
+  assert.match(await page.locator('.sheet .muted.small').first().innerText(), /A Carry On list link works here too\.$/);
+  await page.fill('.sheet textarea', link.slice(0, -12));
+  await page.click('.sheet .btn.primary');
+  await until(async () => (await page.locator('.sheet .err').innerText()) !== '', 'the error');
+  assert.equal(await page.locator('.sheet .err').innerText(), 'That link doesn’t hold a Carry On list. It may have been cut short.');
+  assert.equal(await page.locator('#sheetTitle').innerText(), 'PASTE A LIST');
+  assert.equal(await page.locator('.sheet textarea').inputValue(), link.slice(0, -12));
+  await page.fill('.sheet textarea', `Here's my list: ${link}`);
+  await page.click('.sheet .btn.primary');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SOMEONE SENT YOU A PACKING LIST', 'the list offer');
+  assert.match(await page.locator('.sheet').innerText(), /2 bags and 3 things/);
+  assert.deepEqual(await page.locator('.sheet .preview b').allInnerTexts(), ['Wash bag', 'Dog bag']);
+  await page.click('text=Use this list');
+  await page.waitForSelector('.bag.edit');
+  assert.deepEqual(await page.locator('.bag.edit h2').allInnerTexts(), ['WASH BAG', 'DOG BAG']);
+  assert.deepEqual(await page.locator('.bag.edit .name').allInnerTexts(), ['Toothbrush', 'Leash', 'Poop bags']);
+  await ctx.close();
+}
 {
   const { ctx, page } = await phone();
   await page.click('text=Paste my own list');

@@ -1814,14 +1814,25 @@ async function takeLink(code) {
 function pasteSheet(text = '') {
   let area, err;
   sheet('Paste a list', close => {
-    const next = () => {
-      const typed = area.value, pasted = parsePaste(typed), list = { ...pasted, bags: pasted.bags.map(liveOnly), items: pasted.items.map(liveOnly) };
+    const next = async () => {
+      const typed = area.value;
+      // A Carry On list link, copied rather than tapped (from a computer's chat, or for the home-screen copy, which
+      // has no address bar): the list in it, as if the link was opened. Cut short, it says so, and the text stays.
+      const link = /#list=([A-Za-z0-9_-]+)/.exec(typed);
+      if (link) {
+        let list;
+        try { list = await decodeList(link[1]); } catch (e) { err.textContent = e.message; area.focus(); return; }
+        close();
+        offerList(list, 'Someone sent you a packing list', { link: true });
+        return;
+      }
+      const pasted = parsePaste(typed), list = { ...pasted, bags: pasted.bags.map(liveOnly), items: pasted.items.map(liveOnly) };
       if (!list.items.length) { err.textContent = 'Nothing to bring in yet: paste a list first.'; area.focus(); return; }
       close();
       offerList(list, 'Your pasted list', { back: () => pasteSheet(typed) });
     };
     return [
-      h('p', { class: 'muted small' }, 'Copy your list from Google Keep, Notes or a document and paste it here. Put each bag’s things under its name: indented, with a dash, or after a line ending in a colon or a # Heading. Anything on its own goes in “Not in a bag”. A first guess at when each thing is needed goes in too.'),
+      h('p', { class: 'muted small' }, 'Copy your list from Google Keep, Notes or a document and paste it here. Put each bag’s things under its name: indented, with a dash, or after a line ending in a colon or a # Heading. Anything on its own goes in “Not in a bag”. A first guess at when each thing is needed goes in too. A Carry On list link works here too.'),
       area = h('textarea', { rows: 10, autofocus: true, value: text, 'aria-label': 'Your list', oninput: () => { err.textContent = ''; }, placeholder: 'Electronics:\n- Phone charger\n- Headphones\nToiletries:\n- Toothbrush\n- Floss\nPassport' }),
       err = h('p', { class: 'err', role: 'alert' }),
       h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'btn primary', onclick: next }, 'Next')),
