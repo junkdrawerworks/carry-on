@@ -663,10 +663,12 @@ function buyThere(t, list) {
       h('div', { class: 'what' }, h('span', { class: 'name' }, x.name)),
       h('button', { type: 'button', class: 'btn small', 'data-key': 'buy:' + x.id, 'aria-label': `Pack it after all, ${x.name}`, onclick: () => {
         // Back on the list: as the trip has it, or brought anyway where it wouldn't bring it now (an umbrella brought
-        // anyway before it was to be bought, sunscreen once the forecast has cooled).
+        // anyway before it was to be bought, sunscreen once the forecast has cooled). Unticked: a tick from before it
+        // was to be bought there, on a trip saved before Buy it there took the tick away, goes now.
         apply(d => {
-          const n = M.mark(d, t.id, 'x:' + x.id, 0);
-          return goingGroups(R.plan(n, n.trips[t.id], 'go')).some(g => g.rows.some(r => r.id === x.id)) ? n : M.mark(d, t.id, 'x:' + x.id, 'add');
+          const trip = d.trips[t.id], stale = trip?.marks?.['p:' + x.id]?.v === 1 && !R.packedSince(trip, x.id);
+          const d0 = stale ? M.mark(d, t.id, 'p:' + x.id, 0) : d, n = M.mark(d0, t.id, 'x:' + x.id, 0);
+          return goingGroups(R.plan(n, n.trips[t.id], 'go')).some(g => g.rows.some(r => r.id === x.id)) ? n : M.mark(d0, t.id, 'x:' + x.id, 'add');
         });
         saidWhere(t, x.id, x.name, 'go', () => apply(d => M.mark(d, t.id, 'x:' + x.id, 'buy')));
       } }, 'Pack it')))));
@@ -931,11 +933,13 @@ function itemSheet(t, r, mode, jobs) {
           ? h('button', { type: 'button', class: 'btn', onclick: () => { done(); apply(d => M.removeExtra(d, t.id, id)); toast(`${r.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.putExtra(d, t.id, { id: `${id}`, name: r.name, bag: cur })) }); } }, 'Take it off this trip')
           : h('button', { type: 'button', class: 'btn', onclick: () => { done(); apply(d => M.mark(d, t.id, 'x:' + id, 'skip')); toast(`${r.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'x:' + id, pick || 0)) }); } }, 'Leave it off this trip'),
         jobs ? null : h('button', { type: 'button', class: 'btn', onclick: packLast }, lastNow ? 'Pack it with the rest' : 'Pack it in the morning'),
-        // Sunscreen, an adapter: bought on arrival rather than packed.
+        // Sunscreen, an adapter: bought on arrival rather than packed. A tick goes with it, as it's no longer packed:
+        // kept, it would put the thing on Coming home, and back unticked if it's packed after all. Undo puts back both.
         jobs ? null : h('button', { type: 'button', class: 'btn', onclick: () => {
           done();
-          apply(d => M.mark(d, t.id, 'x:' + id, 'buy'));
-          toast(`${r.name} is under To buy there, at the foot of the list.`, { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'x:' + id, pick || 0)) });
+          const ticked = doc().trips[t.id]?.marks?.['p:' + id]?.v === 1;
+          apply(d => { const n = M.mark(d, t.id, 'x:' + id, 'buy'); return ticked ? M.mark(n, t.id, 'p:' + id, 0) : n; });
+          toast(`${r.name} is under To buy there, at the foot of the list.`, { label: 'Undo', run: () => apply(d => { const n = M.mark(d, t.id, 'x:' + id, pick || 0); return ticked ? M.mark(n, t.id, 'p:' + id, 1) : n; }) });
         } }, 'Buy it there'),
         jobs ? null : h('label', { class: 'field' }, h('span', {}, 'Which bag, this trip'),
           h('select', {

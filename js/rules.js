@@ -272,7 +272,8 @@ export function whyNot(doc, rule, res) {
 // either of those does, so moving it out of a bag that's left off brings it.
 // Going, a thing packed last (My list's Pack it last, or 'l:ID' for this trip) waits in a group of its own, the last
 // things out the door, rather than in its bag, which counts without it. One to buy there ('x:ID' 'buy') is on a list
-// of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all.
+// of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all (ticked
+// since it was marked to buy: packedSince).
 // Returns { groups: [{ bag, rows }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
 //   would go in), extra? }] (going), done, total, morning, cond }
@@ -288,6 +289,13 @@ export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪'
 export const packedLast = (doc, trip, id) => {
   const v = trip.marks?.['l:' + id]?.v;
   return typeof v === 'boolean' ? v : !!(Object.hasOwn(doc.items, id) && doc.items[id].last?.v);
+};
+// Whether a thing to buy there was ticked since it was marked to buy (on another phone, say), so it was packed after
+// all. A tick from before is stale: Buy it there unticks it now, but a trip saved before that can still hold one.
+// (The same millisecond counts as since: no one ticks and taps Buy it there in one.)
+export const packedSince = (trip, id) => {
+  const m = trip.marks || {};
+  return m['p:' + id]?.v === 1 && m['p:' + id].t >= (m['x:' + id]?.t || 0);
 };
 export function plan(doc, trip, mode = 'go') {
   const cond = conditions(doc, trip), on = cond.on;
@@ -314,7 +322,7 @@ export function plan(doc, trip, mode = 'go') {
     const to = bagFor(mv(it.id)), bag = to || home;
     const res = passes(it, on), bagIn = coming(home) || (!!to && coming(to));
     const p = pick(it.id), packed = isPacked(it.id);
-    if (p === 'buy' && (going || !packed)) { if (going) buy.push({ id: it.id, name: it.name, bag }); continue; }
+    if (p === 'buy' && (going || !packedSince(trip, it.id))) { if (going) buy.push({ id: it.id, name: it.name, bag }); continue; }
     if (!(p === 'add' || packed || (p !== 'skip' && res.ok && bagIn))) {
       // Things in a bag that isn't coming are covered by the bag's own line.
       if (bagIn) left.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });
@@ -331,7 +339,7 @@ export function plan(doc, trip, mode = 'go') {
   for (const x of M.extras(trip)) {
     const packed = isPacked(x.id);
     const bag = bagFor(mv(x.id)) || bagFor(x.bag) || fallback;
-    if (pick(x.id) === 'buy' && (going || !packed)) { if (going) buy.push({ id: x.id, name: x.name, bag, extra: true }); continue; }
+    if (pick(x.id) === 'buy' && (going || !packedSince(trip, x.id))) { if (going) buy.push({ id: x.id, name: x.name, bag, extra: true }); continue; }
     if (mode === 'back' && anyPacked && !packed) continue;
     put(bag, { id: x.id, name: x.name, note: '', qty: 1, hits: [], key: (mode === 'go' ? 'p:' : 'r:') + x.id, extra: true });
   }

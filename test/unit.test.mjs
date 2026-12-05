@@ -720,6 +720,31 @@ test('bought there: on a list of its own that isn’t packing, and what a trip u
   assert.deepEqual(usedUp(M.removeItem(doc, 's-liquids-toothpaste'), doc.trips.t1).map(x => x.name), ['Toothbrush'], 'not what’s off My list since');
 });
 
+test('bought there after a tick: the tick from before doesn’t count coming home, one made since does', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = trip(doc, { place: { name: 'Denver', cc: 'US' } });
+  doc = M.putExtra(doc, 't1', { id: 'e1', name: 'Flowers for the hosts', bag: 's-daybag' });
+  // Each mark at a time of its own, as a person makes them.
+  const at = (d, k, v, t) => ({ ...d, trips: { ...d.trips, t1: { ...d.trips.t1, marks: { ...d.trips.t1.marks, [k]: { v, t } } } } });
+  const back = d => allNames(plan(d, d.trips.t1, 'back'));
+  const row = (d, name) => plan(d, d.trips.t1).groups.flatMap(g => g.rows).find(r => r.name === name);
+  doc = at(doc, 'p:s-clothes-shoes', 1, 1000);
+  // As Buy it there does now: the tick goes with it. Packed after all, it comes back unticked.
+  let now = at(at(at(doc, 'p:s-liquids-toothpaste', 1, 2000), 'x:s-liquids-toothpaste', 'buy', 3000), 'p:s-liquids-toothpaste', 0, 3000);
+  assert.deepEqual(back(now), ['Shoes']);
+  assert.equal(row(at(now, 'x:s-liquids-toothpaste', 0, 4000), 'Toothpaste').done, false, 'Pack it: unticked');
+  // A trip saved before that, ticked and then to be bought there with the tick left on: it wasn't packed.
+  const old = at(at(doc, 'p:s-liquids-toothpaste', 1, 2000), 'x:s-liquids-toothpaste', 'buy', 3000);
+  assert.deepEqual(back(old), ['Shoes'], 'the old tick doesn’t count');
+  assert.deepEqual(plan(old, old.trips.t1).buy.map(x => x.name), ['Toothpaste'], 'going: to buy there');
+  const oldExtra = at(at(doc, 'p:e1', 1, 2000), 'x:e1', 'buy', 3000);
+  assert.deepEqual(back(oldExtra), ['Shoes'], 'nor on something just for this trip');
+  // Ticked since it was marked to buy (on another phone): packed after all, so it comes home.
+  now = at(old, 'p:s-liquids-toothpaste', 1, 4000);
+  assert.deepEqual(back(now).sort(), ['Shoes', 'Toothpaste']);
+  assert.deepEqual(back(at(oldExtra, 'p:e1', 1, 4000)).sort(), ['Flowers for the hosts', 'Shoes']);
+});
+
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {
   let doc = trip(starter(), { travel: 'drive' });
   const rowsOf = p => p.groups.flatMap(g => g.rows.map(r => `${g.bag.name}: ${r.name}${r.deleted ? ' (deleted)' : ''}`));

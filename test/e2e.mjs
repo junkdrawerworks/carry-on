@@ -2442,6 +2442,37 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('#sheet >> text=Buy it there');
   assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Flowers for the hosts']);
   await fits(page, 'the trip with things to buy there');
+  // Ticked, then to be bought there: the tick goes with it, so Coming home doesn't list it, and packed after all it
+  // comes back unticked. Undo brings back the tick too.
+  const tid = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  const marks = id => page.evaluate(([tid, id]) => ['p:', 'x:'].map(k => window.carryOn.store.doc.trips[tid].marks[k + id]?.v ?? null), [tid, id]);
+  const ticked = name => row(page, name).locator('.tick').getAttribute('aria-checked');
+  const comingHome = async () => { await page.click('.seg.mode >> text=Coming home'); const n = await rowsText(page); await page.click('.seg.mode >> text=Going'); return n; };
+  await row(page, 'Toothbrush').locator('.tick').click();
+  await row(page, 'Toothpaste').locator('.tick').click();
+  await more(page, 'Toothpaste');
+  await page.click('#sheet >> text=Buy it there');
+  assert.deepEqual(await marks('s-liquids-toothpaste'), [0, 'buy'], 'the tick goes with it');
+  await toastUndo(page);
+  assert.deepEqual(await marks('s-liquids-toothpaste'), [1, 0], 'Undo: ticked, in its bag');
+  assert.equal(await ticked('Toothpaste'), 'true');
+  await more(page, 'Toothpaste');
+  await page.click('#sheet >> text=Buy it there');
+  let home = await comingHome();
+  assert.ok(home.includes('Toothbrush') && !home.includes('Toothpaste'), `bought there, not on Coming home (${home})`);
+  await buy.getByRole('button', { name: 'Pack it after all, Toothpaste' }).click();
+  assert.equal(await ticked('Toothpaste'), 'false', 'packed after all: unticked');
+  // A trip saved before this, ticked and then to be bought there with the tick left on: not on Coming home either,
+  // and packed after all, its old tick goes.
+  await page.evaluate(tid => { const { store, M } = window.carryOn; store.apply(d => M.mark(d, tid, 'p:s-liquids-toothpaste', 1)); }, tid);
+  await wait(20);
+  await page.evaluate(tid => { const { store, M, render } = window.carryOn; store.apply(d => M.mark(d, tid, 'x:s-liquids-toothpaste', 'buy')); render(); }, tid);
+  home = await comingHome();
+  assert.ok(home.includes('Toothbrush') && !home.includes('Toothpaste'), `an old tick doesn't count coming home (${home})`);
+  await wait(500);
+  await buy.getByRole('button', { name: 'Pack it after all, Toothpaste' }).click();
+  assert.equal(await ticked('Toothpaste'), 'false', 'the old tick goes');
+  assert.deepEqual(await marks('s-liquids-toothpaste'), [0, 0]);
   // A trip that's over: what it used up.
   await page.evaluate(() => {
     const { store, M, D } = window.carryOn, t0 = D.today();
