@@ -15,6 +15,9 @@
 //           every: for one by the day, every day of the trip, past the laundry limit (contact lenses, dog food):
 //           { v: true | false, t }, with its own change time, as last has. A copy of Carry On from before it counts the
 //           thing up to the laundry limit, as before, and its saving the thing doesn't take it away.
+//           buy: Buy it there when…: on a trip that calls for one of these condition keys (a Long stay, abroad), it's
+//           bought there rather than packed (rules.js plan): { v: [keys], t }, [] once taken off, with its own change
+//           time, as last has. A copy of Carry On from before it packs the thing as usual.
 //   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
 // Settings: prefs { home, units, laundry } → { v, t }, v null for one put back to none (a backup's, undone). A copy of
 // Carry On from before null reads it as none, as it reads one it never had.
@@ -28,11 +31,13 @@
 //           or off by hand over what the weather and place say (null puts it back to automatic). And 'laundry',
 //           Laundry there (rules.js WASH): Yes (true), No (false) or Auto (null).
 //   marks   'p:ID' packed (1), 'r:ID' back in the bag coming home (1) or not coming back (2), 'x:ID' 'skip' or
-//           'add' for this trip only, or 'buy' (bought there instead of packed), 'b:ID' the bag it goes in this trip,
+//           'add' for this trip only, or 'buy' (bought there instead of packed), or 'pack' (packed this trip, though My
+//           list's Buy it there when… says to buy it there), 'b:ID' the bag it goes in this trip,
 //           'l:ID' packed last this trip (true) or with the rest (false) over what My list says, 'q:ID' how many a
 //           tick going stood for, for a thing that comes more than one (see pack) → { v, t }. A copy of Carry On
-//           from before 'buy' reads it as neither, so the thing is on its list as it would be anyway; one from before
-//           'q' drops it when it reads a trip, so a tick it makes counts for as many as the list asks for, as before.
+//           from before 'buy' (or 'pack') reads it as neither, so the thing is on its list as it would be anyway; one
+//           from before 'q' drops it when it reads a trip, so a tick it makes counts for as many as the list asks for, as
+//           before.
 //   extras  things added for this trip only: { id: { name, bag, t, del? } }
 //   wx      the weather looked up for it (weather.js), the newest lookup wins. for: the place it was looked up
 //           for, so a lookup of a trip's old place, landing from another device, doesn't count for the new one.
@@ -117,9 +122,16 @@ const cleanFlag = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v =
 // The fields of a bag or a thing with a change time of their own (see the top of this file): how each is cleaned, and
 // what it is when it's off. Each merges on its own (mergeRec), and a list or a link carries it as its plain value,
 // only when it's on (listOwn).
-const OWN = { last: [cleanFlag, false], every: [cleanFlag, false] };
+// Buy it there when…: { v: [condition keys], t } as saved, or the keys as a list or a change gives them, which take the
+// thing's own time.
+const cleanBuy = (v, t) => (Array.isArray(v) ? { v: keys(v), t } : v && typeof v === 'object' && Array.isArray(v.v) ? { v: keys(v.v), t: tOk(v.t) } : null);
+const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []] };
 const OWN_KEYS = Object.keys(OWN);
-const ITEM_OWN = ['last', 'every'];
+const ITEM_OWN = ['last', 'every', 'buy'];
+// The condition keys of Buy it there when…, as saved or as a list has them.
+export const buyKeys = x => (Array.isArray(x?.buy) ? x.buy : x?.buy?.v) || [];
+// Buy it there when… with each key as f gives it, as saved or as a list has it.
+const mapBuy = (b, f) => (Array.isArray(b) ? b.map(f) : b && typeof b === 'object' && Array.isArray(b.v) ? { ...b, v: b.v.map(f) } : b);
 function withOwn(out, x, fields) {
   for (const k of fields) { const f = out && OWN[k][0](x[k], out.t); if (f) out[k] = f; }
   return out;
@@ -460,7 +472,7 @@ export function mergeDocs(local, remote, { first = false, keepAll = false } = {}
     const b = remote[name];
     if (first && name !== 'trips') {
       if (name === 'items') for (const [id, x] of Object.entries(a)) if (bagMap[x.bag]) a[id] = { ...x, bag: bagMap[x.bag] };
-      if (name !== 'tags') for (const [id, x] of Object.entries(a)) if ([...x.when, ...x.unless].some(k => tagMap[k])) a[id] = { ...x, when: tagKeys(x.when), unless: tagKeys(x.unless) };
+      if (name !== 'tags') for (const [id, x] of Object.entries(a)) if ([...x.when, ...x.unless, ...buyKeys(x)].some(k => tagMap[k])) a[id] = { ...x, when: tagKeys(x.when), unless: tagKeys(x.unless), ...(x.buy ? { buy: { ...x.buy, v: tagKeys(x.buy.v) } } : {}) };
       const same = name === 'tags' ? (x, y) => norm(x.name) === norm(y.name)
         : name === 'bags' ? (x, y) => norm(x.name) === norm(y.name) && x.kind === y.kind : (x, y) => norm(x.name) === norm(y.name) && x.bag === y.bag;
       const taken = new Set();
@@ -760,7 +772,7 @@ function sameIds(doc, list) {
     const hit = tags(doc).find(x => !takenT.has(x.id) && norm(x.name) === norm(g.name));
     if (hit) { takenT.add(hit.id); tagMap[g.id] = hit.id; }
   }
-  const tie = x => ({ ...x, when: (x.when || []).map(k => tagMap[k] || k), unless: (x.unless || []).map(k => tagMap[k] || k) });
+  const tie = x => ({ ...x, when: (x.when || []).map(k => tagMap[k] || k), unless: (x.unless || []).map(k => tagMap[k] || k), ...(x.buy ? { buy: mapBuy(x.buy, k => tagMap[k] || k) } : {}) });
   const takenB = new Set(bagsIn.filter(b => live('bags', b.id)).map(b => b.id));
   for (const b of bagsIn) {
     if (live('bags', b.id)) continue;
@@ -790,7 +802,7 @@ function sameIds(doc, list) {
 // comes back only for a bag or thing that names it and doesn't here, so your own list doesn't undo a deletion.
 export function replaceList(doc, list) {
   const now = Date.now(), mapped = sameIds(doc, list);
-  const names = (x, k) => (x.when || []).includes(k) || (x.unless || []).includes(k);
+  const names = (x, k) => (x.when || []).includes(k) || (x.unless || []).includes(k) || buyKeys(x).includes(k);
   const needed = k => [['bags', mapped.bags], ['items', mapped.items]].some(([coll, xs]) => xs.some(x => names(x, k) && !(there(doc, coll, doc[coll][x.id]) && names(doc[coll][x.id], k))));
   const waits = g => !there(doc, 'tags', doc.tags[g.id]) && (!!doc.tags[g.id] || DEFAULT_TAGS.some(d => d.id === g.id));
   const fresh = listDoc({ ...mapped, tags: mapped.tags.filter(g => !waits(g) || needed(g.id)) }, now);
@@ -904,8 +916,8 @@ export function addList(doc, list) {
     else bring(g);
   }
   const tie = x => {
-    for (const k of [...x.when, ...x.unless]) if (waiting.has(k)) { bring(waiting.get(k)); waiting.delete(k); }
-    return { ...x, when: x.when.map(k => tagMap[k] || k), unless: x.unless.map(k => tagMap[k] || k) };
+    for (const k of [...x.when, ...x.unless, ...buyKeys(x)]) if (waiting.has(k)) { bring(waiting.get(k)); waiting.delete(k); }
+    return { ...x, when: x.when.map(k => tagMap[k] || k), unless: x.unless.map(k => tagMap[k] || k), ...(x.buy ? { buy: mapBuy(x.buy, k => tagMap[k] || k) } : {}) };
   };
   for (const b of Object.values(fresh.bags).sort(byOrder)) {
     let bag = bags(next).find(x => bagKey(x.name) === bagKey(b.name) && x.kind === b.kind)?.id;
@@ -941,7 +953,7 @@ export function listOf(doc) {
   const bs = bags(doc), ids = new Set(bs.map(b => b.id));
   const pick = (x, f) => Object.fromEntries(f.map(k => [k, x[k]]).filter(([, v]) => v !== '' && !(Array.isArray(v) && !v.length) && !(v === 1 && f.includes('qty'))));
   const its = bs.flatMap(b => items(doc, b.id)).filter(x => ids.has(x.bag));
-  const named = new Set([...bs, ...its].flatMap(x => [...x.when, ...x.unless]));
+  const named = new Set([...bs, ...its].flatMap(x => [...x.when, ...x.unless, ...buyKeys(x)]));
   const own = g => !gone(g) && (!DEFAULT_TAGS.some(d => d.id === g.id) || g.t > 0);
   return {
     bags: bs.map(b => pick(b, ['id', 'name', 'icon', 'kind', 'when', 'unless', 'note'])),

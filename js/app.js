@@ -924,24 +924,32 @@ function saidWhere(t, id, name, mode, undo) {
     { label: 'Undo', run: undo });
 }
 
+// A condition's picture and its words, in a line under something: "for 🏡 long stay".
+const withIcon = (i, words) => [h('span', { 'aria-hidden': 'true' }, i.icon), ' ', words];
+
 // Going, what's to be bought there rather than packed, at the foot of the list, each with a way to pack it after all.
-// It doesn't count as packing.
+// It doesn't count as packing. One bought there by My list's Buy it there when… says which condition: "Bought there for
+// 🏡 long stay".
 function buyThere(t, list) {
   return h('section', { class: 'aside' },
     h('h2', {}, 'To buy there'),
     h('p', { class: 'muted small under-head' }, 'Not packed: to buy when you get there.'),
     h('ul', { class: 'rows' }, list.map(x => h('li', { class: 'row left-row' },
-      h('div', { class: 'what' }, h('span', { class: 'name' }, x.name)),
+      h('div', { class: 'what' }, h('span', { class: 'name' }, x.name),
+        x.rule ? h('small', { class: 'why' }, 'Bought there ', R.whenParts(doc(), x.rule, withIcon)) : null),
       h('button', { type: 'button', class: 'btn small', 'data-key': 'buy:' + x.id, 'aria-label': `Pack it after all, ${x.name}`, onclick: () => {
-        // Back on the list: as the trip has it, or brought anyway where it wouldn't bring it now (an umbrella brought
-        // anyway before it was to be bought, sunscreen once the forecast has cooled). Unticked: a tick from before it
-        // was to be bought there, on a trip saved before Buy it there took the tick away, goes now.
+        // Back on the list: as the trip has it, or packed this trip over My list's Buy it there when…, or else brought
+        // anyway where it wouldn't bring it now (an umbrella brought anyway before it was to be bought, sunscreen once
+        // the forecast has cooled). Unticked: a tick from before it was to be bought there, on a trip saved before Buy
+        // it there took the tick away, goes now. Undo: to buy there again, as it was.
+        const was = t.marks?.['x:' + x.id]?.v;
         apply(d => {
           const trip = d.trips[t.id], stale = trip?.marks?.['p:' + x.id]?.v === 1 && !R.packedSince(trip, x.id);
-          const d0 = stale ? M.mark(d, t.id, 'p:' + x.id, 0) : d, n = M.mark(d0, t.id, 'x:' + x.id, 0);
-          return R.onGoing(n, n.trips[t.id], x.id) ? n : M.mark(d0, t.id, 'x:' + x.id, 'add');
+          const d0 = stale ? M.mark(d, t.id, 'p:' + x.id, 0) : d;
+          for (const v of [0, 'pack']) { const n = M.mark(d0, t.id, 'x:' + x.id, v); if (R.onGoing(n, n.trips[t.id], x.id)) return n; }
+          return M.mark(d0, t.id, 'x:' + x.id, 'add');
         });
-        saidWhere(t, x.id, x.name, 'go', () => apply(d => M.mark(d, t.id, 'x:' + x.id, 'buy')));
+        saidWhere(t, x.id, x.name, 'go', () => apply(d => M.mark(d, t.id, 'x:' + x.id, x.rule ? was || 0 : 'buy')));
       } }, 'Pack it')))));
 }
 
@@ -1834,8 +1842,7 @@ function tripForm(t, again = false) {
 // "Only when ☔ rain's likely", "Only when 🌡️ it's hot or for 🏊 swimming", "Not when 🚗 you're driving". Only for an
 // occasion deleted since: "Only for 💍 wedding (deleted)", as it stays home. One it stayed home for no longer counts.
 function condChips(x) {
-  const icon = (i, words) => [h('span', { 'aria-hidden': 'true' }, i.icon), ' ', words];
-  const when = R.whenParts(doc(), x.when, icon), unless = R.whenParts(doc(), x.unless.filter(k => R.condInfo(doc(), k)), icon);
+  const when = R.whenParts(doc(), x.when, withIcon), unless = R.whenParts(doc(), x.unless.filter(k => R.condInfo(doc(), k)), withIcon);
   if (!when.length && !unless.length) return null;
   return h('span', { class: 'conds' },
     when.length ? h('span', {}, 'Only ', when) : null,
@@ -1966,7 +1973,8 @@ function listBag(b) {
         h('span', { class: 'name' }, x.name, x.per === 'day' ? h('span', { class: 'qty' }, ` · ${perDay(x.qty)} a day${x.every?.v ? ', every day' : ''}`) : x.qty > 1 ? h('span', { class: 'qty' }, ' ×' + x.qty) : null),
         x.note ? h('small', {}, x.note) : null,
         condChips(x) ? h('small', { class: 'why' }, condChips(x)) : null,
-        x.last?.v && b.kind === 'bag' ? h('small', { class: 'why' }, h('span', { 'aria-hidden': 'true' }, R.LAST.icon), ' Packed last') : null)))) : null,
+        x.last?.v && b.kind === 'bag' ? h('small', { class: 'why' }, h('span', { 'aria-hidden': 'true' }, R.LAST.icon), ' Packed last') : null,
+        x.buy?.v?.length && b.kind === 'bag' && R.whenParts(doc(), x.buy.v).length ? h('small', { class: 'why' }, 'Bought there ', R.whenParts(doc(), x.buy.v, withIcon)) : null)))) : null,
     h('form', { class: 'add-row', onsubmit: e => { e.preventDefault(); addOne(); } },
       input = h('input', { type: 'text', 'data-key': 'add:' + b.id, placeholder: b.kind === 'bag' ? `Add to ${b.name}` : 'Add a job', 'aria-label': `Add to ${b.name}`, maxlength: 80, enterkeyhint: 'done', autocomplete: 'off' }),
       h('button', { type: 'submit', class: 'btn small' }, 'Add')));
@@ -2032,7 +2040,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
   watchFrom(trip);
   const bagsAll = M.bags(doc());
   const bag0 = x?.bag || bagsAll[0]?.id;
-  const when = new Set(x?.when || when0), unless = new Set(x?.unless || []);
+  const when = new Set(x?.when || when0), unless = new Set(x?.unless || []), buyWhen = new Set(x?.buy?.v || []);
   let name, bag, qty, note, mode, last;
   sheet(isNew ? 'Add a thing' : x.name, close => {
     const [moved, nudge] = isNew ? [] : nudger('items', x.id);
@@ -2041,6 +2049,11 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
     const inBag = () => doc().bags[bag.value]?.kind === 'bag';
     const lastPick = h('label', { class: 'check last-pick', hidden: doc().bags[bag0]?.kind !== 'bag' }, last = h('input', { type: 'checkbox', checked: !!x?.last?.v }),
       h('span', {}, 'Pack it last', h('small', { class: 'muted' }, 'With the last things out the door, for what’s still in use the night before: a charger in the wall, medicine in the fridge.')));
+    // Bought there rather than packed on some trips (shampoo on a long stay): for things in a bag, not jobs.
+    const buyPick = h('details', { class: 'unless buy-when', open: buyWhen.size > 0, hidden: doc().bags[bag0]?.kind !== 'bag' },
+      h('summary', {}, 'Buy it there when…'),
+      h('p', { class: 'muted small' }, 'On a trip that calls for one of these, it starts under To buy there, at the foot of the list.'),
+      condPicker(buyWhen));
     const save = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
@@ -2051,6 +2064,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       // Saved only when it changes, so a thing that never had it still has none.
       if (inBag() && last.checked !== !!x?.last?.v) fields.last = last.checked;
       if (every !== !!x?.every?.v) fields.every = every;
+      if (inBag() && [...buyWhen].sort().join() !== (x?.buy?.v || []).join()) fields.buy = [...buyWhen];
       if (!then) close();
       applyCounting(d => M.putItem(d, fields));
       drawAfterPaint();
@@ -2065,7 +2079,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
     return [
       h('label', { class: 'field' }, h('span', {}, 'Name'), name = h('input', { type: 'text', value: x?.name || '', maxlength: 80, autofocus: isNew, autocomplete: 'off' })),
       h('div', { class: 'two' },
-        h('label', { class: 'field' }, h('span', {}, 'Bag'), bag = h('select', { onchange: () => { lastPick.hidden = !inBag(); } }, bagsAll.map(b => h('option', { value: b.id, selected: b.id === bag0 }, `${b.icon} ${b.name}`)))),
+        h('label', { class: 'field' }, h('span', {}, 'Bag'), bag = h('select', { onchange: () => { lastPick.hidden = buyPick.hidden = !inBag(); } }, bagsAll.map(b => h('option', { value: b.id, selected: b.id === bag0 }, `${b.icon} ${b.name}`)))),
         h('label', { class: 'field' }, h('span', {}, 'How many'), qty = h('select', {},
           // Just one to 6, and more where a pasted list ("Socks x10") or a link had it, so Save keeps it.
           [...new Set([1, 2, 3, 4, 5, 6, x?.per !== 'day' ? x?.qty || 1 : 1])].map(n => h('option', { value: n, selected: x?.per !== 'day' && (x?.qty || 1) === n }, n === 1 ? 'Just one' : String(n))),
@@ -2080,6 +2094,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       h('details', { class: 'unless', open: unless.size > 0 },
         h('summary', {}, 'Leave it home when…'),
         condPicker(unless)),
+      buyPick,
       h('label', { class: 'field' }, h('span', {}, 'Note'), note = h('input', { type: 'text', value: x?.note || '', maxlength: 140, placeholder: 'Shows under it on the list', autocomplete: 'off' })),
       lastPick,
       h('div', { class: 'sheet-actions' },

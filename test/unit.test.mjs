@@ -887,6 +887,100 @@ test('bought there after a tick: the tick from before doesn’t count coming hom
   assert.deepEqual(back(at(oldExtra, 'p:e1', 1, 4000)).sort(), ['Flowers for the hosts', 'Shoes']);
 });
 
+test('Buy it there when…: on a trip that calls for it, a thing starts under To buy there, saying why, and Pack it packs it this trip', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = M.putTag(doc, { id: 'long', name: 'Long stay', icon: '🏡' });
+  doc = M.putItem(doc, { id: 's-liquids-shampoo-and-conditioner', buy: ['long'] });
+  doc = M.putItem(doc, { id: 's-liquids-sunscreen', buy: ['long'] });
+  doc = trip(doc, { place: { name: 'Denver', cc: 'US' } });
+  const liquids = d => names(plan(d, d.trips.t1), 'Liquids bag');
+  // Not a long stay: packed as ever.
+  assert.ok(liquids(doc).includes('Shampoo and conditioner'));
+  assert.deepEqual(plan(doc, doc.trips.t1).buy, []);
+  // A long stay: under To buy there, saying why, and not counted as packing.
+  let d = M.setCond(doc, 't1', 'long', true);
+  let p = plan(d, d.trips.t1);
+  assert.deepEqual(p.buy.map(x => [x.name, x.bag.name, x.rule]), [['Shampoo and conditioner', 'Liquids bag', ['long']]], 'sunscreen isn’t called for, so it isn’t bought there either');
+  assert.ok(!liquids(d).includes('Shampoo and conditioner'));
+  const asPacked = M.mark(d, 't1', 'x:s-liquids-shampoo-and-conditioner', 'pack');
+  assert.equal(p.total, plan(asPacked, asPacked.trips.t1).total - 1);
+  assert.ok(p.left.some(l => l.item.name === 'Sunscreen'), 'what the trip doesn’t call for waits under Left off, as ever');
+  assert.equal(onGoing(d, d.trips.t1, 's-liquids-shampoo-and-conditioner'), false);
+  // Hot too: sunscreen comes, and is bought there.
+  const hot = M.setCond(d, 't1', 'hot', true);
+  assert.deepEqual(plan(hot, hot.trips.t1).buy.map(x => x.name), ['Shampoo and conditioner', 'Sunscreen']);
+  // Pack it, this trip: 'pack' packs it over the rule; 0 puts the rule back; left off, it's left off.
+  const packed = M.mark(d, 't1', 'x:s-liquids-shampoo-and-conditioner', 'pack');
+  assert.ok(liquids(packed).includes('Shampoo and conditioner'));
+  assert.deepEqual(plan(packed, packed.trips.t1).buy, []);
+  assert.equal(M.cleanTrip(packed.trips.t1).marks['x:s-liquids-shampoo-and-conditioner'].v, 'pack', 'a copy of Carry On from before keeps it, and packs it as usual');
+  const reset = M.mark(packed, 't1', 'x:s-liquids-shampoo-and-conditioner', 0);
+  assert.deepEqual(plan(reset, reset.trips.t1).buy.map(x => x.name), ['Shampoo and conditioner']);
+  const skipped = M.mark(d, 't1', 'x:s-liquids-shampoo-and-conditioner', 'skip');
+  assert.deepEqual(plan(skipped, skipped.trips.t1).buy, []);
+  assert.ok(plan(skipped, skipped.trips.t1).left.some(l => l.item.name === 'Shampoo and conditioner' && l.skipped));
+  // Bought there for this trip as well: once, with no reason of its own.
+  const both = M.mark(d, 't1', 'x:s-liquids-shampoo-and-conditioner', 'buy');
+  assert.deepEqual(plan(both, both.trips.t1).buy.map(x => [x.name, x.rule]), [['Shampoo and conditioner', undefined]]);
+  // Coming home it isn't listed, unless it was packed after all (ticked on a phone with an older copy, say).
+  d = M.mark(d, 't1', 'p:s-clothes-shoes', 1);
+  assert.deepEqual(allNames(plan(d, d.trips.t1, 'back')), ['Shoes']);
+  const ticked = M.mark(d, 't1', 'p:s-liquids-shampoo-and-conditioner', 1);
+  assert.deepEqual(allNames(plan(ticked, ticked.trips.t1, 'back')).sort(), ['Shampoo and conditioner', 'Shoes']);
+  // An occasion deleted since never brings it.
+  assert.ok(liquids(M.removeTag(d, 'long')).includes('Shampoo and conditioner'));
+  // Saved with its own time, as packed last is; [] once it's taken off.
+  assert.deepEqual(doc.items['s-liquids-sunscreen'].buy, { v: ['long'], t: doc.items['s-liquids-sunscreen'].t });
+  assert.deepEqual(M.putItem(doc, { id: 's-liquids-sunscreen', buy: [] }).items['s-liquids-sunscreen'].buy.v, []);
+  for (const junk of ['long', 1, { v: 'long' }, null]) assert.equal('buy' in M.cleanItem({ ...doc.items['s-liquids-sunscreen'], buy: junk }), false);
+  // A copy of Carry On from before it reads things without it, and saves them so: it stays.
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (k === 'buy' ? undefined : v));
+  for (const [what, change] of [['saved as it was', x => x], ['a new name', x => M.putItem(x, { id: 's-liquids-sunscreen', name: 'SPF 50' })]]) {
+    later();
+    const b = change(older(doc));
+    for (const first of [false, true]) {
+      for (const m of [M.mergeDocs(doc, b, { first }), M.mergeDocs(b, doc, { first })]) {
+        assert.deepEqual(m.items['s-liquids-sunscreen'].buy?.v, ['long'], what);
+        assert.equal(m.items['s-liquids-sunscreen'].name, b.items['s-liquids-sunscreen'].name, what);
+        assert.deepEqual(M.mergeDocs(m, older(m)).items['s-liquids-sunscreen'].buy?.v, ['long'], what);
+      }
+    }
+  }
+  later();
+  const off = M.putItem(doc, { id: 's-liquids-sunscreen', buy: [] });
+  for (const m of [M.mergeDocs(doc, off), M.mergeDocs(off, doc)]) assert.deepEqual(m.items['s-liquids-sunscreen'].buy.v, [], 'taken off after: off, either way');
+});
+
+test('Buy it there when… goes with a list: its occasion goes along, and becomes yours on the other phone', async () => {
+  let doc = M.putTag(starter(), { id: 'long', name: 'Long stay', icon: '🏡' });
+  doc = M.putItem(doc, { id: 's-liquids-sunscreen', buy: ['long', 'abroad'] });
+  const list = M.listOf(doc);
+  assert.deepEqual(list.items.find(x => x.id === 's-liquids-sunscreen').buy, ['abroad', 'long']);
+  assert.equal('buy' in list.items.find(x => x.id === 's-liquids-toothpaste'), false, 'only where it is');
+  assert.ok(list.tags.some(g => g.id === 'long'), 'the occasion it names goes along');
+  const sent = await decodeList(await encodeList(list));
+  assert.deepEqual(sent.items.find(x => x.id === 's-liquids-sunscreen').buy, ['abroad', 'long']);
+  // Someone with a Long stay of their own: theirs it is, adding or using it instead.
+  const theirs = M.putTag(starter(), { id: 'o-mine', name: 'Long stay', icon: '🏠' });
+  const fitted = fitList(theirs, sent);
+  const added = M.addList(M.blankDoc(), fitted), lasting = M.tags(added).find(g => g.name === 'Long stay');
+  assert.deepEqual(M.items(added).find(x => x.name === 'Sunscreen').buy.v, ['abroad', lasting.id].sort());
+  assert.deepEqual(M.replaceList(theirs, fitList(theirs, sent)).items['s-liquids-sunscreen'].buy.v, ['abroad', 'o-mine']);
+  // A key that's neither a condition nor an occasion there goes.
+  assert.deepEqual(fitList(theirs, { ...sent, tags: [], items: [{ ...sent.items.find(x => x.id === 's-liquids-sunscreen'), buy: ['nowhere', 'abroad'] }] }).items[0].buy, ['abroad']);
+  // A first merge that makes two Long stays one: what's bought there for it follows.
+  let a = M.putTag(starter(), { id: 'o-a', name: 'Long stay', icon: '🏡' });
+  a = M.putItem(a, { id: 's-liquids-shampoo-and-conditioner', buy: ['o-a'] });
+  const b = M.putTag(M.putItem(starter(), { id: 's-clothes-socks', note: 'wool' }), { id: 'o-b', name: 'Long stay', icon: '🏡' });
+  assert.deepEqual(M.mergeDocs(a, b, { first: true }).items['s-liquids-shampoo-and-conditioner'].buy.v, ['o-b']);
+  // A list without it, used instead, takes it off; Undo puts it back.
+  later();
+  const plainList = { ...sent, items: sent.items.map(({ buy, ...x }) => x) }, used = M.replaceList(doc, plainList);
+  assert.deepEqual(used.items['s-liquids-sunscreen'].buy.v, []);
+  later();
+  assert.deepEqual(M.undoReplace(used, doc, used).items['s-liquids-sunscreen'].buy.v, ['abroad', 'long']);
+});
+
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {
   let doc = trip(starter(), { travel: 'drive' });
   const rowsOf = p => p.groups.flatMap(g => g.rows.map(r => `${g.bag.name}: ${r.name}${r.deleted ? ' (deleted)' : ''}`));
@@ -3380,6 +3474,7 @@ function fuzz(seed, steps) {
     if (new Set(stops.map(s => s.from)).size !== stops.length) return [d, null];
     let next = M.putTrip(d, { id: fid, place: t.place || null, start, end: add(start, nights(t.start, t.end)), travel: t.travel, name: t.name });
     for (const g of M.tags(d)) if (t.set?.[g.id]?.v === true) next = M.setCond(next, fid, g.id, true);
+    if (typeof t.set?.[WASH]?.v === 'boolean') next = M.setCond(next, fid, WASH, t.set[WASH].v);
     for (const s of stops) next = M.putStop(next, fid, { id: id('s'), ...s });
     for (const x of picked) next = M.putExtra(next, fid, { id: id('e'), name: x.name, bag: x.bag });
     return [next, [fid, picked]];
@@ -3390,6 +3485,8 @@ function fuzz(seed, steps) {
     now += chance(0.01) ? int(25, 40) * 86400e3 : chance(0.05) ? int(60e3, 3 * 86400e3) : int(1, 4000);
     const bagsL = M.bags(doc), packing = bagsL.filter(b => b.kind === 'bag'), itemsL = M.items(doc), tagsL = M.tags(doc), tripsL = M.trips(doc);
     const t = tripsL.length ? pick(tripsL) : null, rule = () => ({ when: chance(0.3) ? [pick(['fly', 'drive', 'abroad', 'plug', 'hot', 'cold', 'rain', 'sun', ...tagsL.map(g => g.id)])] : [], unless: chance(0.1) ? [pick(['drive', 'cold'])] : [] });
+    // My list's Buy it there when…, and every day for one by the day.
+    const buyRule = () => (chance(0.1) ? { buy: chance(0.3) ? [] : [pick(['abroad', 'hot', 'drive', ...tagsL.map(g => g.id)])] } : {}), everyDay = () => (chance(0.1) ? { every: chance(0.7) } : {});
     let r = rng() * total, op = 'start', next = doc, fresh = null, local = true;
     for (const [k, w] of FUZZ_OPS) if ((r -= w) < 0) { op = k; break; }
     if (!bagsL.length && chance(0.5)) op = 'start';
@@ -3401,8 +3498,8 @@ function fuzz(seed, steps) {
       case 'delTag': if (tagsL.length) { const g = pick(tagsL); ph.undo.push(['tag', g.id]); next = M.removeTag(doc, g.id); } break;
       case 'delTrip': if (t) { ph.undo.push(['trip', t.id]); next = M.removeTrip(doc, t.id); } break;
       case 'undo': if (ph.undo.length) { const [k, x, ids] = ph.undo.pop(); next = k === 'bag' ? M.restoreBag(doc, x, ids) : k === 'item' ? M.restoreItem(doc, x) : k === 'tag' ? M.restoreTag(doc, x) : M.restoreTrip(doc, x); } break;
-      case 'thing': if (bagsL.length) { const b = chance(0.85) && packing.length ? pick(packing) : pick(bagsL); next = counting(doc, d => M.putItem(d, { id: id('i'), name: pick(FUZZ_THINGS), bag: b.id, qty: chance(0.2) ? int(1, 3) : 1, per: chance(0.15) ? 'day' : '', ...(chance(0.08) ? { last: true } : {}), ...rule() })); } break;
-      case 'editThing': if (itemsL.length) { const x = pick(itemsL); next = counting(doc, d => M.putItem(d, { id: x.id, ...(chance(0.3) ? { name: pick(FUZZ_THINGS) } : {}), ...(chance(0.25) ? { bag: pick(bagsL).id } : {}), ...(chance(0.3) ? { qty: int(1, 4), per: chance(0.5) ? 'day' : '' } : {}), ...(chance(0.3) ? rule() : {}) })); } break;
+      case 'thing': if (bagsL.length) { const b = chance(0.85) && packing.length ? pick(packing) : pick(bagsL); next = counting(doc, d => M.putItem(d, { id: id('i'), name: pick(FUZZ_THINGS), bag: b.id, qty: chance(0.2) ? int(1, 3) : 1, per: chance(0.15) ? 'day' : '', ...(chance(0.08) ? { last: true } : {}), ...rule(), ...buyRule(), ...everyDay() })); } break;
+      case 'editThing': if (itemsL.length) { const x = pick(itemsL); next = counting(doc, d => M.putItem(d, { id: x.id, ...(chance(0.3) ? { name: pick(FUZZ_THINGS) } : {}), ...(chance(0.25) ? { bag: pick(bagsL).id } : {}), ...(chance(0.3) ? { qty: int(1, 4), per: chance(0.5) ? 'day' : '' } : {}), ...(chance(0.3) ? rule() : {}), ...buyRule(), ...everyDay() })); } break;
       case 'nudge': if (itemsL.length && bagsL.length) next = M.nudge(doc, ...(chance(0.3) ? ['bags', pick(bagsL).id] : ['items', pick(itemsL).id]), chance(0.5) ? 1 : -1); break;
       case 'tag': next = M.putTag(doc, { id: id('o'), name: pick(['Long stay', 'Dogs', 'Wedding', 'Work']), icon: '🏷️' }); break;
       case 'trip': { const s = add('2026-11-01', int(-20, 60)), tid = id('t'); next = M.putTrip(doc, { id: tid, place: pick(FUZZ_PLACES), start: s, end: add(s, int(0, 12)), travel: pick(M.TRAVEL), name: chance(0.3) ? 'Trip' : '' }); if (tagsL.length && chance(0.4)) next = M.setCond(next, tid, pick(tagsL).id, true); break; }
@@ -3421,7 +3518,7 @@ function fuzz(seed, steps) {
         else if (what < 0.9 && packing.length) next = M.mark(doc, t.id, 'b:' + pick(rows).id, pick(packing).id);
         else next = M.mark(doc, t.id, 'l:' + pick(rows).id, pick([true, false, null]));
       } break;
-      case 'cond': if (t) next = M.setCond(doc, t.id, pick(['abroad', 'plug', 'hot', 'cold', 'rain', ...tagsL.map(g => g.id)]), pick([true, false, null])); break;
+      case 'cond': if (t) { const k = pick(['abroad', 'plug', 'hot', 'cold', 'rain', WASH, ...tagsL.map(g => g.id)]); next = k === WASH ? counting(doc, d => M.setCond(d, t.id, k, pick([true, false, null]))) : M.setCond(doc, t.id, k, pick([true, false, null])); } break;
       case 'extra': if (t && packing.length) { const eid = id('e'); next = M.putExtra(doc, t.id, { id: eid, name: pick(FUZZ_THINGS), bag: pick(packing).id }); if (chance(0.3)) next = M.mark(next, t.id, 'p:' + eid, 1); } break;
       case 'delExtra': if (t && M.extras(t).length) next = M.removeExtra(doc, t.id, pick(M.extras(t)).id); break;
       case 'stop': if (t && nights(t.start, t.end) >= 2) { const from = add(t.start, int(1, nights(t.start, t.end) - 1)); if (!M.stops(t).some(s => s.from === from)) next = M.putStop(doc, t.id, { id: id('s'), place: pick(FUZZ_PLACES.slice(0, 6)), from }); } break;
@@ -3458,9 +3555,10 @@ function fuzz(seed, steps) {
           if (ticked) next = M.mark(next, t.id, 'p:' + x.id, 0);
           if (!plan(next, next.trips[t.id], 'go').buy.some(b => b.id === x.id) || onGoing(next, next.trips[t.id], x.id)) fail(`${x.name} isn’t only under To buy there`);
         } else if (buy.length) {
+          // As To buy there's Pack it does: as the trip has it, else packed this trip over Buy it there when…, else brought anyway.
           const x = pick(buy), stale = t.marks?.['p:' + x.id]?.v === 1 && !packedSince(t, x.id);
-          const d0 = stale ? M.mark(doc, t.id, 'p:' + x.id, 0) : doc, n2 = M.mark(d0, t.id, 'x:' + x.id, 0);
-          next = onGoing(n2, n2.trips[t.id], x.id) ? n2 : M.mark(d0, t.id, 'x:' + x.id, 'add');
+          const d0 = stale ? M.mark(doc, t.id, 'p:' + x.id, 0) : doc;
+          next = [0, 'pack'].map(v => M.mark(d0, t.id, 'x:' + x.id, v)).find(n2 => onGoing(n2, n2.trips[t.id], x.id)) || M.mark(d0, t.id, 'x:' + x.id, 'add');
           if (!onGoing(next, next.trips[t.id], x.id) || plan(next, next.trips[t.id], 'go').buy.some(b => b.id === x.id)) fail(`Pack it didn’t put ${x.name} back`);
         }
       } break;
@@ -3503,7 +3601,7 @@ function fuzz(seed, steps) {
     }
     if (fresh) {
       const [fid, picked] = fresh, trip = next.trips[fid], [go, back] = ['go', 'back'].map(m => plan(next, trip, m));
-      if (Object.values(trip.marks || {}).some(m => m.v !== 0 && m.v !== null) || go.done || back.done || go.buy.length) fail(`after ${op}, the new trip starts with something ticked, moved or to buy`);
+      if (Object.values(trip.marks || {}).some(m => m.v !== 0 && m.v !== null) || go.done || back.done || go.buy.some(x => !x.rule)) fail(`after ${op}, the new trip starts with something ticked, moved or to buy (but what My list buys there)`);
       if (M.extras(trip).map(x => x.name).sort().join() !== picked.map(x => x.name).sort().join()) fail(`after ${op}, the new trip carries other one-trip things than were picked`);
     }
     if (step % 50 === 0) {

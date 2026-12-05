@@ -292,12 +292,15 @@ export function whyNot(doc, rule, res) {
 // A thing goes in the bag it's in this trip: its own, or the one it was moved to ('b:ID'). It comes along when
 // either of those does, so moving it out of a bag that's left off brings it.
 // Going, a thing packed last (My list's Pack it last, or 'l:ID' for this trip) waits in a group of its own, the last
-// things out the door, rather than in its bag, which counts without it. One to buy there ('x:ID' 'buy') is on a list
-// of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all (ticked
-// since it was marked to buy: packedSince).
+// things out the door, rather than in its bag, which counts without it. One to buy there ('x:ID' 'buy', or by My list's
+// Buy it there when… on a trip that calls for one of its conditions, unless 'x:ID' 'pack' packs it this trip) is on a
+// list of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all (ticked
+// since it was marked to buy: packedSince). Buy it there when… is only for a thing that would be on the list: one the
+// trip doesn't call for (sunscreen on a cold long stay) waits under Left off, as ever.
 // Returns { groups: [{ bag, rows }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
-//   would go in), extra? }] (going), done, total, morning, cond }
+//   would go in), extra?, rule? (the conditions of Buy it there when… the trip calls for) }] (going), done, total,
+//   morning, cond }
 //   count: how many of the bag's things its line stands for. more: some things in it are on the list anyway (moved
 //   or added to it, or packed already), so those are more.
 //   morning: going, with everything in the bags packed, how many of the last things out the door and the jobs
@@ -315,7 +318,8 @@ export const packedLast = (doc, trip, id) => {
 };
 // Whether a thing to buy there was ticked since it was marked to buy (on another phone, say), so it was packed after
 // all. A tick from before is stale: Buy it there unticks it now, but a trip saved before that can still hold one.
-// (The same millisecond counts as since: no one ticks and taps Buy it there in one.)
+// (The same millisecond counts as since: no one ticks and taps Buy it there in one.) One bought there by My list's Buy it
+// there when… has no mark, so any tick counts: ticked on a phone with an older copy, say, which packs it as usual.
 export const packedSince = (trip, id) => {
   const m = trip.marks || {};
   return m['p:' + id]?.v === 1 && m['p:' + id].t >= (m['x:' + id]?.t || 0);
@@ -336,6 +340,8 @@ export function plan(doc, trip, mode = 'go') {
   const put = (bag, row) => { if (going && packedLast(doc, trip, row.id)) last.push({ ...row, last: true, goes: bag }); else groupOf(bag).rows.push(row); };
   const fallback = { id: '_loose', name: 'Not in a bag', icon: '🧳', kind: 'bag', when: [], unless: [], order: 1e9 };
   const bagFor = id => allBags.find(b => b.id === id && b.kind === 'bag');
+  // The conditions of My list's Buy it there when… this trip calls for, for a thing that would be on its list.
+  const buyHits = (it, comes) => (comes && it.buy?.v?.length ? it.buy.v.filter(k => on[k]) : []);
   const covered = {}; // bag id → how many of its things this trip wait under its line in Left off
 
   for (const b of allBags.filter(b => b.kind === 'bag')) groupOf(b);
@@ -344,8 +350,8 @@ export function plan(doc, trip, mode = 'go') {
     if (!home || home.kind !== 'bag') continue;
     const to = bagFor(mv(it.id)), bag = to || home;
     const res = passes(it, on), bagIn = coming(home) || (!!to && coming(to));
-    const p = pick(it.id), packed = isPacked(it.id);
-    if (p === 'buy' && (going || !packedSince(trip, it.id))) { if (going) buy.push({ id: it.id, name: it.name, bag }); continue; }
+    const p = pick(it.id), packed = isPacked(it.id), rule = p ? [] : buyHits(it, res.ok && bagIn);
+    if ((p === 'buy' || rule.length) && (going || !packedSince(trip, it.id))) { if (going) buy.push({ id: it.id, name: it.name, bag, ...(rule.length ? { rule } : {}) }); continue; }
     if (!(p === 'add' || packed || (p !== 'skip' && res.ok && bagIn))) {
       // Things in a bag that isn't coming are covered by the bag's own line.
       if (bagIn) left.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });

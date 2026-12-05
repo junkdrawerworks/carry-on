@@ -2868,7 +2868,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.goto(base + '#/list');
   const picked = () => page.locator('.sheet .cond-pick .chip[aria-pressed="true"]').allInnerTexts();
   await page.click('[data-key="item:i-jeans"]');
-  assert.equal(await page.locator('.sheet details.unless').getAttribute('open'), '');
+  assert.equal(await page.locator('.sheet details.unless:not(.buy-when)').getAttribute('open'), '');
   assert.deepEqual(await picked(), ['💍 Wedding (deleted)']);
   await closeSheet(page);
   await page.click('[data-key="bagmore:b-golf"]');
@@ -4283,6 +4283,54 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Going, too, on the same trip.
   await page.click('text=Going');
   assert.deepEqual(await used.locator('.name').allInnerTexts(), ['Toothpaste', 'Shoes']);
+  await ctx.close();
+}
+
+// ================= Buy it there when…: a standing rule =================
+// In a thing's editor, Buy it there when… with the same choices as Leave it home when…: on a trip that calls for one,
+// it starts under To buy there, saying why, and Pack it packs it on that trip.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).click();
+  await page.click('#sheet summary:has-text("Buy it there when…")');
+  assert.equal(await page.locator('#sheet .buy-when > p').innerText(), 'On a trip that calls for one of these, it starts under To buy there, at the foot of the list.');
+  await page.locator('#sheet .buy-when .chip', { hasText: 'Abroad' }).click();
+  await page.click('#sheet .btn.primary');
+  await drawn(page);
+  assert.equal(await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).locator('small.why').innerText(), 'Bought there when 🌍 abroad');
+  // Opened again, it's picked; a job has no such choice.
+  await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).click();
+  assert.equal(await page.locator('#sheet .buy-when').getAttribute('open'), '');
+  assert.equal(await page.locator('#sheet .buy-when .chip[aria-pressed="true"]').innerText(), '🌍 Abroad');
+  await closeSheet(page);
+  await page.locator('.edit-row', { hasText: 'Take out the trash' }).click();
+  assert.equal(await page.locator('#sheet .buy-when').isHidden(), true, 'not for a job');
+  await closeSheet(page);
+  // Lisbon is abroad: under To buy there, saying why, not in its bag, and not counted as packing.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  const buy = page.locator('main .aside', { has: page.locator('h2', { hasText: 'To buy there' }) });
+  assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Shampoo and conditioner']);
+  assert.equal(await buy.locator('small.why').innerText(), 'Bought there when 🌍 abroad');
+  assert.equal(await row(page, 'Shampoo and conditioner').count(), 0);
+  // Pack it: in its bag this trip, and Undo puts it back to buy there.
+  const total = +(await page.locator('.progress p').innerText()).match(/of (\d+)/)[1];
+  await buy.getByRole('button', { name: 'Pack it after all, Shampoo and conditioner' }).click();
+  assert.equal(await page.locator('#toast span').innerText(), 'Shampoo and conditioner is on the list, in the Liquids bag.');
+  assert.equal(await row(page, 'Shampoo and conditioner').count(), 1);
+  assert.match(await page.locator('.progress p').innerText(), new RegExp(`^0 of ${total + 1} packed`));
+  assert.equal(await buy.count(), 0);
+  await toastUndo(page);
+  assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Shampoo and conditioner'], 'Undo: to buy there again');
+  await fits(page, 'a trip with something My list buys there');
+  // Chicago isn't abroad: packed as ever.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Chicago', from: 10, to: 12 });
+  assert.equal(await row(page, 'Shampoo and conditioner').count(), 1);
+  assert.equal(await buy.count(), 0);
   await ctx.close();
 }
 

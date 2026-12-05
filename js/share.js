@@ -1,6 +1,6 @@
 // Lists going in and out: a link that carries a whole list, a list pasted from Google Keep or Notes,
 // and a first guess at when each thing is needed.
-import { APP, DEFAULT_TAGS, cleanBag, cleanItem, cleanTag, listed } from './model.js';
+import { APP, DEFAULT_TAGS, cleanBag, cleanItem, cleanTag, listed, buyKeys } from './model.js';
 import { CONDITIONS } from './rules.js';
 
 // ---------- links ----------
@@ -48,13 +48,13 @@ export function cleanList(raw) {
 export function fitList(doc, list) {
   const tags = [...list.tags], has = new Set(tags.map(g => g.id));
   for (const x of [...list.bags, ...list.items]) {
-    for (const k of [...(x.when || []), ...(x.unless || [])]) {
+    for (const k of [...(x.when || []), ...(x.unless || []), ...buyKeys(x)]) {
       const d = DEFAULT_TAGS.find(g => g.id === k);
       if (d && !has.has(k)) { has.add(k); tags.push({ id: d.id, name: d.name, icon: d.icon }); }
     }
   }
   const ok = k => CONDITIONS.some(c => c.k === k) || has.has(k) || Object.hasOwn(doc.tags, k);
-  const fit = x => ({ ...x, when: (x.when || []).filter(ok), unless: (x.unless || []).filter(ok) });
+  const fit = x => ({ ...x, when: (x.when || []).filter(ok), unless: (x.unless || []).filter(ok), ...(x.buy ? { buy: buyKeys(x).filter(ok) } : {}) });
   return { ...list, bags: list.bags.map(fit), items: list.items.map(fit), tags };
 }
 
