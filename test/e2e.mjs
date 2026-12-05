@@ -2424,6 +2424,42 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= A link brings the occasions its things need =================
+// Someone's starter list with a Snorkel for Swimming and a Tux for a Wedding they've since deleted, sent to a phone
+// that deleted Swimming and Working out. The offer names only what isn't here: the Wedding, and Swimming coming back for
+// the Snorkel, while Working out, for things already on this list, comes back only with Use it instead. Added, the
+// Snorkel comes on a swimming trip and the Tux for a wedding.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.waitForSelector('text=No trips yet.');
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.removeTag(M.removeTag(d, 'swim'), 'gym')); });
+  const code = await page.evaluate(async () => {
+    const { M } = window.carryOn, { starterList } = await import('./js/starter.js'), { encodeList } = await import('./js/share.js');
+    let s = M.startWith(M.blankDoc(), starterList());
+    s = M.putItem(s, { id: 'i-snorkel', name: 'Snorkel', bag: 's-clothes', when: ['swim'] });
+    s = M.removeTag(M.putItem(M.putTag(s, { id: 'o-wed', name: 'Wedding', icon: '💍' }), { id: 'i-tux', name: 'Tux', bag: 's-clothes', when: ['o-wed'] }), 'o-wed');
+    return encodeList(M.listOf(s));
+  });
+  await page.goto(base + '#list=' + code);
+  await until(() => sheetOpen(page), 'the list offer');
+  assert.equal(await page.locator('.sheet p.occasions').innerText(), 'With the occasion Wedding. With Working out, deleted here: it comes back for the Workout clothes if you use this list instead. With Swimming, deleted here: it comes back for the Snorkel');
+  await page.click('text=Add it to my list');
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Added 2 things and 2 occasions.', 'the toast');
+  const [tags, comes] = await page.evaluate(() => {
+    const { store, M, R, D } = window.carryOn, names = M.tags(store.doc).map(g => g.name);
+    const on = name => {
+      let d = M.putTrip(store.doc, { id: 'try', start: D.today(), end: D.add(D.today(), 3), travel: 'fly' });
+      d = M.setCond(d, 'try', M.tags(d).find(g => g.name === name).id, true);
+      return R.plan(d, d.trips.try).groups.flatMap(g => g.rows.map(r => r.name));
+    };
+    return [names, [on('Swimming').includes('Snorkel'), on('Wedding').includes('Tux')]];
+  });
+  assert.deepEqual(tags.sort(), ['Dressing up', 'Outdoors', 'Swimming', 'Wedding', 'Work'], 'Swimming back, Working out not');
+  assert.deepEqual(comes, [true, true], 'the Snorkel for swimming, the Tux for a wedding');
+  await ctx.close();
+}
+
 // ================= Someone else's list with the same names, used instead: a trip's ticks stay =================
 {
   const { ctx, page } = await phone();

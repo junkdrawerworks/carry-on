@@ -8,7 +8,7 @@ import { store } from './store.js';
 import { drive } from './sync.js';
 import { starterList } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
-import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText } from './share.js';
+import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText, fitList } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
 import { h, ICONS, toast, toastKeep, toastNext, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped } from './ui.js';
 
@@ -2015,13 +2015,35 @@ function dropLink() {
   try { if (history.state?.list) { const { list, ...rest } = history.state; history.replaceState(rest, ''); } } catch { /* as above */ }
 }
 
-// Use a list that came in: add it to this one, or put it in this one's place (which Undo takes back).
+// The occasions a list brings that aren't here, by name: new ones, and ones deleted here, which come back, saying what
+// for: "With the occasion Wedding. With Swimming, deleted here: it comes back for the Snorkel". Adding it brings a
+// starter one deleted here back only for something new to this list (model.js addList); using it instead always.
+function occasionsSaid(list, has) {
+  const d = doc(), live = M.tags(d), same = (x, g) => x.id === g.id || M.sameName(x.name, g.name);
+  const out = list.tags.filter(g => !live.some(x => same(x, g)));
+  const isBack = g => Object.values(d.tags).some(x => M.gone(x) && same(x, g));
+  const fresh = out.filter(g => !isBack(g)), back = out.filter(isBack);
+  const viaAdd = has && back.length ? M.addList(d, list) : null;
+  const the = names => andList(names.length > 3 ? [...names.slice(0, 2).map(n => 'the ' + n), `${names.length - 2} more`] : names.map(n => 'the ' + n));
+  const parts = [];
+  if (fresh.length) parts.push(fresh.length === 1 ? `With the occasion ${fresh[0].name}` : `With ${fresh.length} occasions: ${fresh.map(g => g.name).join(', ')}`);
+  for (const g of back) {
+    // Added, it comes back for the things new to this list that come for it; used instead, for all of theirs.
+    const now = viaAdd && M.tags(viaAdd).find(x => M.sameName(x.name, g.name) && !(d.tags[x.id] && !M.gone(d.tags[x.id])));
+    const forIt = [...new Set((now ? M.items(viaAdd).filter(x => x.when.includes(now.id) && (!d.items[x.id] || M.gone(d.items[x.id]))) : list.items.filter(x => x.when.includes(g.id))).map(x => x.name))];
+    parts.push(`With ${g.name}, deleted here: it comes back${forIt.length ? ` for ${the(forIt)}` : ''}${!viaAdd || now ? '' : ' if you use this list instead'}`);
+  }
+  return parts.length ? h('p', { class: 'small occasions' }, parts.join('. ')) : null;
+}
+
+// Use a list that came in: add it to this one, or put it in this one's place (which Undo takes back). Either way it's
+// fitted to this list first (share.js fitList), then and when it's taken.
 // back: from a paste, a way back to the pasted text. link: closing without choosing says the list wasn't added, with
 // a way to see it again. code: the link's, kept through a reload while the offer is open.
 // A pasted list with things not in a bag can have them sorted into bags first (share.js sortLoose): the sheet is drawn
 // again with them sorted, so the preview shows where each one lands before anything comes in.
-function offerList(pasted, title, { back = null, link = false, code = '' } = {}) {
-  const has = M.hasList(doc());
+function offerList(given, title, { back = null, link = false, code = '' } = {}) {
+  const has = M.hasList(doc()), pasted = fitList(doc(), given);
   const sort = back ? sortLoose(pasted) : { placed: 0 };
   const allLoose = !pasted.bags.some(b => b.kind === 'bag' && !isLoose(b));
   let chose = false, sorted = false;
@@ -2032,7 +2054,7 @@ function offerList(pasted, title, { back = null, link = false, code = '' } = {})
     close();
     dropLink();
     let before = null;
-    const done = store.apply(d => M.replaceList(before = d, list));
+    const done = store.apply(d => M.replaceList(before = d, fitList(d, list)));
     toast('Your list is in.', has ? { label: 'Undo', run: () => apply(d => M.undoReplace(d, before, done)) } : onward());
     go('#/list');
   };
@@ -2041,13 +2063,13 @@ function offerList(pasted, title, { back = null, link = false, code = '' } = {})
     close();
     dropLink();
     let was = null;
-    const now = store.apply(d => M.addList(was = d, list));
+    const now = store.apply(d => M.addList(was = d, fitList(d, list)));
     toast(added(was, now), onward());
     go('#/list');
   };
   const draw = () => sheet(title, close => {
     const list = sorted ? sort.list : pasted;
-    const occasions = list.tags.map(g => g.name), already = has ? alreadySaid(list) : null;
+    const already = has ? alreadySaid(list) : null;
     return [
       link ? h('p', { class: 'muted small' }, 'It becomes your own copy on this phone. Change anything; theirs stays as it is. Their trips don’t come with it.') : null,
       h('p', {}, listSummary(list)),
@@ -2062,7 +2084,7 @@ function offerList(pasted, title, { back = null, link = false, code = '' } = {})
       ] : null,
       list.bags.length ? h('ul', { class: 'preview' }, list.bags.map(b => h('li', {}, h('span', { 'aria-hidden': 'true' }, b.icon), ' ', h('b', {}, b.name), ' ',
         h('span', { class: 'muted' }, list.items.filter(x => x.bag === b.id).map(x => x.name).slice(0, 6).join(', ') + (list.items.filter(x => x.bag === b.id).length > 6 ? '…' : ''))))) : null,
-      occasions.length ? h('p', { class: 'small' }, occasions.length === 1 ? `With the occasion ${occasions[0]}` : `With ${occasions.length} occasions: ${occasions.join(', ')}`) : null,
+      occasionsSaid(list, has),
       back ? guessLine(list) : null,
       h('div', { class: 'stack' },
         has ? h('button', { type: 'button', class: 'btn primary', onclick: () => add(close, list) }, 'Add it to my list') : null,
@@ -2072,7 +2094,7 @@ function offerList(pasted, title, { back = null, link = false, code = '' } = {})
     ];
   }, { wide: true, done: link ? () => {
     dropLink();
-    if (!chose) toast('That list wasn’t added.', { label: 'Show it', run: () => offerList(pasted, title, { back, link, code }) });
+    if (!chose) toast('That list wasn’t added.', { label: 'Show it', run: () => offerList(given, title, { back, link, code }) });
   } : undefined });
   draw();
   if (code) keepLink(code);

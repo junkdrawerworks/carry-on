@@ -9,7 +9,7 @@ import * as M from '../js/model.js';
 import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
-import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText } from '../js/share.js';
+import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
 import { starterList } from '../js/starter.js';
 import { tripCalendar, googleCalendarLink } from '../js/calendar.js';
 import { store } from '../js/store.js'; // in Node there's no localStorage, so it keeps the doc in memory only
@@ -2077,6 +2077,55 @@ test('a list coming in with its own Wedding ties what comes for it to your Weddi
   const doc = M.addList(gone, list), wed = M.tags(doc).find(g => g.name === 'wedding');
   assert.ok(wed && wed.id !== 'o-theirs' && M.gone(doc.tags['o-theirs']));
   assert.deepEqual(named(doc, 'Suit').when, [wed.id]);
+});
+
+test('a list someone sends brings the occasions its things need', async () => {
+  // The sender: a Snorkel only for Swimming, a starter occasion they never touched, and a Tux for a Wedding they've
+  // deleted since.
+  let snd = M.putItem(starter(), { id: 'i-snorkel', name: 'Snorkel', bag: 's-clothes', when: ['swim'] });
+  snd = M.removeTag(M.putItem(M.putTag(snd, { id: 'o-wed', name: 'Wedding', icon: '💍' }), { id: 'i-tux', name: 'Tux', bag: 's-clothes', when: ['o-wed'] }), 'o-wed');
+  const sent = M.listOf(snd);
+  assert.deepEqual(sent.tags.map(g => `${g.id} ${g.name} ${g.icon}`), ['work Work 💼', 'gym Working out 🏋️', 'swim Swimming 🏊', 'dressy Dressing up 👔', 'outdoors Outdoors 🥾', 'o-wed Wedding 💍'], 'every occasion its things name, starter and deleted ones too');
+  const lean = ['s-clothes-swimsuit', 's-liquids-sunscreen', 's-clothes-sandals'].reduce(M.removeItem, starter());
+  assert.deepEqual(M.listOf(lean).tags.map(g => g.id), ['work', 'gym', 'dressy', 'outdoors'], 'only those its things name: none for swimming now');
+  const list = await decodeList(await encodeList(sent));
+  const named = (doc, n) => M.tags(doc).filter(g => g.name === n);
+  const on = (doc, occasion) => {
+    let d = M.putTrip(doc, { id: 't1', start: T, end: add(T, 4), travel: 'fly' });
+    d = M.setCond(d, 't1', named(d, occasion)[0].id, true);
+    return allNames(plan(d, d.trips.t1));
+  };
+  // A receiver who deleted Swimming. Adding the list brings a new Swimming for the Snorkel, and a Wedding for the Tux.
+  const rcv = M.removeTag(starter(), 'swim');
+  later();
+  const added = M.addList(rcv, fitList(rcv, list));
+  assert.equal(named(added, 'Swimming').length, 1);
+  assert.ok(named(added, 'Swimming')[0].id !== 'swim' && M.gone(added.tags.swim), 'a new one; the deleted one stays deleted');
+  assert.ok(on(added, 'Swimming').includes('Snorkel'), 'the Snorkel comes on a swimming trip');
+  assert.ok(on(added, 'Wedding').includes('Tux'), 'and the Tux for a wedding');
+  // Using it instead brings Swimming back with its own id, newer than its deletion.
+  later();
+  const replaced = M.replaceList(rcv, fitList(rcv, list));
+  assert.deepEqual(named(replaced, 'Swimming').map(g => g.id), ['swim']);
+  assert.ok(M.stamp(replaced.tags.swim) > rcv.tags.swim.del);
+  assert.ok(on(replaced, 'Swimming').includes('Snorkel'));
+  // A receiver who has Swimming: it stays as it is, and there's only one.
+  const keep = starter();
+  for (const d of [M.addList(keep, fitList(keep, list)), M.replaceList(keep, fitList(keep, list))]) {
+    assert.deepEqual(d.tags.swim, keep.tags.swim, 'no change');
+    assert.equal(named(d, 'Swimming').length, 1, 'no second Swimming');
+  }
+  // A receiver who deleted Work, adding a list whose things for work are on their list already: Work stays deleted.
+  const noWork = M.removeTag(starter(), 'work');
+  assert.equal(named(M.addList(noWork, fitList(noWork, list)), 'Work').length, 0);
+  // A link made before links carried them: the Snorkel's swim is the starter Swimming, and the Tux's o-wed, which is
+  // neither a condition nor an occasion in the list or here, goes, so the Tux comes on every trip.
+  const old = await decodeList(await encodeList({ bags: [{ id: 'b1', name: 'Clothes', icon: '👕', kind: 'bag' }], items: [{ id: 'x1', name: 'Tux', bag: 'b1', when: ['o-wed'] }, { id: 'x2', name: 'Snorkel', bag: 'b1', when: ['swim'], unless: ['cold', 'o-gone'] }], tags: [] }));
+  const fit = fitList(rcv, old);
+  assert.deepEqual(fit.items.map(x => [x.name, x.when, x.unless]), [['Tux', [], []], ['Snorkel', ['swim'], ['cold']]]);
+  assert.deepEqual(fit.tags.map(g => g.name), ['Swimming']);
+  assert.ok(on(M.addList(rcv, fit), 'Swimming').includes('Snorkel'));
+  assert.deepEqual(fitList(M.putTag(rcv, { id: 'o-wed', name: 'Wedding' }), old).items[0].when, ['o-wed'], 'one here stays');
 });
 
 test('ids that are names every JavaScript object has can’t stop a trip opening or a sync saving', async () => {

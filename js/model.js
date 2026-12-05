@@ -313,6 +313,7 @@ function followRenames(trip, bagMap, itemMap, tagMap) {
 
 // For telling whether two names are the same: case, spaces and punctuation don't count.
 const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\p{So}]+/gu, ' ').trim();
+export const sameName = (a, b) => norm(a) === norm(b);
 const untouched = x => x.t === 0;
 
 // Merges two copies. Order doesn't matter and merging again changes nothing, so every device that syncs
@@ -636,7 +637,9 @@ function sameIds(doc, list) {
 
 // Swaps the list for another one. Trips keep their ticks: the ones for things on both lists still count.
 // Bags and things not in the new list are deleted (and so leave other devices' lists too). Something already
-// here just as it comes in is left as it is, so using the same list twice changes nothing.
+// here just as it comes in is left as it is, so using the same list twice changes nothing. An occasion here with the
+// same name and icon is left as it is too, wherever it is among yours, starter ones untouched: a list carries the
+// occasions its things name.
 export function replaceList(doc, list) {
   const now = Date.now(), fresh = listDoc(sameIds(doc, list), now);
   let next = doc;
@@ -647,12 +650,13 @@ export function replaceList(doc, list) {
   for (const [id, x] of Object.entries(fresh.items)) if (!x.last && doc.items[id]?.last) fresh.items[id] = { ...x, last: { v: false, t: now } };
   const flat = x => canon({ ...x, t: 0, last: !!x.last?.v });
   const same = (old, x) => old && !gone(old) && old.t > 0 && flat(old) === flat(x);
-  const take = (coll, from) => {
+  const sameTag = (old, x) => old && !gone(old) && old.name === x.name && old.icon === x.icon;
+  const take = (coll, from, alike = same) => {
     const out = { ...next[coll] };
-    for (const [id, x] of Object.entries(from)) if (!same(out[id], x)) out[id] = { ...x, t: Math.max(stamp(out[id]), now) };
+    for (const [id, x] of Object.entries(from)) if (!alike(out[id], x)) out[id] = { ...x, t: Math.max(stamp(out[id]), now) };
     return out;
   };
-  return { ...next, bags: take('bags', fresh.bags), items: take('items', fresh.items), tags: take('tags', fresh.tags) };
+  return { ...next, bags: take('bags', fresh.bags), items: take('items', fresh.items), tags: take('tags', fresh.tags, sameTag) };
 }
 
 // Undoes replaceList: before and after are the doc either side of it. Every bag, thing and occasion it changed
@@ -683,28 +687,37 @@ export function undoReplace(doc, before, after) {
 // Toiletries bag); a thing already on the list stays as it is and where it is, in whichever bag (a job, in a list
 // of jobs of the same kind); everything else comes in after what's here. A new bag comes only with something new
 // in it, so adding the same list twice changes nothing. An occasion with the same name as one here is that one (its
-// Wedding is your Wedding), so what comes for it, or stays home for it, does for yours.
+// Wedding is your Wedding), so what comes for it, or stays home for it, does for yours. A starter occasion deleted
+// here comes in only with a bag or thing that comes in for it (or not for it), so things you have already don't
+// bring back the Work you deleted. One deleted here comes in as a new one, with an id of its own.
 const bagKey = name => norm(name).replace(/ (bag|kit|pouch|case)$/, '');
 export function addList(doc, list) {
   const fresh = listDoc(list, 0);
   let next = doc;
   const free = (coll, id, prefix) => (next[coll][id] ? newId(prefix) : id);
   const onList = (it, kind) => items(next).some(x => norm(x.name) === norm(it.name) && next.bags[x.bag].kind === kind);
-  const tagMap = {};
+  const tagMap = {}, waiting = new Map();
+  const bring = g => { tagMap[g.id] = free('tags', g.id, 'o'); next = putTag(next, { ...g, id: tagMap[g.id], order: undefined }); };
   for (const g of Object.values(fresh.tags).sort(byOrder)) {
     const here = tags(next).find(x => x.id === g.id) || tags(next).find(x => norm(x.name) === norm(g.name));
-    tagMap[g.id] = here?.id || free('tags', g.id, 'o');
-    if (!here) next = putTag(next, { ...g, id: tagMap[g.id], order: undefined });
+    if (here) tagMap[g.id] = here.id;
+    else if (DEFAULT_TAGS.some(d => d.id === g.id)) waiting.set(g.id, g);
+    else bring(g);
   }
-  const tie = x => ({ ...x, when: x.when.map(k => tagMap[k] || k), unless: x.unless.map(k => tagMap[k] || k) });
+  const tie = x => {
+    for (const k of [...x.when, ...x.unless]) if (waiting.has(k)) { bring(waiting.get(k)); waiting.delete(k); }
+    return { ...x, when: x.when.map(k => tagMap[k] || k), unless: x.unless.map(k => tagMap[k] || k) };
+  };
   for (const b of Object.values(fresh.bags).sort(byOrder)) {
     let bag = bags(next).find(x => bagKey(x.name) === bagKey(b.name) && x.kind === b.kind)?.id;
     const its = Object.values(fresh.items).filter(x => x.bag === b.id).sort(byOrder);
-    const make = () => { bag = free('bags', b.id, 'b'); next = putBag(next, { ...tie(b), id: bag, order: undefined }); };
+    // tie() first: it can bring an occasion in, which changes next.
+    const make = () => { const x = tie(b); bag = free('bags', b.id, 'b'); next = putBag(next, { ...x, id: bag, order: undefined }); };
     for (const it of its) {
       if (onList(it, b.kind)) continue;
       if (!bag) make();
-      next = putItem(next, { ...tie(it), id: free('items', it.id, 'i'), bag, order: undefined, last: it.last?.v });
+      const x = tie(it);
+      next = putItem(next, { ...x, id: free('items', it.id, 'i'), bag, order: undefined, last: it.last?.v });
     }
     if (!its.length && !bag) make();
   }
@@ -719,13 +732,18 @@ export function alreadyOn(doc, list) {
   return Object.values(fresh.bags).sort(byOrder).flatMap(b => Object.values(fresh.items).filter(x => x.bag === b.id && here.has(b.kind + ' ' + norm(x.name))).sort(byOrder));
 }
 
-// What a shared link or a backup of the list holds: the bags, things and occasions, in order.
+// What a shared link or a backup of the list holds: the bags, things and occasions, in order. The occasions are the
+// person's own (and starter ones they changed), and every occasion a bag or thing in it names, starter ones and ones
+// deleted since too, so the thing can come for it on the phone it goes to.
 export function listOf(doc) {
   const bs = bags(doc), ids = new Set(bs.map(b => b.id));
   const pick = (x, f) => Object.fromEntries(f.map(k => [k, x[k]]).filter(([, v]) => v !== '' && !(Array.isArray(v) && !v.length) && !(v === 1 && f.includes('qty'))));
+  const its = bs.flatMap(b => items(doc, b.id)).filter(x => ids.has(x.bag));
+  const named = new Set([...bs, ...its].flatMap(x => [...x.when, ...x.unless]));
+  const own = g => !gone(g) && (!DEFAULT_TAGS.some(d => d.id === g.id) || g.t > 0);
   return {
     bags: bs.map(b => pick(b, ['id', 'name', 'icon', 'kind', 'when', 'unless', 'note'])),
-    items: bs.flatMap(b => items(doc, b.id)).filter(x => ids.has(x.bag)).map(x => ({ ...pick(x, ['id', 'name', 'bag', 'when', 'unless', 'qty', 'per', 'note']), ...(x.last?.v ? { last: true } : {}) })),
-    tags: tags(doc).filter(g => !DEFAULT_TAGS.some(d => d.id === g.id) || g.t > 0).map(g => pick(g, ['id', 'name', 'icon'])),
+    items: its.map(x => ({ ...pick(x, ['id', 'name', 'bag', 'when', 'unless', 'qty', 'per', 'note']), ...(x.last?.v ? { last: true } : {}) })),
+    tags: [...tags(doc), ...Object.values(doc.tags).filter(gone).sort(byOrder)].filter(g => own(g) || named.has(g.id)).map(g => pick(g, ['id', 'name', 'icon'])),
   };
 }

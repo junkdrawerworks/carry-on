@@ -1,6 +1,7 @@
 // Lists going in and out: a link that carries a whole list, a list pasted from Google Keep or Notes,
 // and a first guess at when each thing is needed.
-import { APP, cleanBag, cleanItem, cleanTag } from './model.js';
+import { APP, DEFAULT_TAGS, cleanBag, cleanItem, cleanTag } from './model.js';
+import { CONDITIONS } from './rules.js';
 
 // ---------- links ----------
 // The list is packed with deflate and written in base64url after #list=. The part after # never reaches
@@ -37,6 +38,24 @@ export function cleanList(raw) {
   const items = list(raw.items).map(x => cleanItem({ ...x, t: 0 })).filter(x => x && ids.has(x.bag)).map(({ t, order, ...x }) => (x.last ? { ...x, last: x.last.v } : x));
   const tags = list(raw.tags).map(g => cleanTag({ ...g, t: 0 })).filter(Boolean).map(({ t, order, ...g }) => g);
   return { bags, items, tags };
+}
+
+// A list from a link, fitted to the list it's coming into (doc), before it's added or used instead. A link carries the
+// occasions its things name; one made before that didn't, so an occasion a bag or thing names that the link doesn't
+// carry is the starter one with that id, if there is one ('swim' is Swimming). Any other key that's neither a
+// condition nor an occasion in the list or here (one the sender had deleted) goes: the thing comes on every trip,
+// rather than never, with nothing to say why and no way to change it.
+export function fitList(doc, list) {
+  const tags = [...list.tags], has = new Set(tags.map(g => g.id));
+  for (const x of [...list.bags, ...list.items]) {
+    for (const k of [...(x.when || []), ...(x.unless || [])]) {
+      const d = DEFAULT_TAGS.find(g => g.id === k);
+      if (d && !has.has(k)) { has.add(k); tags.push({ id: d.id, name: d.name, icon: d.icon }); }
+    }
+  }
+  const ok = k => CONDITIONS.some(c => c.k === k) || has.has(k) || Object.hasOwn(doc.tags, k);
+  const fit = x => ({ ...x, when: (x.when || []).filter(ok), unless: (x.unless || []).filter(ok) });
+  return { ...list, bags: list.bags.map(fit), items: list.items.map(fit), tags };
 }
 
 // ---------- guesses ----------
