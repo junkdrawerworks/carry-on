@@ -765,8 +765,9 @@ function tripView(t) {
     tagThumps.add(t.id + mode);
   }
   // The night before: every bag packed, with the last things out the door or the house jobs still to do, is said too,
-  // as it happens, with what's left, since the words on the trip are far up the list from the last bag packed.
-  const evening = packedSeen?.key === t.id + mode && !packedSeen.evening && p.morning > 0;
+  // as it happens, with what's left, since the words on the trip are far up the list from the last bag packed. Not when
+  // a job or a last thing is unticked once everything was packed: the bags were done already.
+  const evening = packedSeen?.key === t.id + mode && !packedSeen.evening && !packedSeen.complete && p.morning > 0;
   if (evening) toastKeep(`All packed but ${p.morning} for the morning: ${morningWords(p)}.`);
   packedSeen = { key: t.id + mode, complete, evening: p.morning > 0 };
   if (!complete) tagThumps.delete(t.id + mode);

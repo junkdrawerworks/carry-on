@@ -3954,6 +3954,18 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.deepEqual(await toasts(), []);
   await tickRow(page, 'Toothbrush');
   assert.deepEqual(await toasts(), ['All packed but 7 for the morning: Glasses or contacts, Phone charger and 5 jobs in Leaving the house.']);
+  // Everything packed, then a job unticked again: the bags were done already, so that says nothing more.
+  const markGoing = (name, v) => page.evaluate(([name, v]) => {
+    const { store, M, R, render } = window.carryOn, t = Object.values(store.doc.trips)[0], p = R.plan(store.doc, t, 'go');
+    const rows = [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows).filter(r => !name || r.name === name);
+    store.apply(d => M.markAll(d, t.id, rows.map(r => r.key), v));
+    render();
+  }, [name, v]);
+  await markGoing('', 1);
+  assert.deepEqual(await toasts(), ['Everything for Lisbon is packed.']);
+  await markGoing('Lock the windows and doors', 0);
+  assert.equal(await page.locator('.progress p').innerText(), 'All packed but 1 for the morning');
+  assert.deepEqual(await toasts(), [], 'not on unticking a job once everything was packed');
   await ctx.close();
 }
 
