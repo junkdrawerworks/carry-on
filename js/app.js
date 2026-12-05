@@ -395,7 +395,7 @@ function homeView() {
       h('h2', {}, 'Past trips'),
       h('ul', {}, past.map(t => h('li', {},
         h('a', { href: `#/trip/${t.id}` }, h('b', {}, title(t)), h('span', { class: 'muted' }, D.span(t.start, t.end, t0.slice(0, 4)))),
-        h('a', { class: 'again', href: `#/again/${t.id}` }, 'Go again'))))) : null,
+        h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'))))) : null,
   ];
 }
 
@@ -460,13 +460,16 @@ function tagCard(t) {
   // A trip with stops has its route.
   const country = pl?.cc && pl.cc !== R.home(doc()) ? pl.country || countryName(pl.cc) : '';
   const where = R.legs(t).length > 1 ? route(t) : (t.name ? [pl?.name, country] : [country || (pl?.admin !== pl?.name ? pl?.admin : '')]).filter(Boolean).join(', ');
+  // The tag is one link, read as one: its name comes first (when shows above it, css .tag-card .when), and its
+  // pictures are words for a screen reader, or nothing where the words beside them say it.
+  const by = R.CONDITIONS.find(x => x.k === t.travel);
   return h('a', { class: 'tag-card' + (now ? ' now' : ''), href: `#/trip/${t.id}` },
     h('span', { class: 'hole', 'aria-hidden': 'true' }),
-    h('span', { class: 'when' }, whenText(t)),
     fitted('h2', t),
+    h('span', { class: 'when' }, whenText(t)),
     where ? h('span', { class: 'where' }, where) : null,
-    h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · ${R.CONDITIONS.find(x => x.k === t.travel).icon}`),
-    w ? h('span', { class: 'glance' }, `${W.dayIcon(pic)} ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
+    h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · `, h('span', { 'aria-hidden': 'true' }, by.icon), h('span', { class: 'sr-only' }, by.name.toLowerCase())),
+    w ? h('span', { class: 'glance' }, h('span', { 'aria-hidden': 'true' }, W.dayIcon(pic)), ` ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
     h('span', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':tag', p.done, p.total)),
     p.done === p.total && p.total ? stamp(mode) : null,
     h('span', { class: 'packed' }, packedWords(p, mode).join('')));
@@ -660,7 +663,7 @@ function weatherStrip(t, c) {
         // A forecast kept from an earlier lookup is as new as that one.
         h('span', { class: 'muted small' }, busy ? 'Looking it up…' : days.length ? 'Updated ' + ago(Math.min(...found.filter(l => l.days.length).map(l => l.wx.fcAt || l.wx.at))) : ''),
         // Not disabled while it looks: a disabled button can't keep the focus.
-        empty && over ? null : h('button', { type: 'button', class: 'icon-btn small' + (busy ? ' spin' : ''), 'data-key': 'wx', 'aria-label': 'Look up the weather again', title: 'Look up the weather again', html: ICONS.refresh, 'aria-disabled': busy ? 'true' : null, onclick: () => { if (keys.some(k => wxBusy[k])) return; maybeWeather(t, true); render(); } }))),
+        empty && over ? null : h('button', { type: 'button', class: 'icon-btn small' + (busy ? ' spin' : ''), 'data-key': 'wx', title: 'Look up the weather again', html: ICONS.refresh, 'aria-disabled': busy ? 'true' : null, onclick: () => { if (keys.some(k => wxBusy[k])) return; maybeWeather(t, true); render(); } }))),
     empty ? h('p', { class: 'muted small' }, over ? 'No weather was saved for these days.' : 'Looking it up when you’re online.') : null,
     // A lookup that failed. Offline, that's the reason whatever it said. With days to show it's a quiet line: the
     // days are still there, and it isn't something to fix.
@@ -708,11 +711,12 @@ function tripView(t) {
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
     h('section', { class: 'pass' },
       h('div', { class: 'pass-top' },
+        // The name first, where the focus lands on opening the trip, then when (shown above it, css .pass .when).
         h('div', {},
-          h('p', { class: 'when' + (t.start <= today() && today() <= t.end ? ' now' : '') }, whenText(t)),
           fitted('h1', t),
+          h('p', { class: 'when' + (t.start <= today() && today() <= t.end ? ' now' : '') }, whenText(t)),
           h('p', { class: 'sub' }, R.legs(t).length > 1 ? route(t) : t.place ? (t.name ? W.placeLabel(t.place) : W.placeLabel(t.place).split(', ').slice(1).join(', ')) || '\u00a0' : 'No place set')),
-        h('a', { class: 'icon-btn', href: `#/edit/${t.id}`, 'aria-label': 'Edit this trip', title: 'Edit this trip', html: ICONS.edit })),
+        h('a', { class: 'icon-btn', href: `#/edit/${t.id}`, title: 'Edit this trip', html: ICONS.edit })),
       // All packed, it's stamped across the tear line, and the stamp thumps down as the last thing is ticked.
       h('div', { class: 'pass-foot' }, h('dl', { class: 'pass-row' },
         h('div', {}, h('dt', {}, 'Leave'), h('dd', {}, D.long(t.start))),
@@ -942,7 +946,7 @@ const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 function jumpRow(list) {
   if (list.length < 2) return null;
   return h('nav', { class: 'jump', 'aria-label': 'Go to a bag' }, h('ul', {}, list.map(({ bag: b, count, all, said }) => h('li', {},
-    h('button', { type: 'button', class: 'chip' + (all ? ' all' : ''), 'data-key': 'jump:' + b.id, 'aria-label': said ? `${b.name}, ${said}` : b.name, title: said ? null : b.name, onclick: () => jumpTo(b.id) },
+    h('button', { type: 'button', class: 'chip' + (all ? ' all' : ''), 'data-key': 'jump:' + b.id, 'aria-label': said ? `${b.name}, ${said}` : b.name, onclick: () => jumpTo(b.id) },
       h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, b.icon),
       count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null)))));
 }

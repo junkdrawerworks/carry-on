@@ -508,7 +508,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   });
   await page.waitForSelector('.wx-days:not(.wait) li');
   assert.equal(await page.locator('.wx-at').innerText(), 'Updated 2 h ago');
-  await page.click('[aria-label="Look up the weather again"]');
+  await page.click('[title="Look up the weather again"]');
   await until(async () => /Couldn’t update the forecast/.test(await page.locator('.wx').innerText()), 'the note');
   // When it's from, by the same rule as the page's (weather.js SHORT.kept): "yesterday, " when that was another day.
   const from = await page.evaluate(at => {
@@ -679,7 +679,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Plan another like this, from an upcoming trip's Edit page.
   await page.goto(lisbon);
   await page.waitForSelector('.pass h1');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('text=Plan another like this');
   await page.waitForSelector('h1:text-is("Lisbon again")');
   assert.equal(await page.locator('.picked b').innerText(), 'Lisbon');
@@ -740,7 +740,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await row(page, 'Present for Ana').count(), 0, 'not picked, not brought');
   // Planned again from this one, the paddles come up again; something put on My list since doesn't.
   await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { name: 'Kayak paddles', bag: 's-daybag' })); });
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('text=Plan another like this');
   await page.waitForSelector('h1:text-is("The lake again")');
   assert.equal(await page.locator('#lastAdded').count(), 0, 'on My list now, so not offered');
@@ -805,7 +805,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await page.locator('.tag-card .where').innerText(), 'London,\u00a0United Kingdom → Paris,\u00a0France');
   await page.click('.tag-card');
   // Edit shows the stop.
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   assert.equal(await page.locator('.stop .picked b').innerText(), 'Paris');
   assert.equal(await page.inputValue('.stop input[type=date]'), await day(page, 6));
   // On a narrow phone (360 wide), Take this stop off goes under the night, leaving the date room to show.
@@ -839,7 +839,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   const saved = () => page.evaluate(() => { const t = Object.values(window.carryOn.store.doc.trips)[0]; return [t.start, t.end, ...Object.values(t.stops).map(s => s.from)]; });
   assert.deepEqual(await saved(), [await day(page, 5), await day(page, 11), await day(page, 8)]);
   await until(async () => (await page.locator('.wx-days:not(.wait) li').count()) === 7 && (await page.locator('.wx-days .at').allInnerTexts()).join() === 'LONDON,PARIS', 'both places’ days again');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.fill('.stop input[type=date]', await day(page, 7));
   await page.fill('#start', await day(page, 3));
   await page.fill('#end', await day(page, 9));
@@ -848,7 +848,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.waitForSelector('.pass h1');
   assert.deepEqual(await saved(), [await day(page, 3), await day(page, 9), await day(page, 7)]);
   // Moved later, Leave further than Back, Paris would start the night you're back: it keeps its night.
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.fill('#start', await day(page, 6));
   await page.fill('#end', await day(page, 10));
   assert.equal(await night(), await day(page, 7), 'three days later and back a day later: moved with Leave, Paris would start the night you’re back, so it keeps its own');
@@ -920,7 +920,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Edit, Save: Back goes where the trip was opened from.
   await page.click('.tag-card');
   await page.waitForSelector('.pass h1');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.fill('#name', 'Lake weekend');
   await page.click('text=Save');
   await until(async () => (await heading()) === 'LAKE WEEKEND', 'the trip, saved');
@@ -947,14 +947,14 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await heading(), 'TRIPS', 'Back from Go again’s new trip');
   // Edit's own way back does the same.
   await page.click('.tag-card');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('.crumb');
   await page.waitForSelector('.pass h1');
   await back();
   assert.equal(await heading(), 'TRIPS');
   // Delete: Trips, and Back doesn't reopen the form.
   await page.click('.tag-card');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('text=Delete this trip');
   await page.click('text=Tap again to delete it');
   await until(async () => (await heading()) === 'TRIPS', 'Trips after Delete');
@@ -978,7 +978,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual(await state(tab), [`#/trip/${id2}`, n, 'CHICAGO'], 'Edit from a link, Save: the trip in its place');
   await tab.close();
   [tab, n] = await opened('#/trip/' + id2);
-  await tab.click('[aria-label="Edit this trip"]');
+  await tab.click('[title="Edit this trip"]');
   await tab.reload();
   await tab.waitForSelector('.form');
   await tab.click('text=Save');
@@ -994,7 +994,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await tab.evaluate(() => history.length), n, 'Edit from a link, Delete: Trips in its place');
   await tab.close();
   [tab, n] = await opened('#/trip/' + id3);
-  await tab.click('[aria-label="Edit this trip"]');
+  await tab.click('[title="Edit this trip"]');
   await tab.click('text=Delete this trip');
   await tab.click('text=Tap again to delete it');
   await until(async () => (await state(tab))[0] === '#/', 'Trips after Delete');
@@ -1065,7 +1065,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Lond', from: 5, to: 10 });
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.fill('#name', 'Europe');
   await page.click('text=Add a stop');
   await page.fill('#where-n0', 'Par');
@@ -1081,7 +1081,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await page.locator('.pass h1').innerText(), 'EUROPE');
   assert.match(await page.locator('.pass .sub').innerText(), /^London.* → Paris/);
   // Saved, it goes: Edit again and a reload show the trip as saved.
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.reload();
   await page.waitForSelector('.form');
   assert.equal(await page.inputValue('#name'), 'Europe');
@@ -1090,7 +1090,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.fill('#name', 'Not this');
   await page.click('.crumb');
   await page.waitForSelector('.pass h1');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   assert.equal(await page.inputValue('#name'), 'Europe', 'left, the change went');
   await page.reload();
   await page.waitForSelector('.form');
@@ -1228,7 +1228,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await page.locator('.wx .err').count(), 0);
   // Offline again with the days kept: a lookup that fails says so quietly under them.
   await offline(true);
-  await page.click('[aria-label="Look up the weather again"]');
+  await page.click('[title="Look up the weather again"]');
   await until(async () => /No connection right now/.test(await page.locator('.wx').innerText()), 'the offline line under the days');
   const kept = page.locator('.wx p', { hasText: 'No connection' });
   assert.equal(await kept.innerText(), 'No connection right now. The forecast comes in when you’re back online. Showing the last lookup.');
@@ -1238,7 +1238,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await until(async () => !/No connection/.test(await page.locator('.wx').innerText()), 'the line to go once back online');
   // Its weather cleared elsewhere (its dates changed on another phone, say) a moment after a lookup here: it's
   // looked up again at once, rather than a minute later at the next tap.
-  await page.click('[aria-label="Look up the weather again"]');
+  await page.click('[title="Look up the weather again"]');
   await until(async () => /Updated just now/.test(await page.locator('.wx-head').innerText()), 'a lookup here');
   await page.evaluate(id => { const { store, M, render } = window.carryOn; store.apply(d => M.clearWx(d, id)); render(); }, id);
   assert.equal(await page.locator('.wx-days:not(.wait) li').count(), 0);
@@ -1272,6 +1272,50 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= What a screen reader hears =================
+// A luggage tag is one link, read name first, with its pictures in words or left out; on a trip, the name comes before
+// when it is, as the focus lands on the name; a button named by its tooltip isn't described by it again; each Go again
+// says which trip.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, t0 = D.today();
+    const lis = { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, tok = { name: 'Tokyo', admin: 'Tokyo', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.6917 };
+    store.apply(d => M.putTrip(d, { id: 'lis', place: lis, start: D.add(t0, 4), end: D.add(t0, 8), travel: 'fly', name: '' }));
+    store.apply(d => M.putTrip(d, { id: 'old1', place: lis, start: D.add(t0, -40), end: D.add(t0, -35), travel: 'fly', name: '' }));
+    store.apply(d => M.putTrip(d, { id: 'old2', place: tok, start: D.add(t0, -90), end: D.add(t0, -80), travel: 'train', name: '' }));
+    render();
+  });
+  // What Chromium gives a screen reader for the first element a selector finds: its name and its description.
+  const cdp = await ctx.newCDPSession(page);
+  const ax = async selector => {
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    return { name: nodes[0].name?.value || '', description: nodes[0].description?.value || '' };
+  };
+  await page.locator('.tag-card .glance').waitFor();
+  const tag = await ax('.tag-card');
+  assert.match(tag.name, /^Lisbon In 4 days /i, `the tag's name first (${tag.name})`);
+  assert.match(tag.name, / · flying /, 'getting there in words');
+  assert.doesNotMatch(tag.name, /\p{Extended_Pictographic}/u, 'no pictures read out');
+  const again = [await ax('.past li:nth-child(1) .again'), await ax('.past li:nth-child(2) .again')];
+  assert.deepEqual(again.map(x => x.name), ['Go again, Lisbon', 'Go again, Tokyo'], 'each Go again says which trip');
+  assert.deepEqual(await ax('.bar a[href="#/settings"]'), { name: 'Settings', description: '' }, 'Settings, said once');
+  await page.click('.tag-card');
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'the focus on the name');
+  assert.equal(await page.locator('.pass h1 + p.when').innerText(), 'IN 4 DAYS', 'and when it is next');
+  assert.deepEqual(await ax('.pass-top .icon-btn'), { name: 'Edit this trip', description: '' });
+  assert.deepEqual(await ax('.wx-at .icon-btn'), { name: 'Look up the weather again', description: '' });
+  assert.deepEqual(await ax('.jump .chip'), { name: 'Liquids bag, 0 of 7 packed', description: '' });
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.jump .chip');
+  assert.deepEqual(await ax('.jump .chip'), { name: 'Liquids bag', description: '' }, 'My list’s bag chips too');
+  await ctx.close();
+}
+
 // ================= Changes while packing say so =================
 {
   const { ctx, page } = await phone();
@@ -1289,7 +1333,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await tickRow(page, 'Socks');
   await tickRow(page, 'Belt');
   assert.equal(await row(page, 'Socks').locator('.name').innerText(), 'Socks ×3');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.fill('#end', await day(page, 6));
   await page.click('text=Save');
   await page.waitForSelector('.pass h1');
@@ -1427,7 +1471,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   });
   const lookups = calls.length;
   // Lisbon to Reykjavík: said once the forecast for Reykjavík is in, not before.
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('[aria-label="Pick another place"]');
   await page.fill('#where', 'Reyk');
   await page.locator('.results button').first().click();
@@ -1453,7 +1497,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await until(async () => (await toasts()).at(-1) === 'Reykjavík: Workout clothes and Something dressy are on now.', 'what changed in the sheet, on closing it');
   // Nothing changed: nothing said.
   const n = (await toasts()).length;
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('text=Save');
   await page.waitForSelector('.pass h1');
   await page.click('.needs .btn');
@@ -1464,7 +1508,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Longer, and somewhere else: the socks ticked for the shorter trip come unticked, and what changed waits for that
   // toast's Undo to go.
   await tickRow(page, 'Socks');
-  await page.click('[aria-label="Edit this trip"]');
+  await page.click('[title="Edit this trip"]');
   await page.click('[aria-label="Pick another place"]');
   await page.fill('#where', 'Lisb');
   await page.locator('.results button').first().click();
@@ -4221,7 +4265,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(g.files().filter(f => f.appProperties?.carryon === 'sync').length, 1, 'one file');
 
   // A stop added on one phone reaches the other, where it's looked up too.
-  await a.page.click('[aria-label="Edit this trip"]');
+  await a.page.click('[title="Edit this trip"]');
   await a.page.click('.add-stop');
   await a.page.keyboard.type('Tok');
   await a.page.locator('.stop .results button', { hasText: 'Japan' }).click();

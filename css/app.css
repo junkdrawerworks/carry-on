@@ -261,7 +261,8 @@ main > h1 + .card { margin-top: 14px; }
 .tag-card:focus-visible { outline-offset: -5px; }
 .tag-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 42px; border-right: 2px dashed var(--kraft-line); }
 .tag-card .hole { position: absolute; left: 14px; top: 50%; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 3px var(--kraft-line); }
-.tag-card .when { font: 700 14px var(--display); text-transform: uppercase; letter-spacing: .1em; opacity: .75; }
+/* Shown above the name, though it comes after it (app.js tagCard), so the tag reads name first. */
+.tag-card .when { order: -1; font: 700 14px var(--display); text-transform: uppercase; letter-spacing: .1em; opacity: .75; }
 .tag-card.now .when { color: var(--accent-text); opacity: 1; }
 /* The trip's name is sized to its longest word (--w, from app.js) so that word fits the tag's width (100cqi) without
    breaking: about half the size per letter in this face. A long name (.wordy) starts smaller. Where a browser can't
@@ -292,8 +293,9 @@ main > h1 + .card { margin-top: 14px; }
 /* ---------- one trip: the boarding pass ---------- */
 .pass { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
 .pass-top { display: flex; align-items: flex-start; gap: 8px; padding: 16px 10px 14px 18px; border-bottom: 2px dashed var(--line); }
-.pass-top > div { flex: 1; min-width: 0; container-type: inline-size; }
-.pass .when { margin: 0 0 6px; font: 700 14px var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+/* When it is shows above the name, though it comes after it (app.js tripView), where the focus lands on opening it. */
+.pass-top > div { display: flex; flex-direction: column; flex: 1; min-width: 0; container-type: inline-size; }
+.pass .when { order: -1; margin: 0 0 6px; font: 700 14px var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
 .pass .when.now { color: var(--accent-text); }
 /* Sized to its longest word, as on the tag: 46px for most names, down to 26px for the longest. */
 .pass h1 { font-size: 46px; font-size: clamp(26px, 100cqi / (var(--w, 8) * .5), 46px); line-height: .95; overflow-wrap: anywhere; }
