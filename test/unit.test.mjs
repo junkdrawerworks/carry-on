@@ -1301,6 +1301,54 @@ test('a copy of Carry On from before stops can’t take a trip’s stops away', 
   for (const m of [M.mergeDocs(a, del), M.mergeDocs(del, a)]) assert.ok(M.gone(m.trips.t1));
 });
 
+test('a trip’s dates have their own change time: a new name on one phone and new dates on the other both stay, its stops inside them', () => {
+  let d = M.setPref(starter(), 'home', 'US');
+  d = M.putTrip(d, { id: 't1', place: LISBON, start: '2026-12-10', end: '2026-12-16', travel: 'fly' });
+  d = M.putStop(d, 't1', { id: 's1', place: PORTO, from: '2026-12-13' });
+  later();
+  // One phone moves the trip a week later, its stop with it (as Edit trip does); the other, not synced, renames it.
+  const a = M.putStop(M.putTrip(d, { id: 't1', start: '2026-12-17', end: '2026-12-23' }), 't1', { id: 's1', place: PORTO, from: '2026-12-20' });
+  later();
+  const b = M.putTrip(d, { id: 't1', name: 'Portugal' });
+  assert.equal(b.trips.t1.dt, d.trips.t1.t, 'a new name keeps the dates as old as they were');
+  assert.equal(a.trips.t1.dt, undefined, 'new dates are as new as the trip, and saved just as before');
+  for (const first of [false, true]) {
+    for (const m of [M.mergeDocs(a, b, { first }), M.mergeDocs(b, a, { first })]) {
+      const t = m.trips.t1;
+      assert.deepEqual([t.name, t.start, t.end, t.dt], ['Portugal', '2026-12-17', '2026-12-23', a.trips.t1.t]);
+      assert.deepEqual(legs(t).map(l => `${l.place.name} ${l.from}`), ['Lisbon 2026-12-17', 'Porto 2026-12-20'], 'Porto still on it');
+      assert.equal(M.canon(M.mergeDocs(m, a)), M.canon(m), 'merging again changes nothing');
+      assert.equal(M.canon(M.mergeDocs(b, m)), M.canon(m));
+    }
+  }
+  // Both phones change the dates: the later dates win, the name too.
+  later();
+  const c = M.putTrip(b, { id: 't1', end: '2026-12-18' });
+  for (const m of [M.mergeDocs(a, c), M.mergeDocs(c, a)]) assert.deepEqual([m.trips.t1.name, m.trips.t1.start, m.trips.t1.end, m.trips.t1.dt], ['Portugal', '2026-12-10', '2026-12-18', undefined]);
+  // Getting there changed (What this trip calls for) and Undo of a deletion keep the dates as old as they were.
+  later();
+  assert.equal(M.putTrip(b, { id: 't1', travel: 'train' }).trips.t1.dt, d.trips.t1.t);
+  later();
+  const del = M.removeTrip(b, 't1');
+  later();
+  assert.equal(M.restoreTrip(del, 't1').trips.t1.dt, d.trips.t1.t);
+  // A copy of Carry On from before this drops the dates' time as it reads a trip; a trip it saves has its dates as new
+  // as the trip, as before: renaming it after it saw the move keeps the move, and its rename wins.
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (k === 'dt' ? undefined : v));
+  later();
+  const o = older(M.putTrip(older(M.mergeDocs(a, d)), { id: 't1', name: 'Lisbon and Porto' }));
+  for (const m of [M.mergeDocs(M.mergeDocs(a, b), o), M.mergeDocs(o, M.mergeDocs(a, b))]) {
+    assert.deepEqual([m.trips.t1.name, m.trips.t1.start, m.trips.t1.end], ['Lisbon and Porto', '2026-12-17', '2026-12-23']);
+  }
+  // Kept only when older than the trip's own change, as a whole number.
+  const t = { ...a.trips.t1, t: 50 };
+  assert.equal(M.cleanTrip({ ...t, dt: 40 }).dt, 40);
+  assert.equal(M.cleanTrip({ ...t, dt: 50 }).dt, undefined, 'the same as t');
+  assert.equal(M.cleanTrip({ ...t, dt: 60 }).dt, undefined, 'newer than t');
+  assert.equal(M.cleanTrip({ ...t, dt: 'x' }).dt, undefined);
+  assert.equal(M.cleanTrip(t).dt, undefined);
+});
+
 test('stops merge one by one, and each one’s newest weather lookup wins', () => {
   const base = M.putTrip(M.blankDoc(), { id: 't1', place: LISBON, start: '2026-11-10', end: '2026-11-20' });
   // Each phone adds a stop before they sync: both stay.
@@ -3098,7 +3146,7 @@ const FUZZ_BAGS = [['Clothes', 'bag'], ['Toiletries bag', 'bag'], ['Electronics'
   ['Leaving the house', 'leave'], ['House jobs', 'leave'], ['Leaving the hotel', 'back'], ['Rental jobs', 'back']];
 const FUZZ_PASTES = ['Weekend\n\nCLOTHES\n☐ Socks ×3 (one a day)\n☐ Compression socks\n\nTOILETRIES\n☐ Toothbrush\n',
   'Dog bag:\n- Dog leash\n- Kibble\nHouse jobs:\n- Trash out', 'Socks\nPassport\nPhone charger\nSunscreen\n'];
-const FUZZ_OPS = Object.entries({ start: 1, bag: 4, delBag: 2, undo: 2, thing: 10, editThing: 5, delThing: 2, nudge: 2, tag: 1.5, delTag: 0.5, trip: 3, dates: 2,
+const FUZZ_OPS = Object.entries({ start: 1, bag: 4, delBag: 2, undo: 2, thing: 10, editThing: 5, delThing: 2, nudge: 2, tag: 1.5, delTag: 0.5, trip: 3, dates: 2, rename: 2,
   delTrip: 1, tick: 16, cond: 2, extra: 3, delExtra: 1, stop: 2, delStop: 1, pref: 2, wx: 2, list: 2, undoList: 1, again: 2, cycle: 1, row: 3, sync: 10,
   newFile: 0.5, backup: 1, restore: 1 });
 // The ticks a doc holds, by trip and key, each with its time and value; the newest of two sets; a known tick a doc
@@ -3186,6 +3234,7 @@ function fuzz(seed, steps) {
         const by = int(-5, 5), back = chance(0.6) ? int(-4, 6) : by, s = add(t.start, by), e = add(t.end, back) < s ? s : add(t.end, back), mv = Math.sign(by) === Math.sign(back) ? by : 0;
         if (M.stops(t).every(x => add(x.from, mv) > s && add(x.from, mv) < e)) next = counting(doc, d => M.stops(t).reduce((n2, x) => M.clearWx(M.putStop(n2, t.id, { id: x.id, place: x.place, from: add(x.from, mv) }), t.id, x.id), M.clearWx(M.putTrip(d, { id: t.id, start: s, end: e }), t.id)));
       } break;
+      case 'rename': if (t) next = M.putTrip(doc, { id: t.id, name: pick(['Trip', 'Portugal', '']), ...(chance(0.3) ? { travel: pick(M.TRAVEL) } : {}) }); break;
       case 'tick': if (t) {
         const mode = chance(0.7) ? 'go' : 'back', p = plan(doc, t, mode), rows = [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows), what = rng();
         if (!rows.length) break;

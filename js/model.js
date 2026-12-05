@@ -14,7 +14,11 @@
 //           thing doesn't take it away.
 //   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
 // A trip:
-//   { id, name, place, start, end, travel, t, del?, set, marks, extras, wx, stops? }
+//   { id, name, place, start, end, dt?, travel, t, del?, set, marks, extras, wx, stops? }
+//   dt      when its dates last changed, where that isn't t (a new name since, say). Its dates merge by it, apart from
+//           its other details, so a new name on one phone and new dates on the other both stay. A copy of Carry On
+//           from before it drops it when it reads a trip, and the dates of a trip it saves count as changed when the
+//           trip did, as everywhere before.
 //   set     condition key → { v: true | false | null, t }. Occasions picked, and anything the person turned on
 //           or off by hand over what the weather and place say (null puts it back to automatic).
 //   marks   'p:ID' packed (1), 'r:ID' back in the bag coming home (1) or not coming back (2), 'x:ID' 'skip' or
@@ -197,6 +201,7 @@ export function cleanTrip(x, id = x?.id) {
   });
   if (out && !out.place) delete out.place;
   if (out && !out.wx) delete out.wx;
+  if (out && typeof x.dt === 'number' && tOk(x.dt) < out.t) out.dt = tOk(x.dt);
   // A trip with one place is saved just as it was before there were stops.
   if (out && !Object.keys(out.stops).length) delete out.stops;
   return out;
@@ -310,6 +315,11 @@ function newer(x, y, at = 't') {
   return more ? more > 0 : canon(x) > canon(y);
 }
 const details = x => { const o = { ...x }; delete o.del; for (const n of NESTED) delete o[n]; delete o.wx; delete o.last; return o; };
+// When a trip's dates last changed: dt, or with none (they changed with everything else, or a copy from before saved
+// it), t.
+export const datesT = x => x.dt ?? x.t;
+const DATES = ['start', 'end', 'dt'];
+const undated = x => { const o = details(x); for (const k of DATES) delete o[k]; return o; };
 
 function mergeMap(a = {}, b = {}) {
   const out = {};
@@ -321,8 +331,16 @@ function mergeMap(a = {}, b = {}) {
 }
 
 function mergeRec(x, y) {
-  const base = newer(details(x), details(y)) ? x : y;
+  // A trip's dates go by their own change time, and its other details by its own.
+  const dated = x.start !== undefined && y.start !== undefined;
+  const base = dated ? (newer(undated(x), undated(y)) ? x : y) : newer(details(x), details(y)) ? x : y;
   const out = { ...details(base) };
+  if (dated) {
+    const when = z => ({ t: datesT(z), start: z.start, end: z.end }), d = newer(when(x), when(y)) ? x : y;
+    out.start = d.start;
+    out.end = d.end;
+    if (datesT(d) < out.t) out.dt = datesT(d); else delete out.dt;
+  }
   for (const n of NESTED) if (x[n] || y[n]) out[n] = mergeMap(x[n], y[n]);
   if (x.wx || y.wx) out.wx = !x.wx ? y.wx : !y.wx ? x.wx : newer(x.wx, y.wx, 'at') ? x.wx : y.wx;
   // A thing's packed last goes by its own time: a side without it (a copy from before it) doesn't take it away.
@@ -531,17 +549,27 @@ export function putTag(doc, fields) {
 export const removeTag = (doc, id) => remove(doc, 'tags', id);
 export const restoreTag = (doc, id) => restore(doc, 'tags', id);
 
+// The dates keep their own change time when they stay as they were (a new name, another way of getting there), so a
+// change to them on another phone meanwhile still counts.
 export function putTrip(doc, fields) {
   const id = fields.id || newId('t');
-  const old = doc.trips[id];
-  const base = old && !gone(old) ? old : { set: {}, marks: {}, extras: {} };
-  const x = cleanTrip({ ...base, ...fields, id, t: stamp(old) }, id);
+  const old = doc.trips[id], was = old && !gone(old) ? old : null;
+  const x = cleanTrip({ ...(was || { set: {}, marks: {}, extras: {} }), ...fields, id, t: stamp(old) }, id);
   if (!x) throw new Error('A trip needs the days you leave and come back.');
   delete x.del;
+  delete x.dt;
+  if (was && x.start === was.start && x.end === was.end && datesT(was) < x.t) x.dt = datesT(was);
   return { ...doc, trips: { ...doc.trips, [id]: x } };
 }
 export const removeTrip = (doc, id) => remove(doc, 'trips', id);
-export const restoreTrip = (doc, id) => restore(doc, 'trips', id);
+// Brought back, its dates as old as they were.
+export function restoreTrip(doc, id) {
+  const cur = doc.trips[id], next = restore(doc, 'trips', id);
+  if (next === doc) return doc;
+  const x = { ...next.trips[id] };
+  if (datesT(cur) < x.t) x.dt = datesT(cur);
+  return { ...next, trips: { ...next.trips, [id]: x } };
+}
 
 function tripPart(doc, id, part, k, value) {
   const trip = doc.trips[id];

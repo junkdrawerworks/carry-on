@@ -124,6 +124,8 @@ export const store = {
         if (was && M.gone(was) && had && !M.gone(had)) {
           const back = { ...x, t: Math.max(M.stamp(x), was.del + 1) };
           delete back.del;
+          // A trip's dates as old as they were.
+          if (coll === 'trips' && M.datesT(x) < back.t) back.dt = M.datesT(x);
           merged[coll][id] = back;
         }
         const now = merged[coll][id], same = was && !M.gone(was) && M.canon({ ...now, t: 0 }) === M.canon({ ...was, t: 0 });
