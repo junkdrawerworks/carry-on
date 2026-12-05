@@ -733,8 +733,10 @@ function tripView(t) {
       const done = g.rows.filter(r => r.done).length, jobs = g.bag.kind !== 'bag';
       return { bag: g.bag, count: `${done}/${g.rows.length}`, all: done === g.rows.length, said: `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}` };
     })),
+    // Coming home: with nothing ticked going, everything is on it; before the trip, what it is.
     mode === 'back' && !Object.keys(t.marks || {}).some(k => k.startsWith('p:') && t.marks[k].v === 1)
-      ? h('p', { class: 'muted small hint' }, 'Nothing was ticked going, so this is everything that was on the list.') : null,
+      ? h('p', { class: 'muted small hint' }, 'Nothing was ticked going, so this is everything that was on the list.')
+      : mode === 'back' && today() < t.start ? h('p', { class: 'muted small hint' }, `Coming home ${p.tasks.length ? 'starts with the hotel checklist, then lists' : 'lists'} only what you ticked going.`) : null,
     M.hasList(doc()) ? null : h('p', { class: 'muted small hint' }, 'Your list is empty, so nothing from it is on this trip. ', h('a', { href: '#/' }, 'Start a list'), ' and it fills in.'),
     // Coming home, the hotel checklist (chargers in the wall, the safe) comes first, then the bags.
     oneLine ? h('button', { type: 'button', class: 'all-bags', 'data-key': 'all-bags', onclick: () => {
@@ -806,6 +808,7 @@ function saidWhere(t, id, name, mode, undo) {
 function buyThere(t, list) {
   return h('section', { class: 'aside' },
     h('h2', {}, 'To buy there'),
+    h('p', { class: 'muted small under-head' }, 'Not packed: to buy when you get there.'),
     h('ul', { class: 'rows' }, list.map(x => h('li', { class: 'row left-row' },
       h('div', { class: 'what' }, h('span', { class: 'name' }, x.name)),
       h('button', { type: 'button', class: 'btn small', 'data-key': 'buy:' + x.id, 'aria-label': `Pack it after all, ${x.name}`, onclick: () => {
@@ -1060,6 +1063,8 @@ function leftOff(t, left, leftBags, mode) {
     h('h2', { class: 'left-title' }, h('button', { type: 'button', class: 'left-head', 'data-key': 'left', 'aria-expanded': String(open), onclick: () => { store.setOpen(t.id + ':left', !open); render(); } },
       `Left off this trip (${left.length + leftBags.length})`,
       h('span', { class: 'muted small', 'aria-hidden': 'true' }, open ? 'Hide' : 'Show'))),
+    // What it is, open or not: not things forgotten, but what this trip doesn't call for (or what was left off).
+    h('p', { class: 'muted small under-head' }, `On your list, but not what this trip calls for${[...left, ...leftBags].some(l => l.skipped) ? ', or that you left off' : ''}: each says why. Pack any of them anyway.`),
     open ? h('ul', { class: 'rows' },
       leftBags.map(l => h('li', { class: 'row left-row' },
         h('div', { class: 'what' },
@@ -1104,7 +1109,7 @@ function itemSheet(t, r, mode, jobs) {
           } }, gone ? 'It’s coming back after all' : 'Not bringing it back'))];
     }
     const cur = t.marks?.['b:' + id]?.v || (r.extra ? t.extras[id].bag : doc().items[id]?.bag);
-    // Packed in the morning this trip, or with the rest: picked for this trip, unless it's what My list says anyway.
+    // Packed last this trip, or with the rest: picked for this trip, unless it's what My list says anyway.
     const lastNow = R.packedLast(doc(), t, id), byList = !r.extra && !!doc().items[id]?.last?.v;
     const packLast = () => {
       done();
@@ -1126,7 +1131,7 @@ function itemSheet(t, r, mode, jobs) {
         r.extra
           ? h('button', { type: 'button', class: 'btn', onclick: () => { done(); apply(d => M.removeExtra(d, t.id, id)); toast(`${r.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.putExtra(d, t.id, { id: `${id}`, name: r.name, bag: cur })) }); } }, 'Take it off this trip')
           : h('button', { type: 'button', class: 'btn', onclick: () => { done(); apply(d => M.mark(d, t.id, 'x:' + id, 'skip')); toast(`${r.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'x:' + id, pick || 0)) }); } }, 'Leave it off this trip'),
-        jobs ? null : h('button', { type: 'button', class: 'btn', onclick: packLast }, lastNow ? 'Pack it with the rest' : 'Pack it in the morning'),
+        jobs ? null : h('button', { type: 'button', class: 'btn', onclick: packLast }, lastNow ? 'Pack it with the rest' : 'Pack it last'),
         // Sunscreen, an adapter: bought on arrival rather than packed. A tick goes with it, as it's no longer packed:
         // kept, it would put the thing on Coming home, and back unticked if it's packed after all. Undo puts back both.
         jobs ? null : h('button', { type: 'button', class: 'btn', onclick: () => {
@@ -1159,6 +1164,9 @@ function itemSheet(t, r, mode, jobs) {
         jobs ? null : moved,
         r.extra ? h('button', { type: 'button', class: 'btn', onclick: () => { done(); toList(t, r, cur); } }, 'Add it to my list for every trip')
           : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id], { trip: t.id }); } }, 'Change it in my list')),
+      // Where each choice puts it, as the bag's sheet says. Something just for this trip is taken off rather than left off.
+      h('p', { class: 'muted small' }, jobs ? 'Left off, it waits under “Left off this trip” and stays on your list for other trips.'
+        : `Each is for this trip only. ${cap([r.extra ? '' : 'left off, it waits under “Left off this trip”', 'packed last, it’s with the last things out the door', 'bought there, it’s under “To buy there”'].filter(Boolean).join('; '))}.`),
     ];
   }, { done: () => { if (movedTo && movedTo.id !== (was || (r.extra ? t.extras[id].bag : doc().items[id]?.bag))) goesIn(movedTo); } });
 }
@@ -1384,10 +1392,12 @@ function placeBox(fd, o) {
 }
 
 // Under the occasions picked for a trip, what each brings, in a line: "Work brings the Work bag. Swimming brings
-// Sunscreen, Swimsuit and Sandals." One that brings nothing yet says so, and where to change that. '' with none picked.
+// Sunscreen, Swimsuit and Sandals." One that brings nothing yet says so, and where to change that. With none picked,
+// what they're for, and that there needn't be any ('' when there are none to pick).
 function brings(picked) {
-  const said = [], none = [];
-  for (const g of M.tags(doc()).filter(g => picked.has(g.id))) {
+  const said = [], none = [], on = M.tags(doc()).filter(g => picked.has(g.id));
+  if (!on.length) return M.tags(doc()).length ? 'Occasions, if any: pick what you’ll be doing, and the things for it come along.' : '';
+  for (const g of on) {
     const names = R.occasionThings(doc(), g.id).comes.map(x => (x.bag ? theBag(x.bag) : x.item.name));
     if (names.length) said.push(`${g.name} brings ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names)}.`);
     else none.push(g.name);

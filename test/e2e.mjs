@@ -196,10 +196,15 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.match(await page.locator('.progress p').innerText(), new RegExp(`^2 of ${total}`));
   assert.ok(!calls.some(c => c.startsWith('archive')), 'a trip in the forecast window needs no history');
 
+  // Left off this trip says what it is, folded or not: not things forgotten.
+  const leftSays = () => page.locator('.left .under-head').innerText();
+  assert.equal(await page.locator('.left-head').getAttribute('aria-expanded'), 'false');
+  assert.equal(await leftSays(), 'On your list, but not what this trip calls for: each says why. Pack any of them anyway.');
   // Leave something off, then put it back.
   await more(page, 'Snacks');
   await page.click('text=Leave it off this trip');
   assert.ok(!(await rowsText(page)).includes('Snacks'));
+  assert.equal(await leftSays(), 'On your list, but not what this trip calls for, or that you left off: each says why. Pack any of them anyway.');
   await page.click('.left-head');
   assert.equal(await page.getByRole('heading', { name: /^Left off this trip/ }).locator('button[aria-expanded="true"]').count(), 1, 'Left off is a heading with its button');
   assert.equal(await page.getByRole('button', { name: 'Pack it, Warm coat', exact: true }).count(), 1, 'each button names its thing');
@@ -300,6 +305,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.ok(back.includes('Phone charger') && back.includes('Toothpaste') && back.includes('Plug adapter'));
   assert.ok(!back.includes('Passport'), 'nothing that wasn’t packed');
   assert.deepEqual((await page.locator('main .bag h2').allInnerTexts()).slice(0, 2), ['LEAVING THE HOTEL', 'LIQUIDS BAG'], 'the hotel checklist, then the bags');
+  assert.equal(await page.locator('main .hint').innerText(), 'Coming home starts with the hotel checklist, then lists only what you ticked going.', 'before the trip, it says what it is');
   assert.equal(await row(page, 'Plug adapter').locator('small').count(), 0, 'coming home, no reasons');
   await more(page, 'Toothpaste');
   await page.click('text=Not bringing it back');
@@ -2132,10 +2138,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.fill('.sheet input[type="text"]', 'Wedding');
   await page.click('.sheet .btn.primary');
   await page.keyboard.press('Escape');
-  // Planning a trip: a line under the occasions picked says what each brings.
+  // Planning a trip: a line under the occasions picked says what each brings, and with none picked, what they're for.
   await page.goto(base + '#/new');
-  const line = page.locator('.form .brings');
-  assert.equal(await line.innerText(), '');
+  const line = page.locator('.form .brings'), idle = 'Occasions, if any: pick what you’ll be doing, and the things for it come along.';
+  assert.equal(await line.innerText(), idle);
   const chip = name => page.locator('.form .chip', { hasText: new RegExp(` ${name}$`) });
   await chip('Work').click();
   assert.equal(await line.innerText(), 'Work brings the Work bag.');
@@ -2148,6 +2154,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await chip('Beach').click();
   assert.equal(await line.innerText(), 'Nothing comes only for Wedding yet. Mark things for it in My list.');
   await fits(page, 'the line under the occasions');
+  await chip('Wedding').click();
+  assert.equal(await line.innerText(), idle, 'none picked again');
+  await chip('Wedding').click();
   // And in What this trip calls for.
   await page.fill('#where', 'Lisb');
   await page.locator('.results button').first().click();
@@ -2159,6 +2168,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await page.locator('.sheet .brings').innerText(), 'Nothing comes only for Wedding yet. Mark things for it in My list.');
   await page.locator('.sheet .chip', { hasText: 'Beach' }).click();
   assert.equal(await page.locator('.sheet .brings').innerText(), 'Beach brings Beach towel. Nothing comes only for Wedding yet. Mark things for it in My list.');
+  await page.locator('.sheet .chip', { hasText: 'Beach' }).click();
+  await page.locator('.sheet .chip', { hasText: 'Wedding' }).click();
+  assert.equal(await page.locator('.sheet .brings').innerText(), idle);
   await ctx.close();
 }
 
@@ -2956,10 +2968,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const said = () => page.locator('#toast span').innerText();
   await page.locator('main .bag', { has: page.locator('h2', { hasText: 'Electronics' }) }).locator('.bag-done').click();
   await more(page, 'Headphones');
+  // What each choice does, under them.
+  assert.equal(await page.locator('#sheet .stack + p').innerText(), 'Each is for this trip only. Left off, it waits under “Left off this trip”; packed last, it’s with the last things out the door; bought there, it’s under “To buy there”.');
   // The buttons evenly apart, the bag picker among them.
   const gaps = await page.evaluate(() => { const r = [...document.querySelectorAll('#sheet .stack > *')].map(e => e.getBoundingClientRect()).filter(b => b.height); return r.slice(1).map((b, i) => Math.round(b.top - r[i].bottom)); });
   assert.deepEqual([...new Set(gaps)], [8], `8 px between each (${gaps})`);
-  await page.click('#sheet >> text=Pack it in the morning');
+  await page.click('#sheet .btn:text-is("Pack it last")');
   assert.equal(await said(), 'Headphones waits for the morning, with the last things out the door.');
   // Both packed already, so the group is folded: what's in it, from the trip itself.
   const lastNames = () => page.evaluate(() => { const { store, R } = window.carryOn, t = Object.values(store.doc.trips)[0]; return R.plan(store.doc, t, 'go').last?.rows.map(r => r.name) || []; });
@@ -3001,6 +3015,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await row(page, 'Sunscreen').count(), 0, 'not in its bag');
   const buy = page.locator('main .aside', { has: page.locator('h2', { hasText: 'To buy there' }) });
   assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Sunscreen']);
+  assert.equal(await buy.locator('.under-head').innerText(), 'Not packed: to buy when you get there.', 'it says what it is');
   assert.match(await page.locator('.progress p').innerText(), new RegExp(`^0 of ${total - 1} packed`), 'not counted as packing');
   // At the foot: after the jobs, before Left off.
   assert.ok(await page.evaluate(() => { const b = [...document.querySelectorAll('main .aside')][0], j = document.querySelector('main .bag.jobs'), l = document.querySelector('main .left'); return !!(j.compareDocumentPosition(b) & 4) && !!(b.compareDocumentPosition(l) & 4); }));

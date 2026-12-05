@@ -448,6 +448,9 @@ main > h1 + .card { margin-top: 14px; }
 .left-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 14px 2px; border: 0; background: none; text-align: left; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
 .left-head .small { font: 14px/1.45 var(--body); text-transform: none; letter-spacing: normal; }
 .left .rows { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+/* What Left off this trip and To buy there are, under their headings. */
+.under-head { margin: -4px 2px 10px; }
+.left .under-head { margin-top: -8px; }
 
 /* The trip's own buttons, at its foot. */
 .trip-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
