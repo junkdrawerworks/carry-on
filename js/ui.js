@@ -164,6 +164,35 @@ export const tapped = { key: '', el: null };
 let place = '';
 const forget = () => { tapped.key = ''; tapped.el = null; };
 const onPage = el => el.dataset?.key && !el.closest('#sheet, #toast');
+
+// ---------- a quick second tap ----------
+// A sheet's button closes the sheet, a ⋯ opens one, and Make my list draws the trip, all within the tap: so the
+// second tap of a quick double tap would land on whatever is there now (the row under the button, a button in the
+// sheet just opened, a chip on the new screen) and do that too, unsaid, with an Undo for the first tap only. A tap
+// that comes that soon after one that opened, closed or changed the sheet or changed the screen, at the same spot,
+// is that double tap, and goes nowhere. Quick taps that leave the sheet and the screen as they were (a tick ticked
+// and unticked, the choices in What this trip calls for, the laundry stepper) are all taken; so is every mouse click
+// but a double-click's second, and every key. The toast's Undo has a wait of its own (toast).
+const QUICK_MS = 350, NEAR_PX = 40;
+let sheets = 0, screens = 0, down = null, lastTap = null;
+// render() says when it draws a new screen: Back can change it with the address the same.
+export const newScreen = () => { screens++; };
+const scene = () => `${document.getElementById('sheet')?.open}|${sheets}|${location.hash}|${screens}`;
+document.addEventListener('pointerdown', e => { down = { type: e.pointerType, x: e.clientX, y: e.clientY }; }, true);
+document.addEventListener('keydown', () => { lastTap = null; }, true);
+document.addEventListener('click', e => {
+  // A click from a key, or from the page's own code, has no taps to count (UI Events, "detail").
+  if (!e.detail || !down) return;
+  const now = performance.now(), was = lastTap, here = scene();
+  const finger = down.type === 'touch' || down.type === 'pen';
+  lastTap = { at: now, x: down.x, y: down.y, type: down.type, scene: here };
+  if (!was || was.type !== down.type || !(finger || e.detail > 1)) return;
+  if (now - was.at < QUICK_MS && Math.hypot(down.x - was.x, down.y - was.y) < NEAR_PX && here !== was.scene) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
+
 document.addEventListener('click', e => {
   const el = e.target.closest?.('[data-key]');
   if (el && !el.matches('input[type="text"], input[type="search"], textarea')) { tapped.key = el.dataset.key; tapped.el = el; } else forget();
@@ -215,7 +244,7 @@ export function sheet(title, build, { wide = false, done } = {}) {
   // A sheet opens at its top. The sheet keeps where the last one was scrolled to, and with its title row staying
   // in view, putting the focus on the close button no longer scrolls back up.
   const fresh = !dlg.open;
-  if (fresh) { dlg.showModal(); dlg.scrollTop = 0; }
+  if (fresh) { dlg.showModal(); dlg.scrollTop = 0; sheets++; }
   placeToast();
   const same = byKey(body, again), first = body.querySelector('[autofocus]');
   if (same) same.focus({ preventScroll: true }); else if (first) first.focus();

@@ -2870,6 +2870,97 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= A quick second tap after the sheet or the screen changes =================
+// A tap on a sheet's button closes the sheet, and one that changes the screen draws the new one, at once: the second
+// tap of a quick double tap would land on whatever is there now (the row under the button, a button in the sheet a ⋯
+// just opened, a chip on the new trip) and do that too, unsaid. It goes nowhere, and a tap a moment later is taken.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  const trips = () => page.evaluate(() => window.carryOn.M.trips(window.carryOn.store.doc).length);
+  // Make my list tapped twice: one trip, and nothing on it opened.
+  await page.click('text=Plan a trip');
+  await page.fill('#where', 'Lisb');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 3));
+  await page.fill('#end', await day(page, 7));
+  const make = page.locator('.btn.primary.big', { hasText: 'Make my list' });
+  await make.scrollIntoViewIfNeeded();
+  let [x, y] = await middle(make);
+  await touchTap(page, x, y);
+  await wait(120);
+  await touchTap(page, x, y);
+  await page.waitForSelector('.pass h1');
+  await wait(400);
+  assert.equal(await sheetOpen(page), false, 'Make my list tapped twice opens nothing on the new trip');
+  assert.equal(await trips(), 1);
+  const marks = () => page.evaluate(() => { const t = window.carryOn.M.trips(window.carryOn.store.doc)[0]; return Object.fromEntries(Object.entries(t.marks || {}).map(([k, m]) => [k, m.v])); });
+  const idOf = name => page.evaluate(n => Object.values(window.carryOn.store.doc.items).find(x => x.name === n).id, name);
+  // Leave it off this trip tapped twice: off, and nothing that's there once the sheet has gone is ticked.
+  await row(page, 'Watch charger').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await more(page, 'Watch charger');
+  await wait(500);
+  [x, y] = await middle(page.locator('#sheet .btn', { hasText: 'Leave it off this trip' }));
+  let before = await marks();
+  await touchTap(page, x, y);
+  await wait(150);
+  await touchTap(page, x, y);
+  await wait(400);
+  assert.deepEqual(await marks(), { ...before, ['x:' + await idOf('Watch charger')]: 'skip' }, 'off this trip, and nothing ticked');
+  assert.equal(await page.locator('#toast span').innerText(), 'Watch charger is off this trip.');
+  // A double tap on a ⋯ at the height of the sheet's first button: the sheet opens, and nothing in it is pressed.
+  await more(page, 'Headphones');
+  const firstY = (await middle(page.locator('#sheet .stack .btn').first()))[1];
+  await closeSheet(page);
+  const dots = row(page, 'Headphones').locator('.more');
+  await page.evaluate(dy => window.scrollBy(0, dy), (await middle(dots))[1] - firstY);
+  [x, y] = await middle(dots);
+  assert.ok(Math.abs(y - firstY) < 4, `the ⋯ at the height of the sheet's first button (${y}, ${firstY})`);
+  before = await marks();
+  await touchTap(page, x, y);
+  await wait(150);
+  await touchTap(page, x, y);
+  await wait(400);
+  assert.equal(await sheetOpen(page), true, 'the sheet opens');
+  assert.equal(await page.locator('#sheetTitle').textContent(), 'Headphones');
+  assert.deepEqual(await marks(), before, 'and nothing in it is pressed');
+  // A tap a moment after a sheet closes, at the same spot, is taken: the row there is ticked.
+  [x, y] = await middle(page.locator('#sheet .btn', { hasText: 'Leave it off this trip' }));
+  await touchTap(page, x, y);
+  await wait(450);
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.tick')?.dataset.key || '', [x, y]);
+  assert.match(under, /^p:/, 'a tick where the button was');
+  await wait(50);
+  await touchTap(page, x, y);
+  await drawn(page);
+  assert.equal((await marks())[under], 1, 'a tap 500 ms after the sheet closed ticks it');
+  // Quick taps that leave the sheet and the screen as they were are all taken: a tick tapped twice is unticked again,
+  // and an occasion tapped twice in What this trip calls for is as it was.
+  await wait(1300); // the list closes up around the tick a moment after it
+  const brush = 'p:' + await idOf('Toothbrush'), tick = row(page, 'Toothbrush').locator('.tick');
+  assert.equal((await marks())[brush], undefined);
+  await tick.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  [x, y] = await middle(tick);
+  await touchTap(page, x - 100, y);
+  await wait(150);
+  await touchTap(page, x - 100, y);
+  await drawn(page);
+  assert.equal((await marks())[brush], 0, 'a tick tapped twice: ticked, then unticked');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Flying$/ }) }).click();
+  await until(() => sheetOpen(page), 'What this trip calls for');
+  await wait(400);
+  const work = page.locator('#sheet [data-key="tag:work"]');
+  [x, y] = await middle(work);
+  await touchTap(page, x, y);
+  await wait(150);
+  await touchTap(page, x, y);
+  await wait(300);
+  assert.equal(await work.getAttribute('aria-pressed'), 'false', 'an occasion tapped twice: on, then off');
+  assert.equal(await page.evaluate(() => window.carryOn.M.trips(window.carryOn.store.doc)[0].set?.work?.v ?? null), null);
+  await ctx.close();
+}
+
 // ================= A tick says what's in its bag now =================
 // A screen reader hears the tick on the checkbox itself; then, once, the bag's new count, or that the bag is all
 // packed. The tick that finishes the whole trip says only that.

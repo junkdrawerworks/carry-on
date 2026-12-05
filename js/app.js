@@ -10,7 +10,7 @@ import { starterList } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText, fitList } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
-import { h, ICONS, toast, toastKeep, toastNext, say, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped } from './ui.js';
+import { h, ICONS, toast, toastKeep, toastNext, say, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped, newScreen } from './ui.js';
 
 export const SITE = 'https://carry-on.junkdrawer.works/';
 const main = document.getElementById('app');
@@ -95,6 +95,7 @@ function render() {
   const [, page = '', id = ''] = hash.slice(1).split('/');
   const screen = page + '/' + id, moved = screen !== current;
   if (moved) {
+    newScreen();
     // A sheet belongs to the screen it was opened on: Back (an iPhone's swipe, a computer's button) closes it with the
     // screen, as closing it by hand does, rather than leaving it up and still acting on that screen.
     closeSheet();
