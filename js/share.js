@@ -105,7 +105,7 @@ export function bagIcon(name, kind = 'bag') {
   return '🧳';
 }
 export function bagKind(name) {
-  if (/(leav(e|ing)|check(ing)?[ -]?out of) (the )?(hotel|room|airbnb|(vacation )?rental|cabin|cottage|condo|villa)|\bcheck[ -]?out\b|coming home|heading home|going home/i.test(name)) return 'back';
+  if (/(leav(e|ing)|check(ing)?[ -]?out of) (the )?(hotel|room|airbnb|(vacation )?rental|cabin|cottage|condo|villa)|\bcheck[ -]?out\b|coming home|heading home|going home|(rental|airbnb|cabin|cottage|condo|villa|hotel|room) (jobs|checklist|check ?list)/i.test(name)) return 'back';
   if (/leav(e|ing) (the )?(house|home|apartment|flat)|before (you|we|i) (go|leave)|before (leaving|departure)|to do before|lock ?up|house ?(check|jobs)/i.test(name)) return 'leave';
   return 'bag';
 }
@@ -126,6 +126,21 @@ export function counted(line) {
   if (front && !/^\p{Ll}\p{Lu}/u.test(name)) name = name[0].toUpperCase() + name.slice(1);
   return { name, qty: Math.min(20, Math.max(1, +n)) };
 }
+// What a trip copied as text (listText) writes after a thing, which isn't part of its name: the sockets a plug adapter
+// is for ("Type C/F, 230 V", or on a trip with stops "United Kingdom: Type G, 230 V; France: Type C/E, 230 V") and,
+// coming home, "not coming back", which go; and after the trip's count, how many a day for a thing that comes by the
+// day ("Socks ×7 (one a day)"), which is how it comes in. Gives the line without them, and how many a day (or 0).
+const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-N](?:/[A-N])*, \\d+\\s?V';
+const PLUG_NOTE = new RegExp(`\\s*\\((${PLUG_PART}(?:; ${PLUG_PART})*)\\)$`);
+const GONE_NOTE = /\s*\(not coming back\)$/i;
+const DAILY = ['one', 'two', 'three'];
+const PER_DAY = /\s+[x×]\s?\d{1,2}\s*\((one|two|three|\d{1,2}) a day\)$/i;
+export function unnoted(line, { byDay = true } = {}) {
+  let s = line, m, daily = 0;
+  for (let i = 0; i < 2; i++) s = s.replace(PLUG_NOTE, '').replace(GONE_NOTE, '');
+  if (byDay && (m = PER_DAY.exec(s))) { daily = Math.min(20, DAILY.indexOf(m[1].toLowerCase()) + 1 || +m[1]); s = s.slice(0, m.index); }
+  return s.trim() ? { line: s.trim(), daily: daily > 0 ? daily : 0 } : { line, daily: 0 };
+}
 // Takes the text of a list from Google Keep, Apple Notes, Google Docs, Markdown or a plain text file:
 //   - a line ending with ":" starts a bag, and so do "# Heading" and "**Heading**", and a line with
 //     more-indented lines under it;
@@ -137,8 +152,10 @@ export function counted(line) {
 //   - a top-level line with nothing under it is a thing on its own, kept together in "Not in a bag";
 //   - a title line goes: "# Title", or a line on its own above a blank line and a list of boxes or bullets,
 //     unless lines further down look the same (then it's the first heading of several), or above a blank line and
-//     a heading in capitals with boxes under it (a trip copied as text, listText);
-//   - a bag named in capitals ("ELECTRONICS") is named in its own case ("Electronics");
+//     a heading with ☐ or ☑ boxes under it, or one in capitals with bullets (a trip copied as text, listText);
+//   - a bag named in capitals ("ELECTRONICS") is named in its own case ("Electronics"), and so is a short one over
+//     ☐ and ☑ boxes ("KIT");
+//   - after a thing, the notes a trip copied as text writes go, and its "(one a day)" makes it one a day (unnoted);
 //   - an emoji in front of a bag's name is its icon;
 //   - only when none of that made a bag: blocks of lines between blank lines, each under its first line, and
 //     short ALL-CAPS lines, are bags.
@@ -170,25 +187,28 @@ function read(lines, blocks = false) {
   };
   // firstLevel: the level of the current bag's first thing.
   let loose = null, cur = null, curLevel = -1, colon = false, firstLevel = null;
-  const makeBag = (heading) => {
+  // A heading in capitals over ☐ and ☑ boxes (a trip copied as text) is in its own case however short: KIT is Kit.
+  const makeBag = (heading, overBoxes = false) => {
     let name = heading, icon = '';
     const e = EMOJI.exec(name);
     if (e && e[1].length <= 8 && name.length > e[0].length) { icon = e[1]; name = name.slice(e[0].length); }
-    if (CAPS(name)) name = name[0] + name.slice(1).toLowerCase();
+    if (CAPS(name) || (overBoxes && /\p{Lu}/u.test(name) && !/\p{Ll}/u.test(name))) name = name[0] + name.slice(1).toLowerCase();
     const kind = bagKind(name), g = guess(name, true);
     const b = { id: uid('b-' + slug(name)), name, icon: kind === 'bag' && icon ? icon : bagIcon(name, kind), kind, when: kind === 'bag' ? g.when : [], unless: [], note: '' };
     bags.push(b);
     return b;
   };
-  const addItem = (bag, line) => {
+  const addItem = (bag, raw) => {
     // A count is read only in a bag: a job like "2 bins out" keeps its words.
+    const { line, daily } = unnoted(raw, { byDay: bag.kind === 'bag' });
     const { name, qty } = bag.kind === 'bag' ? counted(line) : { name: line, qty: 0 };
     const g = bag.kind === 'bag' ? guess(name) : { when: [], unless: [], per: '' };
     // The bag already says it (a badge in the work bag).
     if (g.when.length && g.when.every(k => bag.when.includes(k))) g.when = [];
-    // "Socks x5" is five socks, not one a day.
+    // "Socks x5" is five socks, not one a day; "Socks ×5 (one a day)" is one a day.
     if (qty) g.per = '';
-    items.push({ id: uid('i-' + slug(bag.name).slice(0, 12) + '-' + slug(name).slice(0, 28)), name, bag: bag.id, when: g.when, unless: g.unless, qty: qty || 1, per: g.per, note: '' });
+    if (daily) g.per = 'day';
+    items.push({ id: uid('i-' + slug(bag.name).slice(0, 12) + '-' + slug(name).slice(0, 28)), name, bag: bag.id, when: g.when, unless: g.unless, qty: daily || qty || 1, per: g.per, note: '' });
   };
   // lastMarked: whether the last thing in the current bag had a bullet. Under "Electronics:", "Headphones" then
   // "☐ Charger" are both things in it; after "- Toothbrush" under "Toiletries:", "Tech" then "- Charger" is a bag.
@@ -202,7 +222,7 @@ function read(lines, blocks = false) {
     if (header) {
       const name = ln.body.replace(/:$/, '').trim();
       if (!name) return;
-      cur = makeBag(name);
+      cur = makeBag(name, !!next?.box && !next.gap);
       curLevel = ln.level;
       colon = !!ln.head || /:$/.test(ln.body);
       lastMarked = null;
@@ -233,10 +253,10 @@ export function parsePaste(text) {
     let body = raw.trim(), head = 0, m;
     const bullet = docs && body[0] in DOCS_LEVEL ? body[0] : '';
     if ((m = HEADING.exec(body))) { body = m[2]; head = m[1].length === 1 ? 1 : 2; } else if ((m = BOLD.exec(body))) { body = m[2].trim(); head = 2; }
-    const marked = !head && MARK.test(body);
+    const marked = !head && MARK.test(body), box = !head && /^[☐☑]/u.test(body);
     if (!head) for (let i = 0; i < 3 && MARK.test(body); i++) body = body.replace(MARK, '').trim();
     if (!body) continue;
-    lines.push({ lead, body, marked, head, bullet, gap });
+    lines.push({ lead, body, marked, box, head, bullet, gap });
     gap = false;
   }
   // A title goes. In Google Docs, a first line without a bullet, unless it's a heading like the others there.
@@ -246,7 +266,7 @@ export function parsePaste(text) {
     ? plain(first) && (!second || second.gap || plain(second) || !lines.slice(1).some(plain))
     : first.head === 1 ? !lines.slice(1).some(x => x.head === 1)
       : !first.head && !first.marked && second?.gap && (second.marked ? !lines.some((x, i) => i > 0 && !x.head && !x.marked && !x.lead && lines[i + 1]?.marked)
-        : CAPS(second.body) && !!lines[2]?.marked && !lines[2].gap))) lines = lines.slice(1);
+        : !!lines[2] && !lines[2].gap && (lines[2].box || (CAPS(second.body) && lines[2].marked))))) lines = lines.slice(1);
   // Levels. A bullet at the margin sits under a line at the margin without one, as if indented a little.
   const mixed = !docs && lines.some(x => !x.lead && x.marked) && lines.some(x => !x.lead && !x.marked && !x.head);
   for (const x of lines) x.level = docs ? (x.bullet ? DOCS_LEVEL[x.bullet] : -1) : x.lead + (mixed && !x.lead && x.marked ? 0.5 : 0);
@@ -274,14 +294,15 @@ export function parsePaste(text) {
 
 // ---------- a trip's list as text ----------
 // A plain checklist for Messages, Keep or Notes: a title line, then each bag's name in capitals with its things under
-// it, ☐ to pack and ☑ done, a count as "×5", and a few words where they matter ("Plug adapter (Type C/F, 230 V)").
-// Paste a list reads it back: the title goes, each bag is a bag again in its own case, and the boxes and counts are
-// read as they are anywhere.
-//   groups: [{ name, rows: [{ name, qty, done, note }] }]
+// it, ☐ to pack and ☑ done, a count as "×5", and for one by the day, how many a day after it ("Socks ×5 (one a day)"),
+// and a few words where they matter ("Plug adapter (Type C/F, 230 V)").
+// Paste a list reads it back as the same list: the title goes, each bag is a bag again in its own case, the boxes
+// and counts are read as they are anywhere, what's by the day comes by the day, and the few words go (unnoted).
+//   groups: [{ name, rows: [{ name, qty, daily (how many a day, or 0), done, note }] }]
 export function listText(title, groups) {
   const lines = [title];
   for (const g of groups.filter(g => g.rows.length)) {
-    lines.push('', g.name.toUpperCase(), ...g.rows.map(r => `${r.done ? '☑' : '☐'} ${r.name}${r.qty > 1 ? ` ×${r.qty}` : ''}${r.note ? ` (${r.note})` : ''}`));
+    lines.push('', g.name.toUpperCase(), ...g.rows.map(r => `${r.done ? '☑' : '☐'} ${r.name}${r.qty > 1 || r.daily ? ` ×${r.qty}` : ''}${r.daily ? ` (${DAILY[r.daily - 1] || r.daily} a day)` : ''}${r.note ? ` (${r.note})` : ''}`));
   }
   return lines.join('\n') + '\n';
 }

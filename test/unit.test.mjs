@@ -2024,34 +2024,64 @@ test('pasted lists: a title line isn’t a thing', () => {
   assert.equal(shape('Toiletries\n\n☐ Toothbrush\nElectronics\n☐ Phone charger'), 'Toiletries: Toothbrush | Electronics: Phone charger');
 });
 
-test('a trip copied as text: a checklist by bag, which Paste a list reads back', () => {
+test('a trip copied as text: a checklist by bag, which Paste a list reads back as the same list', () => {
   let d = M.setPref(starter(), 'home', 'US');
   d = M.putItem(d, { id: 's-electronics-phone-charger', last: true });
   d = M.putTrip(d, { id: 't1', start: T, end: add(T, 4), travel: 'fly', place: LISBON });
+  d = M.putExtra(d, 't1', { id: 'e1', name: 'Flowers for the hosts', bag: 's-daybag' });
   d = M.mark(d, 't1', 'p:s-liquids-toothpaste', 1);
   const groups = textGroups(d, d.trips.t1), text = listText('Lisbon · Nov 2 – 6', groups);
   assert.match(text, /^Lisbon · Nov 2 – 6\n\nLIQUIDS BAG\n☑ Toothpaste\n☐ Shampoo and conditioner\n/);
-  // The last thing out the door in its own bag, in its place there; a count; the plug adapter's sockets.
+  // The last thing out the door in its own bag, in its place there; a count, and one by the day says so; the plug
+  // adapter's sockets; something just for this trip.
   assert.match(text, /\nELECTRONICS\n☐ Phone charger\n☐ Headphones\n/);
-  assert.match(text, /\n☐ Socks ×5\n/);
+  assert.match(text, /\n☐ Socks ×5 \(one a day\)\n/);
   assert.match(text, /\n☐ Plug adapter \(Type C\/F, 230 V\)\n/);
+  assert.match(text, /\n☐ Flowers for the hosts\n/);
   assert.match(text, /\nLEAVING THE HOUSE\n☐ Take out the trash\n/);
   assert.ok(text.endsWith('☐ Lock the windows and doors\n'));
-  // Read back: the title goes, and each bag, its kind and its things come back as they were.
+  // Read back: the title goes, and each bag, its kind and its things come back as they were: the notes go, a count
+  // is how many, and what's by the day comes one (two, three) a day.
   const back = parsePaste(text);
   assert.deepEqual(back.bags.map(b => [b.name, b.kind]), groups.map(g => [g.name, g.name === 'Leaving the house' ? 'leave' : 'bag']));
   for (const g of groups) {
     const b = back.bags.find(x => x.name === g.name);
-    assert.deepEqual(back.items.filter(x => x.bag === b.id).map(x => [x.name, x.qty]), g.rows.map(r => [r.note ? `${r.name} (${r.note})` : r.name, r.qty]), g.name);
+    assert.deepEqual(back.items.filter(x => x.bag === b.id).map(x => [x.name, x.qty]), g.rows.map(r => [r.name, r.daily || r.qty]), g.name);
   }
-  // Added to the list it came from, nothing new but the adapter's name with its sockets.
-  assert.deepEqual(M.items(M.addList(d, back)).filter(x => !M.items(d).some(y => y.id === x.id)).map(x => x.name), ['Plug adapter (Type C/F, 230 V)']);
-  // Coming home: the hotel checklist first, what went, and what isn't coming back.
+  const byDay = list => list.filter(x => x.per === 'day').map(x => [x.name, x.qty]);
+  assert.deepEqual(byDay(back.items), byDay(M.items(d)), 'one a day as on the list');
+  // Added to the list it came from, nothing comes but what was just for this trip: no second plug adapter.
+  const fresh = (now, was) => M.items(now).filter(x => !M.items(was).some(y => y.id === x.id)).map(x => x.name);
+  assert.deepEqual(fresh(M.addList(d, back), d), ['Flowers for the hosts']);
+  // Used instead, a friend's way to start from it: socks are still one a day, not a fixed five.
+  const socks = M.items(M.replaceList(d, back)).find(x => x.name === 'Socks');
+  assert.deepEqual([socks.per, socks.qty], ['day', 1]);
+  // Two or three a day, and a count over 20, which is as many as How many goes.
+  const many = parsePaste(listText('Ski week', [{ name: 'Clothes', rows: [{ name: 'Shirts', qty: 21, daily: 3, done: false, note: '' }, { name: 'Hangers', qty: 24, daily: 0, done: false, note: '' }, { name: 'Socks', qty: 1, daily: 2, done: false, note: '' }] }]));
+  assert.deepEqual(many.items.map(x => [x.name, x.qty, x.per]), [['Shirts', 3, 'day'], ['Hangers', 20, ''], ['Socks', 2, 'day']]);
+  // Coming home: the hotel checklist first, what went, and what isn't coming back, which reads back as itself.
   d = M.mark(d, 't1', 'r:s-liquids-toothpaste', 2);
-  assert.equal(listText('Lisbon', textGroups(d, d.trips.t1, 'back')), 'Lisbon\n\nLEAVING THE HOTEL\n☐ Chargers out of the outlets\n☐ The safe and the drawers\n☐ The fridge and the hooks on the doors\n☐ The bathroom and the shower\n☐ Under the bed and in the closet\n\nLIQUIDS BAG\n☑ Toothpaste (not coming back)\n');
+  const home = listText('Lisbon', textGroups(d, d.trips.t1, 'back'));
+  assert.equal(home, 'Lisbon\n\nLEAVING THE HOTEL\n☐ Chargers out of the outlets\n☐ The safe and the drawers\n☐ The fridge and the hooks on the doors\n☐ The bathroom and the shower\n☐ Under the bed and in the closet\n\nLIQUIDS BAG\n☑ Toothpaste (not coming back)\n');
+  assert.deepEqual(parsePaste(home).items.map(x => x.name).at(-1), 'Toothpaste');
+  assert.deepEqual(fresh(M.addList(d, parsePaste(home)), d), [], 'nothing new');
+  // A trip with stops names each country's sockets, and that goes too.
+  let s = M.putTrip(M.setPref(starter(), 'home', 'US'), { id: 't2', start: T, end: add(T, 6), travel: 'train', place: LONDON });
+  s = M.putStop(s, 't2', { id: 'x1', place: PARIS, from: add(T, 3) });
+  const two = listText('Europe', textGroups(s, s.trips.t2));
+  assert.match(two, /\n☐ Plug adapter \(United Kingdom: Type G, 230 V; France: Type C\/E, 230 V\)\n/);
+  assert.deepEqual(fresh(M.addList(s, parsePaste(two)), s), []);
+  // A first bag with a short name in capitals: the title still goes, and the bag is in its own case; a list of jobs
+  // for a rental is a list of jobs.
+  const kit = parsePaste(listText('Lisbon · Dec 10 – 16', [{ name: 'Kit', rows: [{ name: 'Rope', qty: 1, done: false, note: '' }] }, { name: 'Rental jobs', rows: [{ name: 'Keys in the lockbox', qty: 1, done: true, note: '' }] }]));
+  assert.deepEqual(kit.bags.map(b => [b.name, b.kind]), [['Kit', 'bag'], ['Rental jobs', 'back']]);
+  assert.deepEqual(kit.items.map(x => x.name), ['Rope', 'Keys in the lockbox']);
+  assert.equal(shape('Weekend\n\nGym\n☐ Shoes'), 'Gym: Shoes', 'any heading over boxes');
   // Capitals as a heading anywhere are a bag in its own case.
   assert.equal(shape('TOILETRIES:\n- Toothbrush\nELECTRONICS:\n- Phone charger'), 'Toiletries: Toothbrush | Electronics: Phone charger');
   assert.equal(shape('Weekend\n\nTOILETRIES\n☐ Toothbrush'), 'Toiletries: Toothbrush', 'the title goes');
+  // Words like the notes, typed by hand, are just words: a thing one a day only with the trip's count before it.
+  assert.equal(shape('Vitamins (one a day)\nSocks (Type C)'), 'Not in a bag: Vitamins (one a day), Socks (Type C)');
 });
 
 test('pasted lists: bullets, boxes and numbers under a heading without one', () => {

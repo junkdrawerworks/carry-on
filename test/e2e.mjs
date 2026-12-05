@@ -2639,6 +2639,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const text = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(text, /^Lisbon · \w{3} \d+ – (\w{3} )?\d+\n\nLIQUIDS BAG\n☑ Toothpaste\n☐ Shampoo and conditioner\n/);
   assert.match(text, /\n☐ Plug adapter \(Type C\/F, 230 V\)\n/);
+  assert.match(text, /\n☐ Socks ×5 \(one a day\)\n/);
   // Where the browser won't copy: in a box, all of it picked out to copy.
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); });
   await page.click('main >> text=Copy as text');
@@ -2653,6 +2654,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('#sheet >> text=Next');
   assert.match(await page.locator('#sheet').innerText(), /6 bags and \d+ things, and 1 list of jobs/);
   assert.equal(await page.locator('#sheet .preview li').first().innerText(), '🧴 Liquids bag Toothpaste, Shampoo and conditioner, Deodorant, Face wash, Moisturizer, Sunscreen…');
+  // Added to the list it came from: nothing new, not a second plug adapter.
+  await page.click('#sheet >> text=Add it to my list');
+  assert.equal(await page.locator('#toast span').innerText(), 'Nothing new: it’s all on your list already.');
   await ctx.close();
 }
 
