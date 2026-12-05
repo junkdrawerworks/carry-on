@@ -230,7 +230,7 @@ test('typical weather’s UV: an estimate, held to the same UV 6 as the forecast
   const reasons = days => { const d = trip(doc, { place: { name: 'Cancún', cc: 'MX', country: 'Mexico' }, start: days[0].d, end: days.at(-1).d, wx: { at: 1, days } }); return conditions(d, d.trips.t1); };
   const typ = (d, uv, rad = 15) => ({ d, typ: 1, hi: 24, lo: 18, mm: 0, wet: 0, sn: 0, rad, uv });
   assert.equal(reasons([typ('2027-01-14', 7.6), typ('2027-01-15', 6.8)]).why.sun, 'UV about 8 then');
-  assert.equal(reasons([typ('2027-01-14', 3.6, 25)]).no.sun, 'UV about 4 then', 'a long sunny day with a low sun isn’t strong sun');
+  assert.equal(reasons([typ('2027-01-14', 3.6, 25)]).no.sun, 'UV about 3 then', 'a long sunny day with a low sun isn’t strong sun');
   assert.equal(reasons([day('2027-01-12', 24, 18, { uv: 5 }), typ('2027-01-13', 4.2)]).no.sun, 'UV up to 5, then about 4');
   // Typical days saved before the estimate go by their sunshine, as they did, until they're looked up again.
   const old = { d: '2027-06-15', typ: 1, hi: 20, lo: 10, mm: 0, wet: 0, sn: 0, rad: 22 };
@@ -367,6 +367,38 @@ test('the conditions sheet says why the place or weather says no', () => {
   // Abroad where the plugs fit, and where only some do.
   assert.equal(no([day('2026-11-02', 15, 8)], { name: 'Mexico City', cc: 'MX', country: 'Mexico' }).plug, 'Your plugs fit there');
   assert.equal(no([day('2026-11-02', 15, 8)], { name: 'Tokyo', cc: 'JP', country: 'Japan' }).plug, 'Two-pin plugs with blades the same width fit; others may need an adapter');
+});
+
+test('a condition that’s off never shows its own limit: its numbers round away from it, in the units shown', () => {
+  const cond = (units, days) => {
+    const d = trip(M.setPref(M.setPref(starter(), 'home', 'US'), 'units', units), { place: { name: 'Seattle', cc: 'US' }, start: days[0].d, end: days.at(-1).d, wx: { at: 1, days } });
+    return conditions(d, d.trips.t1);
+  };
+  const fc = (hi, lo, uv = 2) => [day('2027-01-08', hi, lo, { uv, pop: 0 }), day('2027-01-09', hi - 3, lo + 2, { uv: 1, pop: 0 })];
+  const typ = (wet, uv) => [{ d: '2027-01-08', typ: 1, hi: 20, lo: 15, mm: 0, wet, sn: 0, rad: 10, uv }, { d: '2027-01-09', typ: 1, hi: 20, lo: 15, mm: 0, wet, sn: 0, rad: 10, uv }];
+  const fromF = f => (f - 32) * 5 / 9;
+  // Hot starts at 28 °C (82.4 °F), cool at 13 °C (55.4 °F), cold at 4 °C (39.2 °F), strong sun at UV 6, and typical
+  // rain at 3 days in 10.
+  for (const [units, hot, cool, cold] of [['C', ['27.6', '27'], ['13.3', '14'], ['4.3', '5']], ['F', ['27.6', '81'], ['13.3', '56'], ['4.3', '40']]]) {
+    let c = cond(units, fc(+hot[0], 16, 5.6));
+    assert.equal(c.auto.hot, false); assert.equal(c.no.hot, `Highs up to ${hot[1]}°`, `${units}: a high of ${hot[0]} °C`);
+    assert.equal(c.auto.sun, false); assert.equal(c.no.sun, 'UV up to 5', `${units}: UV 5.6`);
+    c = cond(units, fc(20, +cool[0]));
+    assert.equal(c.auto.cool, false); assert.equal(c.no.cool, `Lows ${cool[1]}° and up`, `${units}: a low of ${cool[0]} °C`);
+    c = cond(units, fc(20, +cold[0]));
+    assert.equal(c.auto.cold, false); assert.equal(c.no.cold, `Lows ${cold[1]}° and up`, `${units}: a low of ${cold[0]} °C`);
+    c = cond(units, typ(0.27, 5.6));
+    assert.equal(c.auto.rain, false); assert.equal(c.no.rain, 'Rain on about 2 days in 10', `${units}: rain 0.27 of days`);
+    assert.equal(c.auto.sun, false); assert.equal(c.no.sun, 'UV about 5 then', `${units}: an estimate of 5.6`);
+  }
+  // A high of 82.2 °F is under Hot's 82.4 °F: 82° in °F, and 27° in °C.
+  assert.equal(cond('F', fc(fromF(82.2), 16)).no.hot, 'Highs up to 82°');
+  assert.equal(cond('C', fc(fromF(82.2), 16)).no.hot, 'Highs up to 27°');
+  // The reasons for a condition that's on still round to the nearest.
+  assert.equal(cond('C', fc(28.4, 16)).why.hot, 'Highs up to 28°');
+  assert.equal(cond('F', fc(28.4, 16)).why.hot, 'Highs up to 83°');
+  assert.equal(cond('C', fc(20, 12.6)).why.cool, 'Lows down to 13°');
+  assert.equal(cond('C', fc(20, 16, 6.4)).why.sun, 'UV up to 6');
 });
 
 test('snow isn’t rain: no umbrella on a snow day, both on a day of sleet', () => {

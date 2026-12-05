@@ -2,7 +2,7 @@
 // No page code, so the tests run it in Node.
 import * as M from './model.js';
 import { nights, weekday, num, add } from './days.js';
-import { summarize, temp, tripDays, LIMITS } from './weather.js';
+import { summarize, temp, toF, tripDays, LIMITS } from './weather.js';
 import { plugsFor, plugText, countryName, localCountry } from './plugs.js';
 
 // The conditions a thing can depend on, besides the trip's occasions (tags in the list). The phrase finishes "Only
@@ -101,9 +101,10 @@ export function onlyFor(doc, k) {
   return out;
 }
 
-// "about 5 days in 10", from a share of days (0 to 1); '' when it rounds to none.
-function inTen(share) {
-  const n = Math.round(share * 10);
+// "about 5 days in 10", from a share of days (0 to 1); '' when it rounds to none. round: Math.floor for a share
+// under a limit, so it never reads as the limit itself.
+function inTen(share, round = Math.round) {
+  const n = round(share * 10);
   return n ? `about ${n} ${n === 1 ? 'day' : 'days'} in 10` : '';
 }
 
@@ -218,12 +219,16 @@ export function conditions(doc, trip) {
     // estimate, how sunny they were.
     why.sun = w.forecast && w.uv >= LIMITS.uv ? `UV up to ${Math.round(w.uv)}${where(x => x.forecast && x.uv === w.uv)}`
       : w.tuv >= LIMITS.uv ? `UV about ${Math.round(w.tuv)}${where(x => x.tuv === w.tuv)} then` : sunny ? `Strong sun in ${sunny.name} then` : 'Strong sun then';
-    no.hot = `Highs up to ${temp(w.maxHi, u)}`;
-    no.cool = w.cold ? 'Cold instead' : `Lows ${temp(w.minLo, u)} and up`;
-    no.cold = `Lows ${temp(w.minLo, u)} and up`;
-    no.rain = w.forecast ? 'No rain forecast' : inTen(w.wet) ? `Rain on ${inTen(w.wet)}` : 'Hardly any rain then';
+    // Why not, in numbers rounded away from the limit, in the units shown: highs, UV and shares just under it down,
+    // lows just over it up, so a condition that's off never shows its own limit ("Highs up to 27°" for 27.6 °C, where
+    // Hot starts at 28 °C).
+    const away = (c, round) => `${round(u === 'C' ? c : toF(c))}°`;
+    no.hot = `Highs up to ${away(w.maxHi, Math.floor)}`;
+    no.cool = w.cold ? 'Cold instead' : `Lows ${away(w.minLo, Math.ceil)} and up`;
+    no.cold = `Lows ${away(w.minLo, Math.ceil)} and up`;
+    no.rain = w.forecast ? 'No rain forecast' : inTen(w.wet, Math.floor) ? `Rain on ${inTen(w.wet, Math.floor)}` : 'Hardly any rain then';
     no.snow = w.forecast ? 'No snow forecast' : inTen(w.sn) ? `Snow on ${inTen(w.sn)}` : 'Hardly any snow then';
-    const fcUv = w.forecast && w.uv ? `UV up to ${Math.round(w.uv)}` : '', tyUv = w.estimated ? `about ${Math.round(w.tuv)}` : '';
+    const fcUv = w.forecast && w.uv ? `UV up to ${Math.floor(w.uv)}` : '', tyUv = w.estimated ? `about ${Math.floor(w.tuv)}` : '';
     no.sun = fcUv && tyUv ? `${fcUv}, then ${tyUv}` : fcUv || (tyUv ? `UV ${tyUv} then` : 'Not much sun then');
   }
   const on = { ...auto };
