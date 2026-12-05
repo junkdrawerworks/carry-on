@@ -2,7 +2,7 @@
 // No page code, so the tests run it in Node.
 import * as M from './model.js';
 import { nights, weekday, num, add, today, endOf } from './days.js';
-import { summarize, temp, toF, tripDays, LIMITS } from './weather.js';
+import { summarize, temp, toF, tripDays, LIMITS, WX_V } from './weather.js';
 import { plugsFor, plugText, countryName, localCountry } from './plugs.js';
 
 // Today, as plan() tells a trip that's over by it. The unit tests, whose trips have fixed dates, set the day.
@@ -194,8 +194,12 @@ export const legDays = trip => legs(trip).map(l => ({ ...l, days: tripDays(l.wx,
 // unless the person turned Different plugs on themselves ('' where there's nothing to say: at home, a place typed
 // in). A trip with stops is abroad when any of its places is, has every country's plugs, and is hot, rainy and so
 // on when any place's own days are; its reasons name the place.
+// A trip that's over, last looked up by a copy of Carry On from before a weather rule (its lookups' v, weather.js WX_V),
+// keeps what it called for then: the rules that came since don't apply to it (rulesNow). Its weather is never looked up
+// again, so it keeps them for good, and a trip ticked as all packed doesn't gain something to pack after it's over.
 export function conditions(doc, trip) {
   const u = units(doc), from = home(doc), ls = legDays(trip), multi = ls.length > 1;
+  const rulesNow = trip.end >= clock.today() || ls.every(l => !l.days.length || (l.wx?.v || 1) >= WX_V);
   const auto = { [trip.travel]: true }, why = {}, no = {};
   let plugNote = '', sockets = '';
   why[trip.travel] = BY_KEY[trip.travel].name;
@@ -230,6 +234,11 @@ export function conditions(doc, trip) {
     for (const k of ['hot', 'cold', 'rain', 'snow', 'sun']) w[k] = parts.some(x => x.w[k]);
     w.cool = !w.cold && parts.some(x => x.w.cool);
   }
+  // On a trip of 8 days or more that's cold, with days of light-jacket weather too (3 lows or more between 4 and 13 °C),
+  // cool comes along with cold: a month that cools from mild to frost brings the light jacket as well as the warm coat.
+  const mild = w ? ls.flatMap(l => l.days).filter(d => d.lo > LIMITS.cold && d.lo <= LIMITS.cool) : [];
+  const both = !!w && rulesNow && w.cold && nights(trip.start, trip.end) + 1 >= LIMITS.longDays && mild.length >= LIMITS.mildDays;
+  if (both) w.cool = true;
   if (w) {
     for (const k of ['hot', 'cool', 'cold', 'rain', 'snow', 'sun']) auto[k] = w[k];
     // Each in the words of the rule that brought it (weather.js summarize).
@@ -239,8 +248,13 @@ export function conditions(doc, trip) {
     const rainy = parts.find(x => x.w.rain), snowy = parts.find(x => x.w.snow), sunny = parts.find(x => x.w.sun);
     const chilly = w.minLo > LIMITS.cold ? parts.find(x => x.w.cold) : null;
     why.hot = `Highs up to ${temp(w.maxHi, u)}${where(x => x.maxHi === w.maxHi)}`;
-    why.cool = `Lows down to ${temp(w.minLo, u)}${where(x => x.minLo === w.minLo)}`;
-    why.cold = w.minLo <= LIMITS.cold ? why.cool : `Highs around ${temp((chilly?.w || w).meanHi, u)}${chilly ? ` in ${chilly.name}` : ''}`;
+    const lowest = `Lows down to ${temp(w.minLo, u)}${where(x => x.minLo === w.minLo)}`;
+    // Cool with cold, by its days of light-jacket weather: "Lows of 47–53° on 10 days", naming the place when they're all
+    // in one.
+    const whole = c => Math.round(u === 'C' ? c : toF(c)), mildLo = whole(Math.min(...mild.map(d => d.lo))), mildHi = whole(Math.max(...mild.map(d => d.lo)));
+    const mildAt = ls.filter(l => l.days.some(d => mild.includes(d)));
+    why.cool = both ? `Lows of ${mildLo === mildHi ? mildLo : `${mildLo}–${mildHi}`}° on ${mild.length} days${multi && mildAt.length === 1 ? ` in ${mildAt[0].place?.name}` : ''}` : lowest;
+    why.cold = w.minLo <= LIMITS.cold ? lowest : `Highs around ${temp((chilly?.w || w).meanHi, u)}${chilly ? ` in ${chilly.name}` : ''}`;
     why.rain = w.rainDays.length ? `Rain ${w.rainLikely ? 'likely' : 'forecast'} ${dayList(w.rainDays)}${daysAt('rainDays', w.rainDays)}`
       : rainy ? often(rainy.w.wet, `Rain in ${rainy.name}`) : often(w.wet, 'Rain');
     why.snow = w.snowDays.length ? `Snow likely ${dayList(w.snowDays)}${daysAt('snowDays', w.snowDays)}`

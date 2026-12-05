@@ -324,6 +324,69 @@ test('weather: cold, cool and typical weather', () => {
   assert.equal(typ.typical, true); assert.equal(typ.rain, true); assert.equal(typ.sun, false); assert.equal(typ.cool, true);
 });
 
+test('a long trip that starts mild and ends cold brings the light jacket as well as the warm coat', () => {
+  const doc = M.setPref(starter(), 'home', 'US');
+  // A run of days: lows (°C) one a day from the first day.
+  const run = (from, lows) => lows.map((lo, i) => day(add(from, i), lo + 8, lo));
+  const go = (days, extra = {}) => {
+    const d = trip(doc, { place: { name: 'Denver', cc: 'US', country: 'United States', lat: 39.74, lon: -104.98 }, start: days[0].d, end: days.at(-1).d, wx: { at: 1, days, v: 2 }, ...extra });
+    return plan(d, d.trips.t1);
+  };
+  // Ten days: seven of light-jacket weather (lows 8.6–11.4 °C, 47–53 °F), then frost.
+  const month = run('2027-03-01', [11.4, 10.8, 10, 9.6, 9.2, 8.8, 8.6, 2, -1, -3]);
+  let p = go(month);
+  assert.equal(p.cond.auto.cold, true);
+  assert.equal(p.cond.auto.cool, true, 'cool comes along with cold');
+  assert.equal(p.cond.why.cool, 'Lows of 47–53° on 7 days');
+  assert.equal(p.cond.why.cold, 'Lows down to 27°');
+  assert.ok(allNames(p).includes('Light jacket') && allNames(p).includes('Warm coat'));
+  // Eight days is enough; a week isn't, nor two days of light-jacket weather.
+  assert.equal(go(run('2027-03-01', [11, 10, 9, 2, 1, 0, -1, -2])).cond.auto.cool, true);
+  p = go(run('2027-03-01', [11, 10, 9, 2, 1, 0, -1]));
+  assert.equal(p.cond.auto.cool, false); assert.equal(p.cond.no.cool, 'Cold instead');
+  assert.ok(!allNames(p).includes('Light jacket'));
+  assert.equal(go(run('2027-03-01', [11, 10, 4, 3, 2, 1, 0, -1, -2, -3])).cond.auto.cool, false, 'a low of 4 °C is cold, not mild');
+  // Lows that all round the same say one number; a long trip that's only mild is plain cool.
+  assert.equal(go(run('2027-03-01', [9, 9.1, 8.9, 2, 1, 0, -1, -2])).cond.why.cool, 'Lows of 48° on 3 days');
+  p = go(run('2027-03-01', [12, 11, 10, 9, 9, 10, 11, 12]));
+  assert.equal(p.cond.auto.cold, false); assert.equal(p.cond.why.cool, 'Lows down to 48°');
+  // With stops, the days of light-jacket weather all in one place name it.
+  let d = trip(doc, { place: { name: 'Denver', cc: 'US', lat: 39.74, lon: -104.98 }, start: '2027-03-01', end: '2027-03-10', wx: { at: 1, v: 2, days: run('2027-03-01', [11, 10, 9, 8, 2, 1, 0, -1, -2, -3]) } });
+  d = M.putStop(d, 't1', { id: 's1', place: { name: 'Aspen', cc: 'US', lat: 39.19, lon: -106.82 }, from: '2027-03-05', wx: { at: 1, v: 2, days: run('2027-03-01', [0, 0, 0, 0, -5, -6, -7, -8, -9, -10]) } });
+  assert.equal(conditions(d, d.trips.t1).why.cool, 'Lows of 46–52° on 4 days in Denver');
+});
+
+test('a trip that’s over keeps what the weather rules said when it was last looked up', async () => {
+  const doc = M.setPref(starter(), 'home', 'US');
+  const days = ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08', '2026-03-09', '2026-03-10'].map((k, i) => day(k, 14, [11, 10, 9, 8, 2, 1, 0, -1, -2, -3][i]));
+  const go = wx => {
+    const d = trip(doc, { place: { name: 'Denver', cc: 'US', lat: 39.74, lon: -104.98 }, start: '2026-03-01', end: '2026-03-10', wx });
+    return conditions(d, d.trips.t1);
+  };
+  const was = clock.today;
+  try {
+    clock.today = () => '2026-04-01';
+    // Looked up by a copy of Carry On from before cool came along with cold: the light jacket stays home, as it did.
+    assert.equal(go({ at: 1, days }).auto.cool, false);
+    assert.equal(go({ at: 1, days }).no.cool, 'Cold instead');
+    // Looked up since, it keeps the rule it was packed by.
+    assert.equal(go({ at: 1, days, v: 2 }).auto.cool, true);
+    // Still to come, or under way, it goes by the rules as they are now, whatever its lookup.
+    clock.today = () => '2026-03-10';
+    assert.equal(go({ at: 1, days }).auto.cool, true);
+  } finally { clock.today = was; }
+  // A lookup says which rules read it, and the saved copy keeps that; one from before has none.
+  const now = Date.parse('2026-11-02T12:00:00Z');
+  const stub = weatherStub(now);
+  try {
+    const wx = await tripWeather({ name: 'Denver', lat: 39.74, lon: -104.98, cc: 'US' }, '2026-11-03', '2026-11-04', '2026-11-02', { now });
+    assert.equal(wx.v, 2);
+    assert.equal(M.cleanWx(wx).v, 2);
+  } finally { stub.restore(); }
+  assert.equal(M.cleanWx({ at: 1, days }).v, undefined);
+  assert.equal(M.cleanWx({ at: 1, days, v: 'x' }).v, undefined);
+});
+
 test('the reasons say what the rules saw', () => {
   const doc = M.setPref(starter(), 'home', 'US');
   const why = (days, place = { name: 'Seattle', cc: 'US' }) => {

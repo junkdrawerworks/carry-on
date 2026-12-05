@@ -11,6 +11,10 @@ export const API = {
 // in each of the last three years.
 export const AHEAD = 15;
 const YEARS = [1, 2, 3];
+// Which of Carry On's weather rules read a lookup (its v): 2 since cool came along with cold on a long trip. A trip still
+// to come or under way goes by the rules as they are now, whatever its lookup says; one that's over keeps the rules of
+// its last lookup, which is never made again (rules.js conditions), so it doesn't change what it called for.
+export const WX_V = 2;
 
 // The last day the forecast has. Open-Meteo counts its 16 days from today in UTC, so where today has already
 // begun ahead of UTC (Tokyo, Sydney, India, Europe just after midnight), it ends a day sooner than the local date says.
@@ -209,7 +213,7 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
   // cover the trip (typical weather past the forecast couldn't come either): the last lookup stays as it is, and the
   // page says why. One that answered with an error (busy, or a day's lookups used up) keeps its days.
   if (!list.length || (list.length === kept && (!fcErr.status || missing))) throw fcErr || errors[0] || new Error('No weather came back for those days.');
-  const wx = { at: now, for: placeKey(place), days: list };
+  const wx = { at: now, for: placeKey(place), days: list, v: WX_V };
   if (kept) wx.fcAt = was;
   const err = missing ? SHORT.missing
     : kept ? SHORT.kept(was, now) + (gaps.length ? SHORT.keptGaps : '')
@@ -246,8 +250,9 @@ export function stale(wx, start, end, today, now = Date.now(), place) {
   return typ.some(d => d.d <= add(edge, -3)) || (typ.length > 0 && now - wx.at > 3 * 3600e3);
 }
 
-// What the weather means for packing. Thresholds in °C.
-export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, rad: 20 };
+// What the weather means for packing. Thresholds in °C. On a trip of longDays or more, cool comes along with cold when
+// mildDays of its days have a low between cold and cool (rules.js conditions).
+export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, rad: 20, longDays: 8, mildDays: 3 };
 
 // The rain on a day, in mm. Open-Meteo's precipitation total and its chance of precipitation take in snow as well,
 // so a snow day would otherwise bring an umbrella. Days saved before the rain was asked for take the snow off the
