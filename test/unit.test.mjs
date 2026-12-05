@@ -1905,6 +1905,7 @@ test('no change alters the doc it’s given, so each object’s text can be kept
     slim: x => daysOn(31 * DAY, () => M.slim(x)), toList: x => toListDoc(x, 't1', 'e1', { nid: 'i-gift', bag: 's-daybag' }),
     every: x => M.putItem(x, { id: 's-clothes-socks', every: true }), buyWhen: x => M.putItem(x, { id: 's-liquids-toothpaste', buy: ['abroad', 'work'] }),
     lastBag: x => M.putBag(x, { id: 's-daybag', last: true }), wash: x => M.setCond(x, 't1', 'laundry', false), got: x => M.mark(x, 't1', 'g:s-clothes-shoes', 1),
+    ahead: x => M.putItem(x, { id: 's-clothes-belt', ahead: 3 }), aheadList: x => M.putBag(x, { id: 's-daybag', ahead: 2 }),
   };
   for (const [name, change] of Object.entries(changes)) {
     let out;
@@ -3549,6 +3550,84 @@ test('two or three for each day, still stopped at the laundry limit', () => {
   // It keeps through cleaning and a link.
   assert.deepEqual([M.cleanItem(doc.items['s-clothes-socks']).per, M.cleanItem(doc.items['s-clothes-socks']).qty], ['day', 2]);
   assert.deepEqual(M.listOf(doc).items.find(x => x.id === 's-clothes-socks'), { id: 's-clothes-socks', name: 'Socks', bag: 's-clothes', qty: 2, per: 'day' });
+});
+
+test('jobs to do ahead: their own group before the trip, due days before, not for the morning, and an older copy keeps them', () => {
+  const t0 = realToday();
+  // A job saved before reads back, and saves, exactly as it was; junk reads as nothing; more than two weeks is two.
+  const saved = { id: 'i1', name: 'Stop the mail', bag: 'b1', order: 0, when: [], unless: [], qty: 1, per: '', note: '', t: 5 };
+  assert.equal(M.canon(M.cleanItem(saved)), M.canon(saved));
+  for (const junk of ['yes', true, { v: 'x' }, null, [], NaN, { v: Infinity }]) assert.equal('ahead' in M.cleanItem({ ...saved, ahead: junk }), false);
+  assert.deepEqual(M.cleanItem({ ...saved, ahead: { v: 30, t: 9 } }).ahead, { v: 14, t: 9 });
+  let d = M.setPref(starter(), 'home', 'US');
+  d = M.putItem(d, { id: 's-leave-water-the-plants', ahead: 3 });
+  d = M.putItem(d, { id: 'i-mail', name: 'Stop the mail', bag: 's-leave', ahead: 7 });
+  assert.deepEqual(d.items['i-mail'].ahead, { v: 7, t: d.items['i-mail'].t });
+  assert.equal('ahead' in d.items['s-leave-take-out-the-trash'], false, 'a job that never had it has none');
+  d = M.putTrip(d, { id: 'soon', start: add(t0, 10), end: add(t0, 14), travel: 'drive' });
+  let p = plan(d, d.trips.soon);
+  // In their own group, by the day each is due, and out of Leaving the house.
+  assert.deepEqual(p.ahead.rows.map(r => [r.name, r.due, r.key]), [['Stop the mail', add(t0, 3), 'p:i-mail'], ['Water the plants', add(t0, 7), 'p:s-leave-water-the-plants']]);
+  assert.equal(p.ahead.bag.name, 'Before you go');
+  assert.deepEqual(p.tasks.flatMap(g => g.rows).map(r => r.name), ['Take out the trash', 'Set the thermostat', 'Chargers out of the wall', 'Anything in the fridge', 'Lock the windows and doors']);
+  assert.ok(onGoing(d, d.trips.soon, 'i-mail'), 'on the list going');
+  // Every bag packed: they count, but not for the morning.
+  const bags = p.groups.flatMap(g => g.rows).map(r => r.key), total = p.total;
+  d = M.markAll(d, 'soon', bags, 1);
+  p = plan(d, d.trips.soon);
+  assert.deepEqual([p.done, p.total, p.morning], [bags.length, total, 5]);
+  d = M.mark(d, 'soon', 'p:i-mail', 1);
+  assert.deepEqual([plan(d, d.trips.soon).done, plan(d, d.trips.soon).morning], [bags.length + 1, 5]);
+  // A whole list done ahead: each job by its own, or else the list's.
+  const list = M.putBag(d, { id: 's-leave', ahead: 1 });
+  p = plan(list, list.trips.soon);
+  assert.equal(p.tasks.length, 0);
+  assert.deepEqual(p.ahead.rows.map(r => [r.name, r.due]).slice(0, 3), [['Stop the mail', add(t0, 3)], ['Water the plants', add(t0, 7)], ['Take out the trash', add(t0, 9)]]);
+  // From the first day on, they're back with the others, and count for the morning.
+  const now = M.putTrip(d, { id: 'now', start: t0, end: add(t0, 3), travel: 'drive' });
+  p = plan(now, now.trips.now);
+  assert.equal(p.ahead, null);
+  assert.ok(p.tasks[0].rows.some(r => r.name === 'Stop the mail'));
+  // Copy as text lists them first, and Paste a list reads them back as jobs before leaving the house.
+  const groups = textGroups(d, d.trips.soon);
+  assert.deepEqual([groups[0].name, groups[0].rows.map(r => [r.name, r.done])], ['Before you go', [['Stop the mail', true], ['Water the plants', false]]]);
+  const back = parsePaste(listText('Lake · Dec 15 – 19', groups));
+  assert.equal(back.bags.find(b => b.name === 'Before you go').kind, 'leave');
+  assert.deepEqual(back.items.filter(x => x.bag === back.bags.find(b => b.name === 'Before you go').id).map(x => x.name), ['Stop the mail', 'Water the plants']);
+  // A copy of Carry On from before it reads the job without it, counting it for the morning, and saves it so: it stays.
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (k === 'ahead' ? undefined : v));
+  assert.equal(plan(older(d), older(d).trips.soon).ahead, null, 'an older copy has it with the house jobs');
+  const lists = M.putBag(d, { id: 's-leave', ahead: 2 });
+  for (const [what, change] of [['saved as it was', x => x], ['a new name', x => M.putItem(M.putBag(x, { id: 's-leave', name: 'Closing up' }), { id: 'i-mail', name: 'Hold the mail' })]]) {
+    later();
+    const b = change(older(lists));
+    for (const first of [false, true]) {
+      for (const m of [M.mergeDocs(lists, b, { first }), M.mergeDocs(b, lists, { first })]) {
+        assert.equal(m.items['i-mail'].ahead?.v, 7, what);
+        assert.equal(m.bags['s-leave'].ahead?.v, 2, what);
+        assert.equal(m.items['i-mail'].name, b.items['i-mail'].name, what);
+        assert.equal(M.mergeDocs(m, older(m)).items['i-mail'].ahead?.v, 7, what);
+      }
+    }
+  }
+  // Turned off on one phone after it was set on the other: off, whichever way they merge.
+  later();
+  const off = M.putItem(d, { id: 'i-mail', ahead: 0 });
+  for (const m of [M.mergeDocs(d, off), M.mergeDocs(off, d)]) assert.equal(m.items['i-mail'].ahead.v, 0);
+  assert.equal(plan(off, off.trips.soon).ahead.rows.length, 1);
+  // It goes with a list: a link, adding, using it instead, and Undo; a list without it, used instead, turns it off.
+  const sent = cleanList(JSON.parse(JSON.stringify(M.listOf(lists))));
+  assert.equal(sent.items.find(x => x.id === 'i-mail').ahead, 7);
+  assert.equal(sent.bags.find(b => b.id === 's-leave').ahead, 2);
+  assert.equal('ahead' in sent.items.find(x => x.id === 's-leave-take-out-the-trash'), false, 'only where it is');
+  const added = M.addList(M.blankDoc(), sent);
+  assert.deepEqual([M.items(added).find(x => x.name === 'Stop the mail').ahead.v, M.bags(added).find(b => b.name === 'Leaving the house').ahead.v], [7, 2]);
+  later();
+  const used = M.replaceList(lists, { ...sent, items: sent.items.map(({ ahead, ...x }) => x), bags: sent.bags.map(({ ahead, ...b }) => b) });
+  assert.deepEqual([used.items['i-mail'].ahead.v, used.bags['s-leave'].ahead.v], [0, 0]);
+  later();
+  const undone = M.undoReplace(used, lists, used);
+  assert.deepEqual([undone.items['i-mail'].ahead.v, undone.bags['s-leave'].ahead.v], [7, 2]);
 });
 
 test('every day: past the laundry limit for what runs out, saved with its own time, so an older copy keeps it', () => {

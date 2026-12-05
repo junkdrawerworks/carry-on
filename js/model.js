@@ -6,6 +6,8 @@
 //           leaving the hotel. when/unless are condition keys (rules.js): the bag comes along only when one of
 //           `when` applies (or always, when it's empty) and none of `unless` does. last: the whole bag packed last,
 //           after the others, for the morning (a dog's bag, in use till the door): { v, t }, as a thing's is.
+//           ahead: for a list of jobs before leaving the house, Do it ahead: how many days before a trip its jobs are due
+//           (stop the mail a week before): { v: days, 0 for none, t }, as a thing's last is (rules.js aheadOf).
 //   item  { id, name, bag, order, when, unless, qty, per, note, t, del?, last? }
 //           per 'day': qty for each day of the trip (one, two or three), up to the laundry limit's days; otherwise
 //           qty of it. A copy of Carry On from before two or three a day reads per 'day' as one a day.
@@ -19,6 +21,9 @@
 //           buy: Buy it there when…: on a trip that calls for one of these condition keys (a Long stay, abroad), it's
 //           bought there rather than packed (rules.js plan): { v: [keys], t }, [] once taken off, with its own change
 //           time, as last has. A copy of Carry On from before it packs the thing as usual.
+//           ahead: for a job before leaving the house, Do it ahead: how many days before a trip it's due, over its
+//           list's: { v: days, 0 for as its list says, t }, with its own change time, as last has. A copy of Carry On
+//           from before it counts the job for the morning, as before.
 //   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
 // Settings: prefs { home, units, laundry } → { v, t }, v null for one put back to none (a backup's, undone). A copy of
 // Carry On from before null reads it as none, as it reads one it never had.
@@ -128,9 +133,13 @@ const cleanFlag = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v =
 // Buy it there when…: { v: [condition keys], t } as saved, or the keys as a list or a change gives them, which take the
 // thing's own time.
 const cleanBuy = (v, t) => (Array.isArray(v) ? { v: keys(v), t } : v && typeof v === 'object' && Array.isArray(v.v) ? { v: keys(v.v), t: tOk(v.t) } : null);
-const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []] };
+// Do it ahead: { v: days, t } as saved, or the days as a list or a change gives them, which take the record's own time.
+// Whole days, up to two weeks.
+const aheadDays = v => Math.round(numOk(v, 0, 14));
+const cleanAhead = (v, t) => (typeof v === 'number' && Number.isFinite(v) ? { v: aheadDays(v), t } : v && typeof v === 'object' && typeof v.v === 'number' && Number.isFinite(v.v) ? { v: aheadDays(v.v), t: tOk(v.t) } : null);
+const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []], ahead: [cleanAhead, 0] };
 const OWN_KEYS = Object.keys(OWN);
-const ITEM_OWN = ['last', 'every', 'buy'], BAG_OWN = ['last'];
+const ITEM_OWN = ['last', 'every', 'buy', 'ahead'], BAG_OWN = ['last', 'ahead'];
 // The condition keys of Buy it there when…, as saved or as a list has them.
 export const buyKeys = x => (Array.isArray(x?.buy) ? x.buy : x?.buy?.v) || [];
 // Buy it there when… with each key as f gives it, as saved or as a list has it.
@@ -141,7 +150,7 @@ function withOwn(out, x, fields) {
 }
 // A field's plain value: v, from { v, t }, or as a list gives it.
 const plain = f => (f && typeof f === 'object' && !Array.isArray(f) && 'v' in f ? f.v : f);
-const isOn = v => (Array.isArray(v) ? v.length > 0 : v === true);
+const isOn = v => (Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v > 0 : v === true);
 // Each own-time field a record has, as its plain value, for a change that gives it a time of its own.
 const plainOwn = x => Object.fromEntries(OWN_KEYS.filter(k => x[k] !== undefined).map(k => [k, plain(x[k])]));
 // A record's own-time fields as a list or a link carries them: each that's on, as its plain value.

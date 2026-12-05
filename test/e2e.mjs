@@ -1847,9 +1847,9 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.fill('#sheet input[type=text] >> nth=0', 'Dog bag');
   await page.locator('#sheet .icon-pick button', { hasText: '🐶' }).click();
   assert.equal(await page.locator('#sheet .last-pick').isHidden(), false);
-  await page.locator('#sheet select').selectOption('leave');
+  await page.getByLabel('It holds').selectOption('leave');
   assert.equal(await page.locator('#sheet .last-pick').isHidden(), true, 'not for a list of jobs');
-  await page.locator('#sheet select').selectOption('bag');
+  await page.getByLabel('It holds').selectOption('bag');
   await page.check('#sheet .last-pick input');
   await page.click('#sheet >> text=Add it');
   await until(async () => !(await sheetOpen(page)), 'the sheet to close');
@@ -4697,6 +4697,73 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // The dark look prints black on white too.
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color]), ['rgb(255, 255, 255)', 'rgb(0, 0, 0)']);
+  await ctx.close();
+}
+
+// ================= Jobs to do days before you go =================
+// A job set in My list to be done days ahead waits, on a trip still to come, in Before you go near the top, saying when
+// it's due, and isn't counted for the morning. Copy as text lists them first.
+{
+  const { ctx, page } = await phone();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.bag.edit');
+  // Only a job before leaving the house can be done ahead, and only that kind of list.
+  await page.locator('.edit-row', { hasText: 'Toothbrush' }).click();
+  assert.equal(await page.locator('.sheet .ahead-pick').isHidden(), true, 'not for a thing in a bag');
+  await closeSheet(page);
+  await page.locator('[data-key="bagmore:s-back"]').click();
+  assert.equal(await page.locator('.sheet .ahead-pick').isHidden(), true, 'not for the hotel checklist');
+  await closeSheet(page);
+  await page.locator('.edit-row', { hasText: 'Water the plants' }).click();
+  await until(() => sheetOpen(page), 'the job’s sheet');
+  assert.deepEqual(await page.locator('.sheet .ahead-pick option').allInnerTexts(), ['On the day you leave', 'The day before', '2 days before', '3 days before', 'A week before']);
+  await page.selectOption('.sheet .ahead-pick select', '3');
+  await page.click('.sheet .btn.primary');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  await drawn(page);
+  assert.match(await page.locator('.edit-row', { hasText: 'Water the plants' }).innerText(), /🗓️ 3 days before you go/);
+  // A trip five days off, by car.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Chic', from: 5, to: 8, by: 'Driving' });
+  const due = await day(page, 2), dueDay = await page.evaluate(k => window.carryOn.D.weekday(k), due);
+  const ahead = page.locator('.bag[data-bag="_ahead"]');
+  assert.equal(await ahead.locator('h2').innerText(), 'BEFORE YOU GO');
+  assert.equal(await page.evaluate(() => document.querySelector('.trip-list .bag').dataset.bag), '_ahead', 'first');
+  assert.deepEqual(await ahead.locator('.name').allInnerTexts(), ['Water the plants']);
+  assert.equal(await ahead.locator('small.why').innerText(), `By ${dueDay}`);
+  assert.equal(await ahead.locator('.bagmore, [data-key^="bagmore:"]').count(), 0, 'nothing to change on the group itself');
+  assert.ok(!(await page.locator('.bag[data-bag="s-leave"] .name').allInnerTexts()).includes('Water the plants'), 'not in Leaving the house');
+  assert.equal(await page.locator('.jump li').first().locator('button').getAttribute('aria-label'), 'Before you go, 0 of 1 done');
+  // Every bag packed: the morning is the house jobs, not the one to do ahead.
+  await page.evaluate(() => {
+    const { store, M, R, render } = window.carryOn, id = location.hash.split('/')[2], p = R.plan(store.doc, store.doc.trips[id], 'go');
+    store.apply(d => M.markAll(d, id, p.groups.flatMap(g => g.rows).map(r => r.key), 1));
+    render();
+  });
+  assert.equal(await page.locator('.progress p').innerText(), 'All packed but 5 for the morning');
+  // Ticked, it says how much of the group is done.
+  await tickRow(page, 'Water the plants');
+  await until(async () => (await page.locator('#said').textContent()) === 'Before you go is done.', 'what a screen reader hears', 2000);
+  await row(page, 'Water the plants').locator('.tick').click();
+  await drawn(page);
+  // Copy as text: first.
+  await page.click('main >> text=Copy as text');
+  await until(async () => (await page.locator('#toast span').innerText().catch(() => '')).startsWith('Copied.'), 'the toast');
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Chicago · [^\n]+\n\nBEFORE YOU GO\n☐ Water the plants\n\nLIQUIDS BAG\n/);
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  // From the trip's first day, it's back in Leaving the house, for the morning.
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, id = Object.keys(store.doc.trips)[0], t0 = D.today();
+    store.apply(d => M.putTrip(d, { id, start: t0, end: D.add(t0, 3) }));
+    render();
+  });
+  await page.locator('.tag-card').click();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await ahead.count(), 0);
+  assert.ok((await page.locator('.bag[data-bag="s-leave"] .name').allInnerTexts()).includes('Water the plants'));
   await ctx.close();
 }
 

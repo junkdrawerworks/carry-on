@@ -459,6 +459,8 @@ main > h1 + .card { margin-top: 14px; }
 .qty { font-weight: 700; color: var(--accent-text); }
 .what small, .edit-row small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .what small.why, .edit-row small.why { color: var(--sky); }
+/* A job to do ahead, due today or late. */
+.what small.due { color: var(--accent-text); font-weight: 600; }
 .row.done .box { background: var(--ok); border-color: var(--ok); color: var(--paper); }
 /* The tick just made pops once, and so does the check by All packed, and on the one line the bags fold into, as they
    fold after the last tick (app.js marks them for one redraw). */

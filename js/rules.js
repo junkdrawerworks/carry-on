@@ -307,7 +307,10 @@ export function whyNot(doc, rule, res) {
 // deleted from My list since stays on, as coming home has it ('deleted'), under its list as it was when that's gone too
 // (a group marked gone). A ticked job stays too where its list or its conditions no longer bring it. Only when a thing
 // last changed is saved, not when it was added, so one changed since and never marked on the trip is left off as well.
-// Returns { groups: [{ bag, rows, last? (the whole bag packed last, after the others) }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
+// Going on a trip still to come, a job My list says to do days ahead (aheadOf) is in a group of its own (ahead), due
+// that many days before the first day, rather than in its list, and isn't counted for the morning. From the first day
+// on, it's back in its list, as any other job.
+// Returns { groups: [{ bag, rows, last? (the whole bag packed last, after the others) }], last: { bag: LAST, rows } or null, ahead: { bag: AHEAD, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
 //   would go in), got (ticked as got: gotBuy), extra?, rule? (the conditions of Buy it there when… the trip calls for)
 //   }] (going), done, total, morning, cond }
@@ -319,8 +322,15 @@ export function whyNot(doc, rule, res) {
 //   (by the day, every day of the trip, as My list says), nowash (by the day for every day, past the laundry limit, as
 //   the trip has no laundry there),
 //   hits: [condition keys], key: the mark key, done, short? (see shortOf), extra?, gone?, deleted? (coming home:
-//   packed going, deleted from My list since), last? and goes (the bag it goes in) for one packed last }
+//   packed going, deleted from My list since), last? and goes (the bag it goes in) for one packed last, due (the day a
+//   job to do ahead is due) }
 export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪', kind: 'bag', when: [], unless: [], note: 'Still in use the night before: pack these on the way out.', order: 1e9 };
+// Do it ahead: how many days before a trip a job before leaving the house is due, by My list: the job's own, or else its
+// list's; 0 for the day you leave.
+export const aheadOf = (doc, it) => it.ahead?.v || (Object.hasOwn(doc.bags, it.bag) && doc.bags[it.bag].ahead?.v) || 0;
+// Going, on a trip still to come, the jobs to do days ahead (stop the mail), in a group of their own near the top, apart
+// from Leaving the house, each with the day it's due.
+export const AHEAD = { id: '_ahead', name: 'Before you go', icon: '🗓️', kind: 'leave', when: [], unless: [], note: '', order: -1e9 };
 // Whether a thing is packed last on this trip: as picked for this trip, or else as My list says.
 export const packedLast = (doc, trip, id) => {
   const v = trip.marks?.['l:' + id]?.v;
@@ -435,7 +445,7 @@ export function plan(doc, trip, mode = 'go') {
   // under its list as it was, when that's been deleted too.
   const kind = mode === 'go' ? 'leave' : 'back', leftJobs = [];
   const jobRow = (it, hits, p) => ({ id: it.id, name: it.name, note: it.note, qty: 1, hits, key: (mode === 'go' ? 'p:' : 'r:') + it.id, added: p === 'add' });
-  const goneJobs = new Map();
+  const goneJobs = new Map(), soon = going && t0 < trip.start, early = [];
   if (frozen) for (const it of deletedOf('leave').sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))) goneJobs.set(it.bag, [...(goneJobs.get(it.bag) || []), it]);
   for (const b of allBags.filter(b => b.kind === kind)) {
     const comes = coming(b);
@@ -444,7 +454,8 @@ export function plan(doc, trip, mode = 'go') {
     for (const it of M.items(doc, b.id)) {
       if (late(it)) continue;
       const res = passes(it, on), p = pick(it.id);
-      if (comes && (p === 'add' || (p !== 'skip' && res.ok))) rows.push(jobRow(it, res.hits, p));
+      const n = soon && aheadOf(doc, it);
+      if (comes && (p === 'add' || (p !== 'skip' && res.ok))) (n ? early : rows).push({ ...jobRow(it, res.hits, p), ...(n ? { due: add(trip.start, -n) } : {}) });
       else if (frozen && isPacked(it.id)) rows.push(jobRow(it, [], p));
       else if (comes) leftJobs.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });
     }
@@ -456,7 +467,9 @@ export function plan(doc, trip, mode = 'go') {
   const list = [...groups.values()].filter(g => g.rows.length).map(g => (lastBag(g.bag) ? { ...g, last: true } : g)).sort((a, b) => !!a.last - !!b.last || a.bag.order - b.bag.order);
   // The last things out the door in the order of their bags, each bag's in its own order.
   const lastGroup = last.length ? { bag: LAST, rows: last.sort((a, b) => a.goes.order - b.goes.order) } : null;
-  const all = [...list, ...(lastGroup ? [lastGroup] : []), ...tasks].flatMap(g => g.rows);
+  // The jobs to do ahead by when they're due, each day's in My list's order.
+  const aheadGroup = early.length ? { bag: AHEAD, rows: early.sort((a, b) => a.due.localeCompare(b.due)) } : null;
+  const all = [...(aheadGroup ? [aheadGroup] : []), ...list, ...(lastGroup ? [lastGroup] : []), ...tasks].flatMap(g => g.rows);
   for (const r of all) r.done = (marks[r.key]?.v || 0) > 0;
   if (going && Object.keys(marks).some(k => k[0] === 'q')) {
     for (const r of all) { const n = r.done && shortOf(trip, r, t0); if (n) { r.done = false; r.short = n; } }
@@ -464,7 +477,7 @@ export function plan(doc, trip, mode = 'go') {
   if (mode === 'back') for (const r of all) r.gone = marks[r.key]?.v === 2;
   const inBags = list.filter(g => !g.last).flatMap(g => g.rows), later = [...last, ...list.filter(g => g.last).flatMap(g => g.rows), ...tasks.flatMap(g => g.rows)].filter(r => !r.done).length;
   return {
-    groups: list, last: lastGroup, tasks, left: mode === 'go' ? [...left, ...leftJobs] : leftJobs, leftBags, buy, cond,
+    groups: list, last: lastGroup, ahead: aheadGroup, tasks, left: mode === 'go' ? [...left, ...leftJobs] : leftJobs, leftBags, buy, cond,
     done: all.filter(r => r.done).length, total: all.length,
     morning: going && inBags.length && inBags.every(r => r.done) ? later : 0,
   };
@@ -485,7 +498,7 @@ export const tick = (doc, tripId, r) => (r.key === 'p:' + r.id && !r.extra && co
 // Whether a thing is on a trip's list going: in its bag, with the last things out the door, or among the jobs.
 export function onGoing(doc, trip, id) {
   const p = plan(doc, trip, 'go');
-  return [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].some(g => g.rows.some(r => r.id === id));
+  return [...(p.ahead ? [p.ahead] : []), ...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].some(g => g.rows.some(r => r.id === id));
 }
 
 // Something added just for one trip, put on My list for every trip: a new thing (nid) with its name, in bag, with the
@@ -508,8 +521,9 @@ export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = 
   return M.removeExtra(next, tripId, extraId);
 }
 
-// A trip's list by bag, for a copy as text (share.js listText): going, the bags, the last things out the door back in
-// theirs, saying so, a whole bag packed last saying so, then the jobs before leaving the house, and what's to buy there
+// A trip's list by bag, for a copy as text (share.js listText): going, the jobs to do days ahead first (Before you go),
+// then the bags, the last things out the door back in theirs, saying so, a whole bag packed last saying so, then the jobs
+// before leaving the house, and what's to buy there
 // (ticked as got); coming home, the hotel checklist, then the bags. A plug adapter says which sockets it's for (nothing
 // where there are none to name, though Different plugs was turned on by hand), and coming home, a thing not coming back
 // says so. A thing by the day says how many a day, and every day where it is.
@@ -527,7 +541,7 @@ export function textGroups(doc, trip, mode = 'go') {
   }
   bags.sort((a, b) => a.bag.order - b.bag.order);
   const note = r => (r.gone ? 'not coming back' : mode === 'go' && r.hits.includes('plug') ? plugs : '');
-  const out = (mode === 'back' ? [...p.tasks, ...bags] : [...bags, ...p.tasks])
+  const out = (mode === 'back' ? [...p.tasks, ...bags] : [...(p.ahead ? [p.ahead] : []), ...bags, ...p.tasks])
     .map(g => ({ name: g.bag.name, ...(g.last ? { last: true } : {}), rows: g.rows.map(r => ({ name: r.name, qty: r.qty, daily: r.daily || 0, every: !!r.every, done: r.done, note: note(r), ...(r.last ? { last: true } : {}) })) }));
   if (mode === 'go' && p.buy.length) out.push({ name: 'To buy there', buy: true, rows: p.buy.map(x => ({ name: x.name, qty: 1, daily: 0, every: false, done: !!x.got, note: '' })) });
   return out;
