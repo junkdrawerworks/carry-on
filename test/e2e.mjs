@@ -922,6 +922,57 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Moving on from a stop: the hotel checklist that morning =================
+// The morning you move on from one place to the next, a line above Going and Coming home opens the hotel checklist,
+// with ticks kept on this phone for that day only. Coming home's own ticks don't change.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today();
+    const lon = { name: 'London', admin: 'England', country: 'United Kingdom', cc: 'GB', lat: 51.5085, lon: -0.1257 }, par = { name: 'Paris', admin: 'Île-de-France', country: 'France', cc: 'FR', lat: 48.8534, lon: 2.3488 };
+    store.apply(d => M.putStop(M.putTrip(d, { id: 'on', place: lon, start: D.add(t0, -2), end: D.add(t0, 3), travel: 'train', name: '' }), 'on', { id: 'par', place: par, from: t0 }));
+    store.apply(d => M.putStop(M.putTrip(d, { id: 'later', place: lon, start: D.add(t0, -1), end: D.add(t0, 3), travel: 'train', name: 'Later' }), 'later', { id: 'par', place: par, from: D.add(t0, 1) }));
+  });
+  await page.goto(base + '#/trip/on');
+  await page.waitForSelector('.pass h1');
+  const line = page.locator('.move-on');
+  const count = () => line.locator('.count > [aria-hidden="true"]').innerText();
+  assert.match(await line.innerText(), /^🏨\s*Moving on from London\s*The hotel checklist, for this morning\s*0\/5\s*0 of 5 done$/);
+  assert.equal(await line.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.seg.mode')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'above Going and Coming home');
+  await fits(page, 'the trip with its line for moving on');
+  await line.click();
+  await until(() => sheetOpen(page), 'the hotel checklist');
+  assert.equal(await page.locator('#sheetTitle').innerText(), 'MOVING ON FROM LONDON');
+  const job = page.getByRole('checkbox', { name: 'The safe and the drawers' });
+  assert.equal(await page.locator('.sheet .tick').count(), 5);
+  await job.click();
+  assert.equal(await job.getAttribute('aria-checked'), 'true');
+  assert.equal(await sheetOpen(page), true, 'the sheet stays for the next one');
+  await closeSheet(page);
+  assert.equal(await count(), '1/5');
+  // Nothing on the trip itself, so Coming home at the end still has the whole checklist to tick.
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.carryOn.store.doc.trips.on.marks || {})), []);
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  assert.equal(await row(page, 'The safe and the drawers').locator('.tick').getAttribute('aria-checked'), 'false');
+  await page.click('.seg.mode >> text=Going');
+  await drawn(page);
+  // Kept for the day, on this phone: through a reload, and not the next day.
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await count(), '1/5');
+  await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('carry-on.device')); d.moved.day = window.carryOn.D.add(window.carryOn.D.today(), -1); localStorage.setItem('carry-on.device', JSON.stringify(d)); });
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await count(), '0/5');
+  // A trip that moves on tomorrow has no line today.
+  await page.goto(base + '#/trip/later');
+  await page.waitForSelector('.pass h1:has-text("Later")');
+  assert.equal(await line.count(), 0);
+  await ctx.close();
+}
+
 // ================= Go again keeps the trip's length =================
 // Going again, Back follows Leave by as many nights as last time, so a month away stays a month and a stop lands
 // inside the trip as it did, until Back is picked by hand. A new trip's Back starts as Leave, as before.

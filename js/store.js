@@ -3,7 +3,8 @@
 import * as M from './model.js';
 
 export const KEY = 'carry-on';
-const DEVICE = 'carry-on.device'; // this device only: hide packed, folded bags, which way each trip is showing today
+const DEVICE = 'carry-on.device'; // this device only: hide packed, folded bags, which way each trip is showing today, and
+// the hotel checklist ticked the morning you move on from a stop
 
 function text(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function parse(s) { try { return JSON.parse(s); } catch { return null; } }
@@ -18,11 +19,13 @@ const why = e => (e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_
 
 // This device's own settings, keeping only what's well formed, so junk left in storage can't stop the page. mode is
 // which way each trip was shown, Going or Coming home ('go', 'back'), and modeOn the day each was picked: a pick
-// lasts its own day. (modeOn is a map of its own, so a copy of the page from before still reads mode.)
+// lasts its own day. (modeOn is a map of its own, so a copy of the page from before still reads mode.) moved is the
+// hotel checklist ticked on the morning you move on from a stop, for that day only: { day, ticks: { key: 1 } }.
 function readDevice() {
   const d = get(DEVICE);
   const map = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
-  return { hide: !!d?.hide, open: map(d?.open), mode: map(d?.mode), modeOn: map(d?.modeOn) };
+  const moved = typeof d?.moved?.day === 'string' ? { day: d.moved.day, ticks: map(d.moved.ticks) } : null;
+  return { hide: !!d?.hide, open: map(d?.open), mode: map(d?.mode), modeOn: map(d?.modeOn), moved };
 }
 let device = readDevice();
 let last = text(KEY); // what this tab last read from storage or wrote there
@@ -98,6 +101,15 @@ export const store = {
     for (const k of Object.keys(device.modeOn)) if (device.modeOn[k] !== day) delete device.modeOn[k];
     device.mode[id] = v;
     device.modeOn[id] = day;
+    put(DEVICE, device);
+  },
+
+  // A job of the hotel checklist ticked on the morning you move on from a stop (app.js movingOn), on day: kept on this
+  // device for that day only, apart from the trip's own ticks. Ticking one on another day lets go of the day before's.
+  movedTick: (k, day) => device.moved?.day === day && !!device.moved.ticks[k],
+  setMovedTick(k, v, day) {
+    if (device.moved?.day !== day) device.moved = { day, ticks: {} };
+    if (v) device.moved.ticks[k] = 1; else delete device.moved.ticks[k];
     put(DEVICE, device);
   },
 

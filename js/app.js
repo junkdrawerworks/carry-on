@@ -859,6 +859,8 @@ function tripView(t) {
         return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${info.name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, k) },
           h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, info.name), why ? h('small', { id: wid }, why) : null)));
       }))),
+    // The morning you move on from one place to the next, the hotel checklist for the place you're leaving.
+    moveLine(t),
     neither ? null : h('div', { class: 'seg mode', role: 'group', 'aria-label': 'Packing to leave or to come home' },
       h('button', { type: 'button', 'data-key': 'mode:go', 'aria-pressed': String(mode === 'go'), onclick: e => pickMode(e, t, 'go') }, 'Going'),
       h('button', { type: 'button', 'data-key': 'mode:back', 'aria-pressed': String(mode === 'back'), onclick: e => pickMode(e, t, 'back') }, 'Coming home')),
@@ -905,6 +907,49 @@ function tripView(t) {
       // On an Android phone, whose Google Calendar may not open the file, Google Calendar with the trip filled in too.
       !single && android && t.start > today() ? h('a', { class: 'btn small', 'data-key': 'google-calendar', href: googleCalendarLink(t, { name: title(t), url: tripLink(t) }), target: '_blank', rel: 'noopener' }, 'Open in Google Calendar') : null),
   ];
+}
+
+// On a trip with stops, the morning you move on from one place to the next (a stop's first night is today): the place
+// you're leaving, a key for this morning's ticks, and the hotel checklist as Coming home has it, or null with no
+// checklist. Its ticks are kept on this device for the day (store.movedTick), apart from Coming home's, which are for
+// the end of the trip; nothing goes to Drive.
+function movingOn(t) {
+  const ls = R.legs(t), i = ls.findIndex((l, k) => k > 0 && l.from === today());
+  if (i < 1) return null;
+  const lists = R.plan(doc(), t, 'back').tasks;
+  return lists.length ? { from: ls[i - 1].place?.name || '', key: `${t.id}:${ls[i].id}:`, lists } : null;
+}
+// "Moving on from London: the hotel checklist", above Going and Coming home, with how much of it is ticked; it opens it.
+function moveLine(t) {
+  const m = movingOn(t);
+  if (!m) return null;
+  const rows = m.lists.flatMap(g => g.rows), done = rows.filter(r => store.movedTick(m.key + r.id, today())).length, all = done === rows.length;
+  return h('button', { type: 'button', class: 'move-on' + (all ? ' all' : ''), 'data-key': 'move-on', onclick: () => moveSheet(t.id) },
+    h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, m.lists[0].bag.icon),
+    h('span', { class: 'what' }, h('span', { class: 'name' }, m.from ? `Moving on from ${m.from}` : 'Moving on today'), h('small', {}, 'The hotel checklist, for this morning')),
+    h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
+      h('span', { 'aria-hidden': 'true' }, `${done}/${rows.length}`), h('span', { class: 'sr-only' }, `${done} of ${rows.length} done`)));
+}
+// The hotel checklist the morning you move on, in a sheet: each job ticked here is kept on this device for today.
+function moveSheet(id) {
+  const draw = () => {
+    const t = doc().trips[id], m = t && !M.gone(t) && movingOn(t), day = today();
+    if (!m) { closeSheet(); return; }
+    sheet(m.from ? `Moving on from ${m.from}` : 'Moving on today', () => [
+      h('p', { class: 'muted small' }, 'Before you leave this morning. These ticks stay on this phone, for today; Coming home has its own, for the end of the trip.'),
+      m.lists.map(g => [
+        m.lists.length > 1 ? h('h3', {}, pic(g.bag.icon, g.bag.name)) : null,
+        h('ul', { class: 'rows move-rows' }, g.rows.map(r => {
+          const k = m.key + r.id, on = store.movedTick(k, day);
+          return h('li', { class: 'row' + (on ? ' done' : '') },
+            h('button', { type: 'button', class: 'tick', role: 'checkbox', 'aria-checked': String(on), 'data-key': 'moved:' + r.id, onclick: () => { store.setMovedTick(k, !on, day); draw(); } },
+              h('span', { class: 'box', html: ICONS.check }),
+              h('span', { class: 'what' }, h('span', { class: 'name' }, r.name), r.note ? h('small', {}, r.note) : null)));
+        })),
+      ]),
+    ], { done: () => render() });
+  };
+  draw();
 }
 
 // Why a trip with a list has nothing on it: all of it left off, or to buy there, or nothing in the list's bags.

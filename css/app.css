@@ -420,6 +420,15 @@ main > h1 + .card { margin-top: 14px; }
 .bag.all { background: color-mix(in srgb, var(--ok-soft) 45%, var(--paper)); }
 .bag.jobs { border-style: dashed; box-shadow: none; }
 .bag-done { display: block; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left; font-weight: 650; color: var(--ok); cursor: pointer; }
+/* On a trip with stops, the morning you move on: a line, dashed as a list of jobs is, that opens the hotel checklist. */
+.move-on {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin: 0 0 12px; padding: 10px 14px;
+  border: 1.5px dashed var(--line); border-radius: 16px; background: var(--paper); text-align: left; color: var(--ink); cursor: pointer;
+}
+.move-on .what { flex: 1; }
+.move-on.all { background: color-mix(in srgb, var(--ok-soft) 45%, var(--paper)); }
+.move-rows { margin: 4px -18px 0; }
+.sheet h3 + .move-rows { margin-top: 0; }
 /* Everything packed: the bags folded into one line. */
 .all-bags {
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 52px; margin: 0 0 12px; padding: 12px 14px;
@@ -695,7 +704,7 @@ main > h1 + .card { margin-top: 14px; }
   }
   body { display: block; min-height: 0; font-size: 11pt; }
   main { max-width: none; padding: 0; }
-  .bar, .jd-foot, .crumb, .toast, .sheet, .icon-btn, .seg, .switch, .jump, .wx, .needs, .hint, .add-extra, .trip-tools,
+  .bar, .jd-foot, .crumb, .toast, .sheet, .icon-btn, .seg, .switch, .jump, .wx, .needs, .hint, .add-extra, .trip-tools, .move-on,
   .bag-done, .progress .meter, .left-row .btn, .aside .btn, .left-head .small { display: none !important; }
   .pass { margin: 0 0 8px; border-color: #000; break-inside: avoid; }
   .pass-top { padding: 8px 12px 6px; }
