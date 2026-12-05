@@ -81,6 +81,13 @@ async function phone({ weather = {}, google = null, sw = 'block', mobile = false
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/status of 401|status of 429|ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push(m.text()); });
   page.on('request', r => { const u = r.url(); if (!u.startsWith(base) && !u.startsWith('blob:') && !u.startsWith('data:') && !ALLOWED.test(u)) problems.push('left the site: ' + u); });
+  // A request that fails, on the site or to Open-Meteo and Google (anything else has already left the site), but not
+  // one made while offline on purpose, or one the page let go of: a search overtaken by the next letter typed, or a
+  // load a navigation cut off.
+  page.on('requestfailed', r => {
+    const u = r.url(), why = r.failure()?.errorText || '';
+    if ((u.startsWith(base) || ALLOWED.test(u)) && !/ERR_INTERNET_DISCONNECTED|ERR_ABORTED/.test(why)) problems.push(`failed: ${u} (${why})`);
+  });
   await page.goto(base);
   await page.evaluate(() => document.fonts.ready);
   return { ctx, page };
