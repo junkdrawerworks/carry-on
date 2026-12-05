@@ -180,8 +180,10 @@ async function run(tries, g) {
     }
     if (g !== gen) return false;
     // Saved here meanwhile, which isn't another device: this run ends, leaving the working copy as it is, and the
-    // next merges the new change with what Drive has now. That's the merged copy, so it isn't a first merge again.
-    if (canon(source.read()) !== localText) { st.fileId = file.id; saveSt(); return AGAIN; }
+    // next merges the new change with what Drive has now. After a first merge that's a first merge again: Drive holds
+    // this device's things under the ids of the same-named ones it had, and the working copy still has its own, which
+    // a plain merge would keep beside them (two Dog bags).
+    if (canon(source.read()) !== localText) return AGAIN;
     const changed = out !== localText;
     if (changed) source.write(out);
     st.fileId = file.id; st.last = Date.now(); saveSt();

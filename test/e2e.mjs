@@ -4463,6 +4463,55 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await a.ctx.close(); await b.ctx.close();
 }
 
+// ================= A change while a phone's first sync is under way =================
+// A phone turning Google Drive on makes its things with the same names as the Drive copy's into one (model.js
+// mergeDocs, first). Something changed on it while that first sync runs makes the sync go round again, still as its
+// first, so the phone's own Dog bag and Leash don't come back beside the ones from Drive.
+{
+  const g = fakeGoogle();
+  const a = await phone({ google: g }), b = await phone({ google: g });
+  const dogBag = p => p.evaluate(() => {
+    const { store, M } = window.carryOn, bag = M.newId('b');
+    store.apply(d => M.putBag(d, { id: bag, name: 'Dog bag', icon: '🐕', kind: 'bag' }));
+    store.apply(d => M.putItem(d, { id: M.newId('i'), name: 'Leash', bag }));
+    return bag;
+  });
+  for (const p of [a.page, b.page]) await p.click('text=Start with a starter list');
+  await dogBag(a.page);
+  const bBag = await dogBag(b.page);
+  const synced = p => until(() => p.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'the sync', 20000);
+  await a.page.goto(base + '#/settings');
+  await a.page.click('text=Save to Google Drive');
+  await until(async () => g.files().some(f => f.appProperties?.carryon === 'sync' && f.body), 'the file in Drive');
+  await synced(a.page);
+  // The second phone turns Drive on over a slow connection, and a thing goes into its Dog bag once the sync has read
+  // the Drive copy.
+  g.delay = 500;
+  const from = g.calls.length;
+  await b.page.goto(base + '#/settings');
+  await b.page.click('text=Save to Google Drive');
+  await until(() => g.calls.slice(from).some(c => c.includes('alt=media')), 'the first sync reading Drive', 15000);
+  await b.page.evaluate(bag => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: M.newId('i'), name: 'Poop bags', bag })); }, bBag);
+  await synced(b.page);
+  g.delay = 0;
+  await wait(2500); // the change's own sync, if one is still to come
+  await synced(b.page);
+  const count = d => ({
+    bags: Object.values(d.bags).filter(x => !x.del && x.name === 'Dog bag').length,
+    leashes: Object.values(d.items).filter(x => !x.del && x.name === 'Leash').length,
+    poop: Object.values(d.items).filter(x => !x.del && x.name === 'Poop bags').length,
+  });
+  const one = { bags: 1, leashes: 1, poop: 1 };
+  assert.deepEqual(count(JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync').body)), one, 'one Dog bag and one Leash in Drive');
+  assert.deepEqual(await b.page.evaluate(() => { const { store, M } = window.carryOn; return { bags: M.bags(store.doc).filter(x => x.name === 'Dog bag').length, ids: M.bags(store.doc).filter(x => x.name === 'Dog bag').map(x => M.items(store.doc, x.id).map(i => i.name).sort().join()) }; }),
+    { bags: 1, ids: ['Leash,Poop bags'] }, 'one Dog bag on the phone, with its Leash and the thing put in it meanwhile');
+  await a.page.click('#cloud');
+  await synced(a.page);
+  await until(() => a.page.evaluate(() => { const { store, M } = window.carryOn; return Object.values(store.doc.items).some(x => !M.gone(x) && x.name === 'Poop bags'); }), 'the new thing on the first phone');
+  assert.equal(await a.page.evaluate(() => { const { store, M } = window.carryOn; return M.bags(store.doc).filter(x => x.name === 'Dog bag').length; }), 1, 'one Dog bag on the first phone');
+  await a.ctx.close(); await b.ctx.close();
+}
+
 // ================= A phone turning on Google Drive after something was deleted on another =================
 // Deleted on one phone means deleted on all: a phone that changed something earlier, and turns Drive on after
 // another phone deleted it, doesn't bring it back. Something it added to a bag the other phone deleted since keeps
