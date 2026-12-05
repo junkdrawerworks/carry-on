@@ -36,7 +36,12 @@ const busyNow = e => e?.http === 429 || [500, 502, 503, 504].includes(e?.http)
 const get = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const readLocal = () => cleanDoc(get(KEY));
+// The working copy: localStorage, unless the page gives its own (drive.source), as Carry On's page does, so that while
+// this browser can't save, what's on screen still goes to Drive and what Drive brings still shows.
+let source = {
+  read: () => cleanDoc(get(KEY)),
+  write: text => { try { localStorage.setItem(KEY, text); } catch { /* keep what's on screen */ } },
+};
 const fresh = () => ({ on: false, email: '', name: '', last: 0, fileId: '' });
 
 let st = { ...fresh(), ...(get(KS) || {}) }, tok = get(KT);
@@ -143,7 +148,7 @@ async function patiently(f, g, waits = 0) {
 const AGAIN = { again: true };
 // One sync: read the Drive copy, merge, write back what changed on either side.
 async function run(tries, g) {
-  const local = readLocal(), localText = canon(local);
+  const local = source.read(), localText = canon(local);
   try {
     if (!st.email) await learnAccount(g);
     if (g !== gen) return false; // saving stopped meanwhile
@@ -176,9 +181,9 @@ async function run(tries, g) {
     if (g !== gen) return false;
     // Saved here meanwhile, which isn't another device: this run ends, leaving the working copy as it is, and the
     // next merges the new change with what Drive has now. That's the merged copy, so it isn't a first merge again.
-    if (canon(readLocal()) !== localText) { st.fileId = file.id; saveSt(); return AGAIN; }
+    if (canon(source.read()) !== localText) { st.fileId = file.id; saveSt(); return AGAIN; }
     const changed = out !== localText;
-    if (changed) { try { localStorage.setItem(KEY, out); } catch { /* keep what's on screen */ } }
+    if (changed) source.write(out);
     st.fileId = file.id; st.last = Date.now(); saveSt();
     return changed;
   } catch (e) {
@@ -373,7 +378,9 @@ export const drive = {
   isOn: () => !!CLIENT_ID && st.on,
   email: () => (CLIENT_ID && st.on ? st.email : ''), // the Google account it saves to
   chip, card, changed, now, stop,
-  onUpdate(f) { ups.push(f); }, // synced data landed in localStorage
+  onUpdate(f) { ups.push(f); }, // synced data landed in the working copy
+  // read() gives the working copy (a doc, which a sync only reads), write(text) takes the merged one.
+  source(read, write) { source = { read, write }; },
   // Drive turned on or off, syncing or synced: f(status), status being 'off', 'busy', 'ok' (a sync has ended well),
   // 'offline', 'wait' (Drive was busy; it tries again by itself), 'tap' or 'error'. Watching stops once alive() is
   // false (the bit of page has gone), or when f returns false.

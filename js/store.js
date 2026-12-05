@@ -63,9 +63,20 @@ export const store = {
     if (err) fail(err); else try { localStorage.removeItem(KEY + '.check'); } catch { /* it was only a check */ }
     return failing;
   },
+  // f(how): 'saved', 'full' or 'blocked' (a change that couldn't be saved), or 'synced' (what Google Drive brought).
   onSave(f) { listeners.push(f); },
-  // Picks up what another tab or a sync wrote.
+  // Picks up what another tab wrote.
   reload,
+  // The working copy for Google Drive (sync.js): what's on screen, saved or not, so what couldn't be saved here still
+  // goes to Drive; and take(text) puts what Drive merged in its place, saving it if it can.
+  current() { fresh(); return doc; },
+  take(text) {
+    doc = M.cleanDoc(parse(text));
+    const err = put(KEY, text);
+    if (err) fail(err);
+    else { last = text; failing = null; }
+    listeners.forEach(f => f('synced'));
+  },
   // Every change goes through here: store.apply(d => M.putItem(d, {...}))
   apply(fn) {
     fresh();

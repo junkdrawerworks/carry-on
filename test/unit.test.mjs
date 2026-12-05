@@ -1826,6 +1826,40 @@ test('a backup brings back starter things deleted since it was saved, and says w
   store.erase();
 });
 
+test('Google Drive syncs what’s on screen, saved or not, and what it merged takes its place', () => {
+  // In Node nothing can be saved (no localStorage), as in a browser whose storage is full.
+  const heard = [];
+  store.onSave(r => heard.push(r));
+  store.erase();
+  store.apply(() => trip(starter(), {}));
+  assert.ok(store.failing, 'saving fails here');
+  assert.equal(heard.at(-1), 'blocked', 'which the page hears, and sends to Drive');
+  assert.equal(store.current(), store.doc, 'the working copy is what’s on screen');
+  const merged = M.mark(M.putItem(store.doc, { id: 'i-other', name: 'From the other phone', bag: 's-daybag' }), 't1', 'p:s-docs-passport', 1);
+  store.take(M.canon(merged));
+  assert.equal(M.canon(store.doc), M.canon(merged), 'what Drive merged is on screen');
+  assert.equal(heard.at(-1), 'synced', 'heard as synced, which doesn’t start another sync');
+  assert.ok(store.failing, 'and saving still fails');
+  store.erase();
+});
+
+test('merging changes neither copy it merges', () => {
+  // The store's own copy goes straight into a sync (store.current()), so a merge mustn't change it.
+  const freeze = x => { if (x && typeof x === 'object') { Object.values(x).forEach(freeze); Object.freeze(x); } return x; };
+  let a = M.mark(trip(starter(), {}), 't1', 'p:s-docs-passport', 1);
+  a = M.putItem(M.removeBag(a, 's-work'), { name: 'Retainer', bag: 's-toiletries' });
+  later();
+  let b = M.putItem(M.removeItem(trip(starter(), {}), 's-daybag-snacks'), { id: 's-work-badge', note: 'Lanyard' });
+  b = M.putTag(b, { name: 'Wedding' });
+  const [ta, tb] = [M.canon(a), M.canon(b)];
+  freeze(a); freeze(b);
+  for (const opts of [{}, { first: true }, { first: true, keepAll: true }]) {
+    assert.doesNotThrow(() => { M.mergeDocs(a, b, opts); M.mergeDocs(b, a, opts); M.canon(M.mergeDocs(a, b, opts)); }, JSON.stringify(opts));
+  }
+  assert.equal(M.canon(a), ta);
+  assert.equal(M.canon(b), tb);
+});
+
 test('a tab that missed another tab’s save reads it before saving over it', () => {
   const mem = new Map();
   globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };

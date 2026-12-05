@@ -3923,7 +3923,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     await page.click('[data-key="laundry:+"]');
     await page.click('[data-key="laundry:-"]');
   }
-  assert.ok((await watching()) <= 3, `watching ${await watching()} after 100 drawings (${at} at first)`);
+  // The cloud, the line saying saving fails, and this Settings' Drive card and Erase line.
+  assert.ok((await watching()) <= 4, `watching ${await watching()} after 100 drawings (${at} at first)`);
   assert.equal(await page.locator('.stepper output').innerText(), '7 days');
   await ctx.close();
 }
@@ -3962,6 +3963,55 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Two hours later, the page brought back: the sign-in has run out, so the cloud asks for a tap.
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 2 * 3600e3; document.dispatchEvent(new Event('visibilitychange')); });
   await until(async () => (await cloud()) === 'tap', 'the cloud to ask for a tap');
+  await ctx.close();
+}
+
+// ================= Google Drive while this browser can't save =================
+// Storage full here, with Drive on: a tick still reaches Drive within a few seconds, a change from another phone
+// still shows, and the line under the top bar says changes still go to Drive. Left alone, nothing is asked of Drive.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  const cloud = () => page.evaluate(() => document.getElementById('cloud').dataset.s);
+  const file = () => g.files().find(f => f.appProperties?.carryon === 'sync');
+  const inDrive = () => JSON.parse(file()?.body || 'null');
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn;
+    store.apply(d => M.putTrip(d, { id: 'full', place: { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, start: D.add(D.today(), 3), end: D.add(D.today(), 7), travel: 'fly', name: '' }));
+  });
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => (await cloud()) === 'ok' && !!inDrive(), 'the first sync');
+  // From the next page load on, the list doesn't fit in this browser's storage.
+  await ctx.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'carry-on') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return real.call(this, k, v); };
+  });
+  await page.goto(base + '#/trip/full');
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  await until(async () => (await cloud()) === 'ok', 'synced after the reload');
+  await tickRow(page, 'Passport');
+  const line = page.locator('.bar .save-fail');
+  await line.waitFor();
+  assert.equal(await line.innerText(), 'Carry On can’t save in this browser: storage is full. Changes still go to Google Drive while you’re online; Save a backup in Settings too.');
+  await until(() => inDrive().trips.full.marks['p:s-documents-passport']?.v === 1, 'the tick in Drive', 6000);
+  // Another phone adds something.
+  const theirs = inDrive();
+  theirs.items['i-other'] = { id: 'i-other', name: 'From the other phone', bag: 's-daybag', order: 99, when: [], unless: [], qty: 1, per: '', note: '', t: Date.now() };
+  const f = g.drive.files[file().id];
+  Object.assign(f, { body: JSON.stringify(theirs), version: f.version + 1 });
+  await page.click('#cloud');
+  await until(async () => (await rowsText(page)).includes('From the other phone'), 'the other phone’s thing on screen');
+  assert.equal(await row(page, 'Passport').locator('.tick').getAttribute('aria-checked'), 'true', 'the tick stays');
+  assert.equal(await line.isVisible(), true, 'and saving still fails');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('carry-on')).items['i-other']), undefined, 'nothing more saved here');
+  // Left alone for 30 seconds: nothing asked of Drive at all.
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  const asked = g.calls.length;
+  await wait(30000);
+  assert.deepEqual(g.calls.slice(asked), [], 'no writes, and no downloads');
   await ctx.close();
 }
 

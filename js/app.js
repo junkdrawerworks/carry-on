@@ -2315,8 +2315,9 @@ function settingsView() {
 // ---------- saving that fails ----------
 
 // While this browser won't save (its storage is full, or it keeps nothing for sites), a line under the top bar says
-// so, on every screen, where no toast can cover it: till a save goes through, what's changed is only in this page. It's
-// an alert, put on the page when it's needed, so a screen reader says it then.
+// so, on every screen, where no toast can cover it: till a save goes through, what's changed is only in this page, and
+// in Google Drive if it's on (sync.js reads what's on screen). It's an alert, put on the page when it's needed, so a
+// screen reader says it then.
 const saveLine = h('p', { class: 'save-fail', role: 'alert' });
 let saveSaid = '';
 // Since when, as the kept forecast says it: "2:11 AM" today, "yesterday, 2:11 AM", or the date further back.
@@ -2325,15 +2326,18 @@ function since(t) {
   return day === today() ? time : `${day === D.add(today(), -1) ? 'yesterday' : D.short(day)}, ${time}`;
 }
 function showSaving() {
-  const f = store.failing, at = f && since(f.since);
-  const said = !f ? '' : f.why === 'full' ? 'full ' + at : 'blocked';
+  const f = store.failing, at = f && since(f.since), cloud = drive.isOn();
+  const said = !f ? '' : (f.why === 'full' ? 'full ' + at : 'blocked') + (cloud ? ' drive' : '');
   if (said === saveSaid) return;
   saveSaid = said;
   if (!f) { saveLine.remove(); return; }
-  // The one-file copy can't save a backup.
+  // The one-file copy can't save a backup (nor has it Google Drive).
+  const backup = (words, after) => (single ? '' : [' ', h('a', { href: '#/settings' }, words), after]);
   saveLine.replaceChildren(...(f.why === 'full'
-    ? [`Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes.`, single ? '' : [' ', h('a', { href: '#/settings' }, 'Save a backup in Settings'), '.']]
-    : ['This browser isn’t letting Carry On keep anything, so changes go when this page closes.']).flat());
+    ? cloud ? ['Carry On can’t save in this browser: storage is full. Changes still go to Google Drive while you’re online;', backup('Save a backup in Settings', ' too.')]
+      : [`Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes.`, backup('Save a backup in Settings', '.')]
+    : [cloud ? 'This browser isn’t letting Carry On keep anything here. Changes still go to Google Drive while this page is open and you’re online.'
+      : 'This browser isn’t letting Carry On keep anything, so changes go when this page closes.']).flat());
   if (!saveLine.isConnected) document.querySelector('.bar')?.append(saveLine);
 }
 
@@ -2341,11 +2345,18 @@ function showSaving() {
 
 setupSheet();
 drive.chip(document.getElementById('cloud'));
-store.onSave(r => { if (r === 'saved') drive.changed(); showSaving(); });
+// Google Drive reads and writes the store's working copy, so while this browser can't save, the changes still go to
+// Drive and what Drive brings still shows. Every change goes to Drive, saved here or not; what Drive brought doesn't
+// (it would only start another sync).
+let hadList = null;
+drive.source(() => store.current(), text => { hadList ??= M.hasList(doc()); store.take(text); });
+store.onSave(r => { if (r !== 'synced') drive.changed(); showSaving(); });
+// Drive turned on or off changes what the line says.
+drive.watch(() => showSaving());
 // A list arriving from Drive on a phone that had none: say so, and go to the trips.
 drive.onUpdate(() => {
-  const had = M.hasList(doc());
-  store.reload();
+  const had = hadList ?? M.hasList(doc());
+  hadList = null;
   if (!had && M.hasList(doc())) { toast('Your list is here from Google Drive.'); go('#/'); } else redraw();
 });
 window.addEventListener('storage', e => { if (e.key === 'carry-on' || e.key === 'carry-on.device') { store.reload(); redraw(); } });
