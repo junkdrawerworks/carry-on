@@ -256,11 +256,15 @@ export function setupSheet() {
   });
 }
 
-// A button that asks for a second tap before doing something it can't undo.
+// A button that asks for a second tap before doing something it can't undo. The second tap counts only once its
+// words have had a moment to be read: a quick double tap, a double-click (Windows waits 500 ms for one by default)
+// or a held Enter key repeating is the first tap alone, and the button stays asking.
+const READ_MS = 600;
 export function confirmBtn(label, again, run, cls = 'btn danger') {
-  let armed = false, t = null;
+  let armed = false, armedAt = 0, t = null;
   const b = h('button', { type: 'button', class: cls, onclick: () => {
-    if (!armed) { armed = true; b.textContent = again; clearTimeout(t); t = setTimeout(() => { armed = false; b.textContent = label; }, 4000); return; }
+    if (!armed) { armed = true; armedAt = performance.now(); b.textContent = again; clearTimeout(t); t = setTimeout(() => { armed = false; b.textContent = label; }, 4000); return; }
+    if (performance.now() - armedAt < READ_MS) return;
     clearTimeout(t); run();
   } }, label);
   return b;

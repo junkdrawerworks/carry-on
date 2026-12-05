@@ -117,6 +117,24 @@ const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').o
 const closeSheet = async page => { await page.keyboard.press('Escape'); await until(async () => !(await sheetOpen(page)), 'the sheet to close'); };
 const more = async (page, name) => { await row(page, name).locator('.more').click(); await until(() => sheetOpen(page), 'the sheet'); };
 const toastUndo = async page => { await page.locator('#toast button').waitFor(); await wait(500); await page.click('#toast button'); };
+// A button that asks for a second tap (Erase, Delete this trip, a bag's or an occasion's Delete) takes it only once its
+// words have changed and had a moment (ui.js confirmBtn): tapped, then again after that. asks: what it says between.
+const confirmTwice = async (button, asks) => {
+  const was = await button.innerText();
+  await button.click();
+  await until(async () => (await button.innerText()) !== was, 'the button to ask again', 2000);
+  if (asks !== undefined) assert.equal(await button.innerText(), asks);
+  await wait(650);
+  await button.click();
+};
+// A tap on a phone's screen, as touches (Chrome DevTools Protocol, Input.dispatchTouchEvent), the way a finger sends
+// it, with nothing waited for in between: page.click is a mouse.
+const touchTap = async (page, x, y) => {
+  page.cdp ||= await page.context().newCDPSession(page);
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+};
+const middle = async locator => { const b = await locator.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 // A tick shows on its row at once, and the page is drawn again as soon as the screen has shown it (app.js
 // drawAfterPaint): drawn() waits for that, and tickRow() ticks a row and waits for it.
 const drawn = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r))));
@@ -957,8 +975,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Delete: Trips, and Back doesn't reopen the form.
   await page.click('.tag-card');
   await page.click('[title="Edit this trip"]');
-  await page.click('text=Delete this trip');
-  await page.click('text=Tap again to delete it');
+  await confirmTwice(page.locator('.danger-zone .btn'), 'Tap again to delete it');
   await until(async () => (await heading()) === 'TRIPS', 'Trips after Delete');
   if (await page.evaluate(() => history.length) > 1) {
     await page.goBack();
@@ -990,15 +1007,13 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.notEqual(await tab.evaluate(() => location.hash), '#/edit/' + id2);
   await tab.close();
   [tab, n] = await opened('#/edit/' + id2);
-  await tab.click('text=Delete this trip');
-  await tab.click('text=Tap again to delete it');
+  await confirmTwice(tab.locator('.danger-zone .btn'), 'Tap again to delete it');
   await until(async () => (await tab.locator('main h1').innerText()) === 'TRIPS', 'Trips after Delete');
   assert.equal(await tab.evaluate(() => history.length), n, 'Edit from a link, Delete: Trips in its place');
   await tab.close();
   [tab, n] = await opened('#/trip/' + id3);
   await tab.click('[title="Edit this trip"]');
-  await tab.click('text=Delete this trip');
-  await tab.click('text=Tap again to delete it');
+  await confirmTwice(tab.locator('.danger-zone .btn'), 'Tap again to delete it');
   await until(async () => (await state(tab))[0] === '#/', 'Trips after Delete');
   assert.equal(await tab.locator('main h1').innerText(), 'TRIPS', 'a trip from a link, Edit, Delete: Trips in the trip’s place');
   await tab.goBack();
@@ -2186,8 +2201,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.ok(await page.evaluate(() => Object.values(window.carryOn.store.doc.items).filter(x => x.name === 'The safe and the drawers').every(x => x.t > 0)), 'as if typed');
   // Deleted on purpose, the empty heading goes too.
   await page.click('[aria-label="Change Leaving the hotel"]');
-  await page.click('.sheet .btn.danger-quiet');
-  await page.click('.sheet .btn.danger-quiet');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
   await until(async () => !(await sheetOpen(page)), 'the sheet to close');
   assert.deepEqual(await page.locator('.kind-head').allInnerTexts(), ['BEFORE YOU LEAVE HOME']);
   assert.equal(await offer.count(), 0);
@@ -2344,9 +2358,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const del = async () => {
     await page.click('[data-key="occ:o-wed"]');
     await until(() => sheetOpen(page), 'the occasion');
-    await page.click('.sheet .btn.danger-quiet');
-    assert.equal(await page.locator('.sheet .btn.danger-quiet').innerText(), 'Delete it? 1 thing and the Golf bag only come for it');
-    await page.click('.sheet .btn.danger-quiet');
+    await confirmTwice(page.locator('.sheet .btn.danger-quiet'), 'Delete it? 1 thing and the Golf bag only come for it');
     await until(async () => !(await sheetOpen(page)), 'the sheet to close');
     assert.equal(await page.locator('main .chip', { hasText: 'Wedding' }).count(), 0);
     assert.equal(await page.locator('#toast span').innerText(), 'Wedding deleted.');
@@ -2477,8 +2489,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Deleted before: Undo mustn't bring it back.
   await page.goto(base + '#/list');
   await page.click('[aria-label="Change Work bag"]');
-  await page.click('.sheet .btn.danger-quiet');
-  await page.click('.sheet .btn.danger-quiet');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
   const mine = await page.locator('.bag.edit h2').allInnerTexts();
   assert.ok(!mine.includes('WORK BAG'));
   const code = await encodeList({ bags: [{ id: 'b-beach', name: 'Beach bag', icon: '🏖️', kind: 'bag' }], items: [{ id: 'i-towel', name: 'Towel', bag: 'b-beach' }], tags: [] });
@@ -2815,6 +2826,47 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.waitForSelector('.pass h1');
   await wait(300);
   assert.equal(await page.locator('#toast').isHidden(), true);
+  await ctx.close();
+}
+
+// ================= A double tap on a button that asks for a second tap =================
+// Erase everything, Delete this trip, and a bag's or an occasion's Delete ask for a second tap. A quick double tap,
+// or a double-click, is the first tap alone: the second counts only once the words have changed.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  const id = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.click('.crumb');
+  await planTrip(page, { where: 'Lisb', from: 9, to: 12 });
+  const count = () => page.evaluate(() => { const { store, M } = window.carryOn; return { trips: M.trips(store.doc).length, things: M.items(store.doc).length, saved: !!localStorage.getItem('carry-on') }; });
+  const before = await count();
+  assert.equal(before.trips, 2);
+  // A double-click on Delete this trip, on a computer.
+  await page.goto(base + '#/edit/' + id);
+  await page.waitForSelector('.danger-zone .btn');
+  await page.locator('.danger-zone .btn').dblclick();
+  await wait(300);
+  assert.deepEqual(await count(), before, 'a double-click on Delete this trip deletes nothing');
+  assert.equal(await page.locator('.danger-zone .btn').innerText(), 'Tap again to delete it');
+  assert.equal(await page.evaluate(() => location.hash), '#/edit/' + id);
+  // Two quick taps on Erase everything, on a phone.
+  await page.goto(base + '#/settings');
+  const erase = page.locator('.danger-zone .btn');
+  await erase.scrollIntoViewIfNeeded();
+  const [x, y] = await middle(erase);
+  await touchTap(page, x, y);
+  await wait(150);
+  await touchTap(page, x, y);
+  await wait(300);
+  assert.deepEqual(await count(), before, 'two quick taps on Erase erase nothing');
+  assert.equal(await erase.innerText(), 'Tap again to erase it all');
+  assert.doesNotMatch(await page.locator('#toast').textContent(), /Erased/);
+  // A third tap, once the words have been read, erases.
+  await wait(400);
+  await touchTap(page, x, y);
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Erased.', 'the toast');
+  assert.deepEqual(await count(), { trips: 0, things: 0, saved: false });
   await ctx.close();
 }
 
@@ -3984,8 +4036,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Deleting a bag: its own toast, with Undo, and the line stays above it all.
   await page.goto(base + '#/list');
   await page.click('[aria-label="Change Electronics"]');
-  await page.click('.sheet .btn.danger-quiet');
-  await page.click('.sheet .btn.danger-quiet');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
   await until(async () => /^Electronics deleted\./.test(await page.locator('#toast').innerText()), 'the bag’s own toast');
   assert.equal(await line.isVisible(), true, 'the line stays with the toast');
   assert.ok((await line.boundingBox()).y < 140, 'under the top bar');
@@ -4059,9 +4110,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await page.locator('#cloud').isVisible(), true);
   assert.equal(await page.locator('.danger-zone p').innerText(), 'To remove it from Drive too, stop saving on your other devices first, then delete the Carry On folder there: a device still saving puts it back.');
   const erase = page.locator('.danger-zone .btn');
-  await erase.click();
-  assert.equal(await erase.innerText(), 'Tap again: your Google Drive copy stays');
-  await erase.click();
+  await confirmTwice(erase, 'Tap again: your Google Drive copy stays');
   await until(async () => (await page.locator('#toast span').innerText()) === 'Erased from this device. Your Google Drive copy is still there.', 'the toast');
   await page.waitForSelector('.welcome');
   assert.equal(await page.locator('#cloud').isVisible(), false, 'the cloud goes');
@@ -4070,9 +4119,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await page.goto(base + '#/settings');
   assert.equal(await page.locator('.danger-zone p').count(), 0);
-  await erase.click();
-  assert.equal(await erase.innerText(), 'Tap again to erase it all');
-  await erase.click();
+  await confirmTwice(erase, 'Tap again to erase it all');
   await until(async () => (await page.locator('#toast span').innerText()) === 'Erased.', 'the toast');
   await ctx.close();
 }
@@ -4408,9 +4455,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const headings = p => p.locator('.bag.edit h2').allInnerTexts();
   await a.page.goto(base + '#/list');
   await a.page.click('[aria-label="Change Leaving the house"]');
-  await a.page.click('.sheet .btn.danger-quiet');
-  assert.equal(await a.page.locator('.sheet .btn.danger-quiet').innerText(), 'Delete it and its 6 jobs?');
-  await a.page.click('.sheet .btn.danger-quiet');
+  await confirmTwice(a.page.locator('.sheet .btn.danger-quiet'), 'Delete it and its 6 jobs?');
   await until(() => inDrive().bags['s-leave'].del, 'the deletion in Drive');
   await b.page.goto(base + '#/list');
   await b.page.click('[aria-label="Change Leaving the hotel"]');
