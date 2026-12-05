@@ -130,7 +130,7 @@ export function counted(line) {
 // is for ("Type C/F, 230 V", or on a trip with stops "United Kingdom: Type G, 230 V; France: Type C/E, 230 V") and,
 // coming home, "not coming back", which go; and after the trip's count, how many a day for a thing that comes by the
 // day ("Socks ×7 (one a day)"), which is how it comes in. Gives the line without them, and how many a day (or 0).
-const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-N](?:/[A-N])*, \\d+\\s?V';
+const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-O](?:/[A-O])*, \\d+\\s?V';
 const PLUG_NOTE = new RegExp(`\\s*\\((${PLUG_PART}(?:; ${PLUG_PART})*)\\)$`);
 const GONE_NOTE = /\s*\(not coming back\)$/i;
 const DAILY = ['one', 'two', 'three'];

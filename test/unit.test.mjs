@@ -2084,6 +2084,8 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   const two = listText('Europe', textGroups(s, s.trips.t2));
   assert.match(two, /\n☐ Plug adapter \(United Kingdom: Type G, 230 V; France: Type C\/E, 230 V\)\n/);
   assert.deepEqual(fresh(M.addList(s, parsePaste(two)), s), []);
+  // Every plug type, Thailand's type O too, and a country named with brackets.
+  assert.equal(shape('Electronics:\n- Plug adapter (Type A/B/C/F/O, 220 V)\n- Plug adapter ×2 (Myanmar (Burma): Type C/D/F/G, 230 V; Thailand: Type A/B/C/F/O, 220 V)'), 'Electronics: Plug adapter, Plug adapter');
   // A first bag with a short name in capitals: the title still goes, and the bag is in its own case; a list of jobs
   // for a rental is a list of jobs.
   const kit = parsePaste(listText('Lisbon · Dec 10 – 16', [{ name: 'Kit', rows: [{ name: 'Rope', qty: 1, done: false, note: '' }] }, { name: 'Rental jobs', rows: [{ name: 'Keys in the lockbox', qty: 1, done: true, note: '' }] }]));
