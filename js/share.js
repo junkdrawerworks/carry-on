@@ -176,6 +176,8 @@ export function unnoted(line, { byDay = true } = {}) {
 //   - a bag named in capitals ("ELECTRONICS") is named in its own case ("Electronics"), and so is a short one over
 //     ☐ and ☑ boxes ("KIT");
 //   - after a thing, the notes a trip copied as text writes go, and its "(one a day)" makes it one a day (unnoted);
+//     in such a copy (a ☐ or ☑ line with "(… a day)" in it), a boxed thing without one isn't by the day, whatever
+//     its name: the copy says it after everything that is;
 //   - an emoji in front of a bag's name is its icon;
 //   - only when none of that made a bag: blocks of lines between blank lines, each under its first line, and
 //     short ALL-CAPS lines, are bags.
@@ -193,8 +195,9 @@ const CAPS = s => s.length <= 30 && !/\p{Ll}/u.test(s) && (s.match(/\p{Lu}/gu) |
 const DOCS_LEVEL = { '●': 0, '•': 0, '○': 4, '◦': 4, '■': 8, '▪': 8 };
 
 // Puts the lines in bags. Levels are relative: whatever is deeper than the line before is under it. With
-// blocks, a blank line ends a bag.
-function read(lines, blocks = false) {
+// blocks, a blank line ends a bag. copy: the text is a trip copied as text, so a boxed thing is by the day only if
+// its own note says so.
+function read(lines, blocks = false, copy = false) {
   const bags = [], items = [], used = new Set(), nextN = new Map();
   // The first of base, base-2, base-3… not used yet. Each base remembers how far it got, so a thousand of the same
   // line don't each count up from the start.
@@ -218,15 +221,16 @@ function read(lines, blocks = false) {
     bags.push(b);
     return b;
   };
-  const addItem = (bag, raw) => {
+  const addItem = (bag, raw, box = false) => {
     // A count is read only in a bag: a job like "2 bins out" keeps its words.
     const { line, daily } = unnoted(raw, { byDay: bag.kind === 'bag' });
     const { name, qty } = bag.kind === 'bag' ? counted(line) : { name: line, qty: 0 };
     const g = bag.kind === 'bag' ? guess(name) : { when: [], unless: [], per: '' };
     // The bag already says it (a badge in the work bag).
     if (g.when.length && g.when.every(k => bag.when.includes(k))) g.when = [];
-    // "Socks x5" is five socks, not one a day; "Socks ×5 (one a day)" is one a day.
-    if (qty) g.per = '';
+    // "Socks x5" is five socks, not one a day; "Socks ×5 (one a day)" is one a day; and in a copy as text, "☐ Compression
+    // socks" is just one.
+    if (qty || (copy && box)) g.per = '';
     if (daily) g.per = 'day';
     items.push({ id: uid('i-' + slug(bag.name).slice(0, 12) + '-' + slug(name).slice(0, 28)), name, bag: bag.id, when: g.when, unless: g.unless, qty: daily || qty || 1, per: g.per, note: '' });
   };
@@ -248,13 +252,13 @@ function read(lines, blocks = false) {
       lastMarked = null;
       firstLevel = null;
     } else if (cur && (ln.level > curLevel || (colon && ln.level === curLevel && !(firstLevel !== null && firstLevel > curLevel && !ln.marked)))) {
-      addItem(cur, ln.body);
+      addItem(cur, ln.body, ln.box);
       lastMarked = ln.marked;
       if (firstLevel === null) firstLevel = ln.level;
     } else {
       cur = null; curLevel = -1;
       if (!loose) loose = makeBag('Not in a bag');
-      addItem(loose, ln.body);
+      addItem(loose, ln.body, ln.box);
     }
   });
   return { bags, items, loose };
@@ -291,7 +295,10 @@ export function parsePaste(text) {
   const mixed = !docs && lines.some(x => !x.lead && x.marked) && lines.some(x => !x.lead && !x.marked && !x.head);
   for (const x of lines) x.level = docs ? (x.bullet ? DOCS_LEVEL[x.bullet] : -1) : x.lead + (mixed && !x.lead && x.marked ? 0.5 : 0);
 
-  let made = read(lines);
+  // A trip copied as text (listText) writes "(one a day)" after everything by the day, so in one, a thing without it
+  // isn't. A copy is told by a ☐ or ☑ line with that note; any other list keeps the first guesses (socks one a day).
+  const copy = lines.some(x => x.box && unnoted(x.body).daily > 0);
+  let made = read(lines, false, copy);
   // Nothing made a bag: try blank-line blocks and ALL-CAPS headings.
   if (made.bags.every(b => b === made.loose)) {
     const starts = lines.filter((x, i) => (i === 0 || x.gap) && lines[i + 1] && !lines[i + 1].gap);
@@ -300,7 +307,7 @@ export function parsePaste(text) {
     if (blocks || caps.length >= 2) {
       for (const x of blocks ? starts : []) x.head = 2;
       for (const x of caps.length >= 2 ? caps : []) { x.head = 2; x.body = x.body[0] + x.body.slice(1).toLowerCase(); }
-      made = read(lines, blocks);
+      made = read(lines, blocks, copy);
     }
   }
   const { bags, items, loose } = made;
@@ -317,7 +324,8 @@ export function parsePaste(text) {
 // it, ☐ to pack and ☑ done, a count as "×5", and for one by the day, how many a day after it ("Socks ×5 (one a day)"),
 // and a few words where they matter ("Plug adapter (Type C/F, 230 V)").
 // Paste a list reads it back as the same list: the title goes, each bag is a bag again in its own case, the boxes
-// and counts are read as they are anywhere, what's by the day comes by the day, and the few words go (unnoted).
+// and counts are read as they are anywhere, what's by the day comes by the day and nothing else does, and the few
+// words go (unnoted).
 //   groups: [{ name, rows: [{ name, qty, daily (how many a day, or 0), done, note }] }]
 export function listText(title, groups) {
   const lines = [title];

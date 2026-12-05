@@ -2509,6 +2509,30 @@ test('a plug adapter turned on by hand copies as text with its sockets, or with 
   }
 });
 
+test('a copy as text reads back what’s by the day by its own note, so socks that aren’t stay as many as they were', () => {
+  let d = M.setPref(starter(), 'home', 'US');
+  // Names the first guess makes one a day, here not by the day: just one, and two.
+  d = M.putItem(d, { id: 'cs', name: 'Compression socks', bag: 's-clothes' });
+  d = M.putItem(d, { id: 'ut', name: 'Undershirt', bag: 's-clothes' });
+  d = M.putItem(d, { id: 'gs', name: 'Grip socks', bag: 's-clothes', qty: 2 });
+  d = M.putTrip(d, { id: 't1', start: T, end: add(T, 6), travel: 'fly', place: LISBON });
+  const text = listText('Lisbon', textGroups(d, d.trips.t1));
+  assert.match(text, /\n☐ Socks ×7 \(one a day\)\n/);
+  assert.match(text, /\n☐ Compression socks\n☐ Undershirt\n☐ Grip socks ×2\n/);
+  const back = parsePaste(text), got = n => { const x = back.items.find(y => y.name === n); return [x.per, x.qty]; };
+  assert.deepEqual(['Compression socks', 'Undershirt', 'Grip socks', 'Socks'].map(got), [['', 1], ['', 1], ['', 2], ['day', 1]]);
+  const byDay = list => list.filter(x => x.per === 'day').map(x => x.name).sort();
+  assert.deepEqual(byDay(back.items), byDay(M.items(d)), 'one a day as on the list, and nothing else');
+  // Coming home too.
+  d = M.mark(M.mark(d, 't1', 'p:cs', 1), 't1', 'p:s-clothes-socks', 1);
+  assert.deepEqual(parsePaste(listText('Lisbon', textGroups(d, d.trips.t1, 'back'))).items.filter(x => /socks/i.test(x.name)).map(x => [x.name, x.per]), [['Socks', 'day'], ['Compression socks', '']]);
+  // A list with no "(… a day)" anywhere (typed, from another app, or copied before the note) keeps the first guess:
+  // socks come one a day, with boxes or without.
+  for (const list of ['Clothes\n☐ Socks\n☐ Compression socks', 'Weekend\n\nCLOTHES\n☑ Socks\n☐ Compression socks', 'Clothes:\n- Socks\n- Compression socks']) {
+    assert.deepEqual(parsePaste(list).items.map(x => [x.name, x.per]), [['Socks', 'day'], ['Compression socks', 'day']], list);
+  }
+});
+
 test('pasted lists: bullets, boxes and numbers under a heading without one', () => {
   for (const mark of ['•', '*', '+', '☐', '–', '-', '□', '1.', '1)', '- [ ]']) {
     assert.equal(shape(`Toiletries\n${mark} Toothbrush\n${mark} Floss\nElectronics\n${mark} Phone charger`), 'Toiletries: Toothbrush, Floss | Electronics: Phone charger', mark);
