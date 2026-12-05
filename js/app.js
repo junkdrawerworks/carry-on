@@ -2015,23 +2015,29 @@ function dropLink() {
   try { if (history.state?.list) { const { list, ...rest } = history.state; history.replaceState(rest, ''); } } catch { /* as above */ }
 }
 
-// The occasions a list brings that aren't here, by name: new ones, and ones deleted here, which come back, saying what
-// for: "With the occasion Wedding. With Swimming, deleted here: it comes back for the Snorkel". Adding it brings a
-// starter one deleted here back only for something new to this list (model.js addList); using it instead always.
+// The occasions a list brings that aren't here, by name: new ones, and ones deleted here that come back, saying what
+// for: "With the occasion Wedding. With Swimming, deleted here: it comes back for the Snorkel". One deleted here comes
+// back only for a thing that names it and doesn't here (model.js addList, replaceList), so what adding it and using it
+// instead would do is worked out, and one that comes back only if it's used instead says so.
 function occasionsSaid(list, has) {
   const d = doc(), live = M.tags(d), same = (x, g) => x.id === g.id || M.sameName(x.name, g.name);
   const out = list.tags.filter(g => !live.some(x => same(x, g)));
+  if (!out.length) return null;
   const isBack = g => Object.values(d.tags).some(x => M.gone(x) && same(x, g));
   const fresh = out.filter(g => !isBack(g)), back = out.filter(isBack);
-  const viaAdd = has && back.length ? M.addList(d, list) : null;
+  const viaUse = back.length ? M.replaceList(d, list) : null, viaAdd = has && back.length ? M.addList(d, list) : null;
+  const liveHere = (coll, id) => d[coll][id] && !M.gone(d[coll][id]);
+  // g as it is after (live there, not here), and the things that come for it there and didn't here.
+  const after = (to, g) => to && M.tags(to).find(x => same(x, g) && !liveHere('tags', x.id));
+  const forIt = (to, x) => [...new Set(M.items(to).filter(i => i.when.includes(x.id) && !(liveHere('items', i.id) && d.items[i.id].when.includes(x.id))).map(i => i.name))];
   const the = names => andList(names.length > 3 ? [...names.slice(0, 2).map(n => 'the ' + n), `${names.length - 2} more`] : names.map(n => 'the ' + n));
   const parts = [];
   if (fresh.length) parts.push(fresh.length === 1 ? `With the occasion ${fresh[0].name}` : `With ${fresh.length} occasions: ${fresh.map(g => g.name).join(', ')}`);
   for (const g of back) {
-    // Added, it comes back for the things new to this list that come for it; used instead, for all of theirs.
-    const now = viaAdd && M.tags(viaAdd).find(x => M.sameName(x.name, g.name) && !(d.tags[x.id] && !M.gone(d.tags[x.id])));
-    const forIt = [...new Set((now ? M.items(viaAdd).filter(x => x.when.includes(now.id) && (!d.items[x.id] || M.gone(d.items[x.id]))) : list.items.filter(x => x.when.includes(g.id))).map(x => x.name))];
-    parts.push(`With ${g.name}, deleted here: it comes back${forIt.length ? ` for ${the(forIt)}` : ''}${!viaAdd || now ? '' : ' if you use this list instead'}`);
+    const added = has ? after(viaAdd, g) : after(viaUse, g), used = !added && has && after(viaUse, g);
+    if (!added && !used) continue;
+    const names = forIt(added ? (has ? viaAdd : viaUse) : viaUse, added || used);
+    parts.push(`With ${g.name}, deleted here: it comes back${names.length ? ` for ${the(names)}` : ''}${used ? ' if you use this list instead' : ''}`);
   }
   return parts.length ? h('p', { class: 'small occasions' }, parts.join('. ')) : null;
 }

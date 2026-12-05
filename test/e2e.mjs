@@ -2426,10 +2426,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 }
 
 // ================= A link brings the occasions its things need =================
-// Someone's starter list with a Snorkel for Swimming and a Tux for a Wedding they've since deleted, sent to a phone
-// that deleted Swimming and Working out. The offer names only what isn't here: the Wedding, and Swimming coming back for
-// the Snorkel, while Working out, for things already on this list, comes back only with Use it instead. Added, the
-// Snorkel comes on a swimming trip and the Tux for a wedding.
+// Someone's starter list with a Snorkel for Swimming, a Tux for a Wedding they've since deleted, and Sandals for working
+// out too, sent to a phone that deleted Swimming and Working out. The offer names only what isn't here: the Wedding,
+// Swimming coming back for the Snorkel, and Working out coming back for the Sandals, which are on this list already,
+// only with Use it instead. Added, the Snorkel comes on a swimming trip and the Tux for a wedding.
 {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
@@ -2438,13 +2438,13 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const code = await page.evaluate(async () => {
     const { M } = window.carryOn, { starterList } = await import('./js/starter.js'), { encodeList } = await import('./js/share.js');
     let s = M.startWith(M.blankDoc(), starterList());
-    s = M.putItem(s, { id: 'i-snorkel', name: 'Snorkel', bag: 's-clothes', when: ['swim'] });
+    s = M.putItem(M.putItem(s, { id: 'i-snorkel', name: 'Snorkel', bag: 's-clothes', when: ['swim'] }), { id: 's-clothes-sandals', when: ['hot', 'swim', 'gym'] });
     s = M.removeTag(M.putItem(M.putTag(s, { id: 'o-wed', name: 'Wedding', icon: '💍' }), { id: 'i-tux', name: 'Tux', bag: 's-clothes', when: ['o-wed'] }), 'o-wed');
     return encodeList(M.listOf(s));
   });
   await page.goto(base + '#list=' + code);
   await until(() => sheetOpen(page), 'the list offer');
-  assert.equal(await page.locator('.sheet p.occasions').innerText(), 'With the occasion Wedding. With Working out, deleted here: it comes back for the Workout clothes if you use this list instead. With Swimming, deleted here: it comes back for the Snorkel');
+  assert.equal(await page.locator('.sheet p.occasions').innerText(), 'With the occasion Wedding. With Working out, deleted here: it comes back for the Sandals if you use this list instead. With Swimming, deleted here: it comes back for the Snorkel');
   await page.click('text=Add it to my list');
   await until(async () => (await page.locator('#toast span').innerText()) === 'Added 2 things and 2 occasions.', 'the toast');
   const [tags, comes] = await page.evaluate(() => {

@@ -639,9 +639,14 @@ function sameIds(doc, list) {
 // Bags and things not in the new list are deleted (and so leave other devices' lists too). Something already
 // here just as it comes in is left as it is, so using the same list twice changes nothing. An occasion here with the
 // same name and icon is left as it is too, wherever it is among yours, starter ones untouched: a list carries the
-// occasions its things name.
+// occasions its things name. One deleted here (a starter one, or one with an id from here: your own list, sent back)
+// comes back only for a bag or thing that names it and doesn't here, so your own list doesn't undo a deletion.
 export function replaceList(doc, list) {
-  const now = Date.now(), fresh = listDoc(sameIds(doc, list), now);
+  const now = Date.now(), mapped = sameIds(doc, list);
+  const names = (x, k) => (x.when || []).includes(k) || (x.unless || []).includes(k);
+  const needed = k => [['bags', mapped.bags], ['items', mapped.items]].some(([coll, xs]) => xs.some(x => names(x, k) && !(there(doc, coll, doc[coll][x.id]) && names(doc[coll][x.id], k))));
+  const waits = g => !there(doc, 'tags', doc.tags[g.id]) && (!!doc.tags[g.id] || DEFAULT_TAGS.some(d => d.id === g.id));
+  const fresh = listDoc({ ...mapped, tags: mapped.tags.filter(g => !waits(g) || needed(g.id)) }, now);
   let next = doc;
   for (const b of bags(doc)) if (!fresh.bags[b.id]) next = remove(next, 'bags', b.id);
   for (const x of items(doc)) if (!fresh.items[x.id]) next = remove(next, 'items', x.id);
@@ -687,9 +692,10 @@ export function undoReplace(doc, before, after) {
 // Toiletries bag); a thing already on the list stays as it is and where it is, in whichever bag (a job, in a list
 // of jobs of the same kind); everything else comes in after what's here. A new bag comes only with something new
 // in it, so adding the same list twice changes nothing. An occasion with the same name as one here is that one (its
-// Wedding is your Wedding), so what comes for it, or stays home for it, does for yours. A starter occasion deleted
-// here comes in only with a bag or thing that comes in for it (or not for it), so things you have already don't
-// bring back the Work you deleted. One deleted here comes in as a new one, with an id of its own.
+// Wedding is your Wedding), so what comes for it, or stays home for it, does for yours. An occasion deleted here (a
+// starter one, or one with an id from here: your own list, sent back) comes in only with a bag or thing that comes in
+// for it (or not for it), so things you have already don't bring back the Work you deleted; then as a new one, with an
+// id of its own.
 const bagKey = name => norm(name).replace(/ (bag|kit|pouch|case)$/, '');
 export function addList(doc, list) {
   const fresh = listDoc(list, 0);
@@ -701,7 +707,7 @@ export function addList(doc, list) {
   for (const g of Object.values(fresh.tags).sort(byOrder)) {
     const here = tags(next).find(x => x.id === g.id) || tags(next).find(x => norm(x.name) === norm(g.name));
     if (here) tagMap[g.id] = here.id;
-    else if (DEFAULT_TAGS.some(d => d.id === g.id)) waiting.set(g.id, g);
+    else if (DEFAULT_TAGS.some(d => d.id === g.id) || next.tags[g.id]) waiting.set(g.id, g);
     else bring(g);
   }
   const tie = x => {

@@ -2149,9 +2149,19 @@ test('a list someone sends brings the occasions its things need', async () => {
     assert.deepEqual(d.tags.swim, keep.tags.swim, 'no change');
     assert.equal(named(d, 'Swimming').length, 1, 'no second Swimming');
   }
-  // A receiver who deleted Work, adding a list whose things for work are on their list already: Work stays deleted.
+  // A receiver who deleted Work, adding the list or using it instead, whose things for work are on their list already
+  // and come for work there too: Work stays deleted.
   const noWork = M.removeTag(starter(), 'work');
   assert.equal(named(M.addList(noWork, fitList(noWork, list)), 'Work').length, 0);
+  assert.equal(named(M.replaceList(noWork, fitList(noWork, list)), 'Work').length, 0);
+  // Your own list, sent back to you, with occasions you deleted that things still name: adding it or using it instead
+  // changes nothing you can see.
+  const mine = M.removeTag(M.removeTag(M.putItem(M.putTag(starter(), { id: 'o-wed', name: 'Wedding' }), { id: 'i-tux', name: 'Tux', bag: 's-clothes', when: ['o-wed'] }), 'o-wed'), 'swim');
+  const own = await decodeList(await encodeList(M.listOf(mine)));
+  for (const d of [M.addList(mine, fitList(mine, own)), M.replaceList(mine, fitList(mine, own))]) {
+    assert.deepEqual(M.tags(d).map(g => g.name), M.tags(mine).map(g => g.name), 'no occasion comes back');
+    assert.equal(M.canon(M.listOf(d)), M.canon(M.listOf(mine)));
+  }
   // A link made before links carried them: the Snorkel's swim is the starter Swimming, and the Tux's o-wed, which is
   // neither a condition nor an occasion in the list or here, goes, so the Tux comes on every trip.
   const old = await decodeList(await encodeList({ bags: [{ id: 'b1', name: 'Clothes', icon: '👕', kind: 'bag' }], items: [{ id: 'x1', name: 'Tux', bag: 'b1', when: ['o-wed'] }, { id: 'x2', name: 'Snorkel', bag: 'b1', when: ['swim'], unless: ['cold', 'o-gone'] }], tags: [] }));
