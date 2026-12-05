@@ -4702,8 +4702,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
 // ================= Jobs to do days before you go =================
 // A job set in My list to be done days ahead waits, on a trip still to come, in Before you go near the top, saying when
-// it's due, and isn't counted for the morning. The luggage tag says so from the week it's due, and Copy as text lists
-// them first.
+// it's due, and isn't counted for the morning. The luggage tag says so from the week it's due, the calendar file gets
+// a second alert at 9 am that day, and Copy as text lists them first.
 {
   const { ctx, page } = await phone();
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
@@ -4749,6 +4749,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(async () => (await page.locator('#said').textContent()) === 'Before you go is done.', 'what a screen reader hears', 2000);
   await row(page, 'Water the plants').locator('.tick').click();
   await drawn(page);
+  // The calendar file has a second alert, at 9 am the day it's due.
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('main >> text=Add to my calendar')]);
+  const ics = (await readFile(await file.path(), 'utf8')).replace(/\r\n /g, '').split('\r\n');
+  assert.deepEqual(ics.filter(l => l.startsWith('TRIGGER:')), ['TRIGGER:-PT5H', 'TRIGGER:-P2DT15H']);
+  assert.ok(ics.includes('DESCRIPTION:Before Chicago: Water the plants'));
+  assert.equal(await page.locator('#toast span').innerText(), `Saved Chicago.ics. Open it to add Chicago to your calendar, with a reminder at 7 pm the evening before, and one at 9 am on ${dueDay} for the jobs to do ahead.`);
   // Copy as text: first.
   await page.click('main >> text=Copy as text');
   await until(async () => (await page.locator('#toast span').innerText().catch(() => '')).startsWith('Copied.'), 'the toast');

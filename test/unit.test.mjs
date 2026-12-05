@@ -3594,6 +3594,13 @@ test('jobs to do ahead: their own group before the trip, due days before, not fo
   const back = parsePaste(listText('Lake · Dec 15 – 19', groups));
   assert.equal(back.bags.find(b => b.name === 'Before you go').kind, 'leave');
   assert.deepEqual(back.items.filter(x => x.bag === back.bags.find(b => b.name === 'Before you go').id).map(x => x.name), ['Stop the mail', 'Water the plants']);
+  // A second alert, at 9 am on the day the first is due: three days before, a day before, a week before, and none without.
+  const cal = days => tripCalendar(d.trips.soon, { name: 'Lake', url: 'u', ahead: days ? { days, jobs: ['Stop the mail', 'Pay the bills ahead'] } : null });
+  assert.deepEqual(cal(3).match(/TRIGGER:.*/g), ['TRIGGER:-PT5H', 'TRIGGER:-P2DT15H']);
+  assert.match(cal(3), /DESCRIPTION:Before Lake: Stop the mail and Pay the bills ahead\r\n/);
+  assert.deepEqual(cal(1).match(/TRIGGER:.*/g), ['TRIGGER:-PT5H', 'TRIGGER:-PT15H']);
+  assert.deepEqual(cal(7).match(/TRIGGER:.*/g), ['TRIGGER:-PT5H', 'TRIGGER:-P6DT15H']);
+  assert.deepEqual(cal(0).match(/TRIGGER:.*/g), ['TRIGGER:-PT5H']);
   // A copy of Carry On from before it reads the job without it, counting it for the morning, and saves it so: it stays.
   const older = x => JSON.parse(JSON.stringify(x), (k, v) => (k === 'ahead' ? undefined : v));
   assert.equal(plan(older(d), older(d).trips.soon).ahead, null, 'an older copy has it with the house jobs');

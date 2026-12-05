@@ -986,14 +986,17 @@ function nothingWhy(p) {
 const tripLink = t => `${location.origin}${location.pathname}#/trip/${encodeURIComponent(t.id)}`;
 
 // The trip as a calendar file (calendar.js), saved to open in the phone's calendar: the trip's days, with an alert at
-// 7 pm the evening before that leads back to this list. Saved again after a change, it updates the same event.
+// 7 pm the evening before that leads back to this list, and with jobs to do days ahead still to do, one at 9 am the day
+// the first of them is due (today or later). Saved again after a change, it updates the same event.
 function saveCalendar(t) {
   const name = title(t), file = `${name.replace(/[\\/:*?"<>|]+/g, '').trim() || 'Trip'}.ics`;
-  const ics = tripCalendar(t, { name, where: R.legs(t).length > 1 ? route(t).replace(/\u00a0/g, ' ') : t.place ? W.placeLabel(t.place) : '', url: tripLink(t) });
+  const left = R.plan(doc(), t, 'go').ahead?.rows.filter(r => !r.done && r.due >= today()) || [], due = left[0]?.due;
+  const ahead = due ? { days: D.num(t.start) - D.num(due), jobs: left.filter(r => r.due === due).map(r => r.name) } : null;
+  const ics = tripCalendar(t, { name, where: R.legs(t).length > 1 ? route(t).replace(/\u00a0/g, ' ') : t.place ? W.placeLabel(t.place) : '', url: tripLink(t), ahead });
   const a = h('a', { href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' })), download: file });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  toast(`Saved ${file}. Open it to add ${name} to your calendar, with a reminder at 7 pm the evening before.`);
+  toast(`Saved ${file}. Open it to add ${name} to your calendar, with a reminder at 7 pm the evening before${due ? `, and one at 9 am ${due === today() ? 'today' : 'on ' + nearDay(due)} for the jobs to do ahead` : ''}.`);
 }
 
 // The list as it shows, Going or Coming home, as a plain checklist by bag (share.js listText), to paste into Messages,

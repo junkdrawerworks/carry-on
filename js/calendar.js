@@ -1,6 +1,6 @@
 // A trip as a calendar file, made in the browser, to open in a phone's calendar: an all-day event for the trip's days
 // with its name, an alert at 7 pm the evening before ("Pack for Lisbon"), and the trip's link, so the alert leads to
-// the list. Nothing leaves the browser. And on an Android phone, the same trip as a link to Google Calendar (below).
+// the list. With jobs to do days ahead (stop the mail), a second alert at 9 am on the day the first of them is due. Nothing leaves the browser. And on an Android phone, the same trip as a link to Google Calendar (below).
 // No page code, so the tests run it in Node.
 // The format is iCalendar (RFC 5545). The event's UID is the trip's own, and its SEQUENCE goes up with every change to
 // the trip, so saving the file again after the dates change updates the event rather than adding a second one.
@@ -27,8 +27,12 @@ function fold(line) {
 // Seconds since 2026 began, from the trip's last change: it only goes up, and fits the whole number a calendar keeps.
 const sequence = t => Math.max(0, Math.floor(((t || 0) - Date.UTC(2026, 0, 1)) / 1000));
 
-// trip: { id, start, end, t }. name: what the trip is called; where: its place, if it has one; url: its link.
-export function tripCalendar(trip, { name, where = '', url, now = Date.now() }) {
+// trip: { id, start, end, t }. name: what the trip is called; where: its place, if it has one; url: its link. ahead:
+// { days: how many days before the first day the first of the jobs to do ahead is due, jobs: their names }, or null.
+export function tripCalendar(trip, { name, where = '', url, now = Date.now(), ahead = null }) {
+  // 9 am that many days before the first day starts at midnight: the hours before it, as days and hours (RFC 5545,
+  // 3.3.6): a day before is -PT15H, three days before -P2DT15H.
+  const early = ahead?.days > 0 && ahead.jobs?.length ? { trigger: `-P${ahead.days > 1 ? ahead.days - 1 + 'D' : ''}T15H`, what: ahead.jobs.length > 3 ? `${ahead.jobs.slice(0, 2).join(', ')} and ${ahead.jobs.length - 2} more` : ahead.jobs.length > 1 ? `${ahead.jobs.slice(0, -1).join(', ')} and ${ahead.jobs.at(-1)}` : ahead.jobs[0] } : null;
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//junkdrawer.works//Carry On//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -47,6 +51,7 @@ export function tripCalendar(trip, { name, where = '', url, now = Date.now() }) 
     'TRANSP:TRANSPARENT',
     // Five hours before the first day starts at midnight: 7 pm the evening before, in the phone's own time.
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(`Pack for ${name}`)}`, 'TRIGGER:-PT5H', 'END:VALARM',
+    ...(early ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(`Before ${name}: ${early.what}`)}`, `TRIGGER:${early.trigger}`, 'END:VALARM'] : []),
     'END:VEVENT', 'END:VCALENDAR',
   ].filter(Boolean).map(fold).join('\r\n') + '\r\n';
 }
