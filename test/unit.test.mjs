@@ -174,6 +174,27 @@ test('plugs', () => {
   assert.equal(plugText(plugsFor('US', 'AU')), 'Type I, 230\u00a0V', 'with no break before the V');
 });
 
+test('plugs: a country with two voltages has both, and either one on the other side of 127 V says so', () => {
+  // The IEC's World Plugs list, as Wikipedia's "Mains electricity by country" cites it row by row: Brazil, types C
+  // and N, 127 and 220 V; Belize, types A, B and G, 110 and 220 V.
+  assert.equal(plugText(plugsFor('US', 'BR')), 'Type C/N, 127 or 220\u00a0V');
+  assert.equal(plugsFor('US', 'BR').voltsDiffer, true, 'Brazil’s 220 V from the US');
+  assert.equal(plugsFor('DE', 'BR').voltsDiffer, true, 'its 127 V from Germany');
+  assert.equal(plugsFor('DE', 'BR').need, false, 'a Europlug fits');
+  assert.deepEqual([plugsFor('US', 'BZ').need, plugsFor('US', 'BZ').voltsDiffer], [false, true], 'US plugs fit in Belize, at 110 or 220 V');
+  assert.equal(plugText(plugsFor('US', 'BZ')), 'Type A/B/G, 110 or 220\u00a0V');
+  assert.equal(plugsFor('US', 'MX').voltsDiffer, false, 'one voltage, on the same side');
+  // From home in Brazil, anywhere is on the other side of one of its voltages.
+  assert.equal(plugsFor('BR', 'US').voltsDiffer, true);
+  assert.equal(plugsFor('BR', 'AR').voltsDiffer, true);
+  // On the list, with the check.
+  let d = M.setPref(starter(), 'home', 'US');
+  d = trip(d, { place: { name: 'Brasília', cc: 'BR', country: 'Brazil', lat: -15.7797, lon: -47.9297 } });
+  assert.equal(conditions(d, d.trips.t1).why.plug, 'Type C/N, 127 or 220\u00a0V · check anything that heats up');
+  // Five more as the IEC has them.
+  for (const [cc, text] of [['NG', 'Type D/G, 230'], ['GI', 'Type C/G, 240'], ['LC', 'Type G, 240'], ['MN', 'Type C/E, 220'], ['UY', 'Type C/F/I/L, 230']]) assert.equal(plugText(plugsFor('US', cc)), `${text}\u00a0V`, cc);
+});
+
 test('weather: forecast thresholds and the reasons they give', () => {
   const wx = { at: 1, days: [day('2026-11-02', 30, 22, { uv: 9 }), day('2026-11-03', 29, 21, { pop: 70, mm: 8 }), day('2026-11-04', 31, 23, { pop: 10 })] };
   const w = summarize(wx);
@@ -2236,6 +2257,12 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   const two = listText('Europe', textGroups(s, s.trips.t2));
   assert.match(two, /\n☐ Plug adapter \(United Kingdom: Type G, 230 V; France: Type C\/E, 230 V\)\n/);
   assert.deepEqual(fresh(M.addList(s, parsePaste(two)), s), []);
+  // Two voltages, as Brazil has.
+  let b = M.putTrip(M.setPref(starter(), 'home', 'US'), { id: 't3', start: T, end: add(T, 4), travel: 'fly', place: { name: 'Brasília', admin: 'Federal District', country: 'Brazil', cc: 'BR', lat: -15.7797, lon: -47.9297 } });
+  const brazil = listText('Brasília', textGroups(b, b.trips.t3));
+  assert.match(brazil, /\n☐ Plug adapter \(Type C\/N, 127 or 220 V\)\n/);
+  assert.deepEqual(fresh(M.addList(b, parsePaste(brazil)), b), [], 'no second plug adapter');
+  assert.equal(shape('Electronics:\n- Plug adapter (Germany: Type C/F, 230 V; Brazil: Type C/N, 127 or 220 V)'), 'Electronics: Plug adapter');
   // Every plug type, Thailand's type O too, and a country named with brackets.
   assert.equal(shape('Electronics:\n- Plug adapter (Type A/B/C/F/O, 220 V)\n- Plug adapter ×2 (Myanmar (Burma): Type C/D/F/G, 230 V; Thailand: Type A/B/C/F/O, 220 V)'), 'Electronics: Plug adapter, Plug adapter');
   // A first bag with a short name in capitals: the title still goes, and the bag is in its own case; a list of jobs

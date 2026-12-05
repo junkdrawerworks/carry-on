@@ -127,10 +127,11 @@ export function counted(line) {
   return { name, qty: Math.min(20, Math.max(1, +n)) };
 }
 // What a trip copied as text (listText) writes after a thing, which isn't part of its name: the sockets a plug adapter
-// is for ("Type C/F, 230 V", or on a trip with stops "United Kingdom: Type G, 230 V; France: Type C/E, 230 V") and,
-// coming home, "not coming back", which go; and after the trip's count, how many a day for a thing that comes by the
-// day ("Socks ×7 (one a day)"), which is how it comes in. Gives the line without them, and how many a day (or 0).
-const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-O](?:/[A-O])*, \\d+\\s?V';
+// is for ("Type C/F, 230 V", "Type C/N, 127 or 220 V", or on a trip with stops "United Kingdom: Type G, 230 V;
+// France: Type C/E, 230 V") and, coming home, "not coming back", which go; and after the trip's count, how many a day
+// for a thing that comes by the day ("Socks ×7 (one a day)"), which is how it comes in. Gives the line without them,
+// and how many a day (or 0).
+const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-O](?:/[A-O])*, \\d+(?: or \\d+)?\\s?V';
 const PLUG_NOTE = new RegExp(`\\s*\\((${PLUG_PART}(?:; ${PLUG_PART})*)\\)$`);
 const GONE_NOTE = /\s*\(not coming back\)$/i;
 const DAILY = ['one', 'two', 'three'];
