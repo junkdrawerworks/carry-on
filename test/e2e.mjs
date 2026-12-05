@@ -1474,7 +1474,8 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.goto(base + '#/trip/past');
   await page.waitForSelector('.pass h1');
   assert.match(await page.locator('.wx').innerText(), /^WEATHER\n+No weather was saved for these days\.$/);
-  assert.equal(await page.locator('.pass .when').innerText(), 'PAST TRIP');
+  // It says when you got home.
+  assert.equal(await page.locator('.pass .when').innerText(), `HOME SINCE ${await page.evaluate(() => window.carryOn.D.long(window.carryOn.D.add(window.carryOn.D.today(), -5)).toUpperCase())}`);
   assert.equal(await page.locator('.wx button').count(), 0, 'no ↻ on a trip that’s over');
   // All packed, and then My list changes: the trip keeps its list, its count and its stamp, and something ticked and
   // deleted since stays, saying so, with nothing to change on it.
@@ -1493,6 +1494,18 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.ok(!(await rowsText(page)).includes('Travel kettle'), 'added since: not on it');
   assert.match(await row(page, 'Belt').innerText(), /No longer on your list/);
   assert.equal(await row(page, 'Belt').locator('.more').count(), 0);
+  // Under Past trips, the stamp it earned, said in words to a screen reader; HOME once everything's back in the bags.
+  const pastRow = page.locator('.past li', { hasText: 'Lisbon' });
+  const stampOf = async () => { await page.click('.crumb'); await pastRow.waitFor(); return [await pastRow.locator('.stamp').innerText(), await pastRow.locator('a .sr-only').textContent()]; };
+  assert.deepEqual(await stampOf(), ['PACKED', 'All packed']);
+  await page.evaluate(() => {
+    const { store, M, R } = window.carryOn, p = R.plan(store.doc, store.doc.trips.past, 'back');
+    store.apply(d => M.markAll(d, 'past', [...p.groups, ...p.tasks].flatMap(g => g.rows).map(r => r.key), 1));
+  });
+  await page.goto(base + '#/trip/past');
+  await page.waitForSelector('.pass h1');
+  assert.deepEqual(await stampOf(), ['HOME', 'All back in the bags']);
+  await fits(page, 'Past trips with a stamp');
   await ctx.close();
 }
 

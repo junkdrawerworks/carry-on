@@ -432,7 +432,10 @@ function homeView() {
     past.length ? h('section', { class: 'past' },
       h('h2', {}, 'Past trips'),
       h('ul', {}, past.map(t => h('li', {},
-        h('a', { href: `#/trip/${t.id}` }, h('b', {}, title(t)), h('span', { class: 'muted' }, D.span(t.start, t.end, t0.slice(0, 4)))),
+        // The stamp it earned, a picture of the words a screen reader hears after its dates.
+        h('a', { href: `#/trip/${t.id}` }, h('b', {}, title(t)), h('span', { class: 'muted' }, D.span(t.start, t.end, t0.slice(0, 4))),
+          earned(t) ? h('span', { class: 'sr-only' }, earned(t) === 'back' ? 'All back in the bags' : 'All packed') : null),
+        earned(t) ? h('span', { class: 'stamp mini', 'aria-hidden': 'true' }, earned(t) === 'back' ? 'Home' : 'Packed') : null,
         h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'),
         restock?.trip.id === t.id ? h('a', { class: 'used-line', href: `#/trip/${t.id}`, 'data-key': 'used-line', onclick: () => { toUsed = t.id; } },
           h('b', {}, 'Used up: '), left.length > 3 ? `${left.slice(0, 2).join(', ')} and ${left.length - 2} more` : andList(left)) : null)))) : null,
@@ -498,10 +501,11 @@ function morningWords(p) {
 }
 
 // When a trip is, in a few words, on its luggage tag and its boarding pass: "In 3 days", "Tomorrow", "Now · back
-// Wed", "Past trip". Back more than six days on, it's a date, as a weekday alone could be either of two.
+// Wed", and once it's over, "Home since Fri, Nov 20" (with the year, from another one). Back more than six days on,
+// it's a date, as a weekday alone could be either of two.
 function whenText(t) {
   const t0 = today();
-  if (t.end < t0) return 'Past trip';
+  if (t.end < t0) return `Home since ${D.span(t.end, t.end, t0.slice(0, 4))}`;
   if (t.start <= t0) return `Now · back ${t.end === t0 ? 'today' : D.num(t.end) - D.num(t0) > 6 ? D.short(t.end) : D.weekday(t.end)}`;
   return t.start === D.add(t0, 1) ? 'Tomorrow' : `In ${plural(D.num(t.start) - D.num(t0), 'day')}`;
 }
@@ -509,6 +513,18 @@ function whenText(t) {
 // A rubber stamp across a trip that's all packed, on its boarding pass and its luggage tag: PACKED, or coming home,
 // HOME. It's a picture of what the words beside it say, so a screen reader skips it.
 const stamp = (mode, thump = false) => h('span', { class: 'stamp' + (thump ? ' thump' : ''), 'aria-hidden': 'true' }, mode === 'go' ? 'Packed' : 'Home');
+// The stamp a trip that's over earned: HOME when everything came back in the bags, else PACKED when everything was
+// packed, else none ('back', 'go' or ''). Kept with the trip and the list it was worked out from, as Trips asks for it
+// for every trip that's over each time it's drawn.
+const earnedAt = new WeakMap();
+function earned(t) {
+  const d = doc(), key = [d.items, d.bags, d.tags, d.prefs, today()], was = earnedAt.get(t);
+  if (was && was.key.every((x, i) => x === key[i])) return was.mode;
+  const all = p => p.total > 0 && p.done === p.total;
+  const mode = all(R.plan(d, t, 'back')) ? 'back' : all(R.plan(d, t, 'go')) ? 'go' : '';
+  earnedAt.set(t, { key, mode });
+  return mode;
+}
 
 function tagCard(t) {
   const t0 = today(), n = D.nights(t.start, t.end);
