@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -3258,6 +3258,41 @@ test('every day: past the laundry limit for what runs out, saved with its own ti
   assert.equal(used.items.lenses.every.v, false);
   later();
   assert.equal(M.undoReplace(used, doc, used).items.lenses.every.v, true);
+});
+
+test('laundry there: No counts what comes by the day for every day, Yes and Auto stop at the laundry limit, and an older copy keeps it', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = M.putTrip(doc, { id: 't1', start: T, end: add(T, 9), travel: 'drive', place: { name: 'Chicago', cc: 'US', country: 'United States' } }); // 10 days
+  const row = (d, name) => plan(d, d.trips.t1).groups.flatMap(g => g.rows).find(r => r.name === name);
+  const socks = d => [row(d, 'Socks').qty, row(d, 'Socks').capped, !!row(d, 'Socks').nowash];
+  assert.deepEqual(socks(doc), [7, true, false], 'Auto: up to the laundry limit, as before');
+  const no = M.setCond(doc, 't1', WASH, false), yes = M.setCond(doc, 't1', WASH, true);
+  assert.deepEqual(socks(no), [10, false, true], 'No: every day, and the row says why');
+  assert.deepEqual(socks(yes), [7, true, false], 'Yes: up to the laundry limit');
+  assert.deepEqual(socks(M.setCond(no, 't1', WASH, null)), [7, true, false], 'back to Auto');
+  assert.equal(row(M.putItem(no, { id: 's-clothes-socks', qty: 2 }), 'Socks').qty, 20, 'two a day, every day');
+  assert.equal(row(no, 'Belt').qty, 1, 'not by the day');
+  // A trip no longer than the laundry limit: the same either way, and nothing to say.
+  const short = M.putTrip(no, { id: 't1', end: add(T, 4) });
+  assert.deepEqual(socks(short), [5, false, false]);
+  // Not a condition: nothing comes for it, and the trip doesn't call for it.
+  assert.equal('laundry' in conditions(no, no.trips.t1).on, false);
+  assert.equal('laundry' in conditions(yes, yes.trips.t1).why, false);
+  // No unticks socks ticked for the laundry limit (app.js applyCounting).
+  const ticked = M.mark(doc, 't1', 'p:s-clothes-socks', 1);
+  assert.deepEqual(grown(ticked, M.setCond(ticked, 't1', WASH, false), 't1'), ['p:s-clothes-socks']);
+  // Saved in the trip's set with its own time, so a copy of Carry On from before it keeps it as it reads and saves the
+  // trip (a condition nothing names), and it merges on its own.
+  assert.deepEqual(M.cleanTrip(no.trips.t1).set[WASH], no.trips.t1.set[WASH]);
+  later();
+  const renamed = M.putTrip(M.cleanDoc(JSON.parse(M.canon(doc))), { id: 't1', name: 'Chicago month' });
+  for (const m of [M.mergeDocs(no, renamed), M.mergeDocs(renamed, no), M.mergeDocs(no, renamed, { first: true })]) {
+    assert.equal(m.trips.t1.set[WASH].v, false);
+    assert.equal(m.trips.t1.name, 'Chicago month');
+  }
+  later();
+  const both = M.setCond(no, 't1', WASH, true);
+  for (const m of [M.mergeDocs(no, both), M.mergeDocs(both, no)]) assert.equal(m.trips.t1.set[WASH].v, true, 'the newer wins');
 });
 
 test('qty', () => {

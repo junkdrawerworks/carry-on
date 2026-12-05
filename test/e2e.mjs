@@ -726,7 +726,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await recent.filter({ hasText: 'Lisbon' }).click();
   assert.equal(await page.locator('.picked').innerText(), 'Lisbon Lisbon District, Portugal');
   // How you're getting there isn't remembered for a new trip: Flying, as always.
-  assert.equal(await page.locator('.form .seg button[aria-pressed="true"]').innerText(), '✈️ Flying');
+  assert.equal(await page.locator('.form .seg[aria-label="Getting there"] button[aria-pressed="true"]').innerText(), '✈️ Flying');
   await page.fill('#start', await day(page, 40));
   await page.fill('#end', await day(page, 42));
   await page.click('text=Make my list');
@@ -739,7 +739,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.click('text=Plan another like this');
   await page.waitForSelector('h1:text-is("Lisbon again")');
   assert.equal(await page.locator('.picked b').innerText(), 'Lisbon');
-  assert.equal(await page.locator('.form .seg button[aria-pressed="true"]').innerText(), '🚆 Train');
+  assert.equal(await page.locator('.form .seg[aria-label="Getting there"] button[aria-pressed="true"]').innerText(), '🚆 Train');
   assert.deepEqual(await page.locator('.form .chip[aria-pressed="true"]').allInnerTexts(), ['💼 Work']);
   assert.deepEqual([await page.inputValue('#start'), await page.inputValue('#end')], ['', ''], 'new dates');
   await page.fill('#start', await day(page, 60));
@@ -1273,14 +1273,17 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.fill('#where-n0', 'Par');
   await page.locator('.stop .results button', { hasText: 'Paris' }).click();
   await page.fill('#night-n0', await day(page, 8));
+  await page.click('[data-key="wash:yes"]');
   await page.reload();
   await page.waitForSelector('.form');
   assert.equal(await page.inputValue('#name'), 'Europe', 'the new name');
   assert.match(await page.locator('.stop .picked').innerText(), /^Paris/, 'the stop');
   assert.equal(await page.inputValue('#night-n0'), await day(page, 8), 'and its night');
+  assert.equal(await page.locator('[data-key="wash:yes"]').getAttribute('aria-pressed'), 'true', 'and Laundry there');
   await page.click('text=Save');
   await page.waitForSelector('.pass h1');
   assert.equal(await page.locator('.pass h1').innerText(), 'EUROPE');
+  assert.equal(await page.evaluate(() => { const { store } = window.carryOn; return store.doc.trips[location.hash.split('/')[2]].set.laundry.v; }), true);
   assert.match(await page.locator('.pass .sub').innerText(), /^London.* → Paris/);
   // Saved, it goes: Edit again and a reload show the trip as saved.
   await page.click('[title="Edit this trip"]');
@@ -1679,9 +1682,10 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
-// ================= Counts by the day, every day =================
+// ================= Counts by the day: every day, and laundry there or not =================
 // Contact lenses and dog food run out: One for each day, every day, in How many, counts them for every day of the
-// trip, past the laundry limit socks stop at.
+// trip, past the laundry limit socks stop at. A trip with no laundry there (Laundry there: No) counts everything by the
+// day for every day.
 {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
@@ -1719,6 +1723,35 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await row(page, 'Contact lenses').locator('.name').innerText(), 'Contact lenses ×7');
   assert.equal(await row(page, 'Contact lenses').locator('.tick').getAttribute('aria-checked'), 'true', 'fewer is still packed');
   await fits(page, 'the trip with things every day');
+  // No laundry there: socks and lenses for every day, unticked as they need more now, and the row says why.
+  await tickRow(page, 'Socks');
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('#washLabel');
+  const wash = () => page.locator('.seg[aria-labelledby="washLabel"] button[aria-pressed="true"]').innerText();
+  assert.equal(await wash(), 'Auto');
+  assert.equal(await page.locator('#washHelp').innerText(), 'Auto or Yes: socks and the like stop at 7 days, for laundry after that, as Settings says. No: one for every day.');
+  await page.click('[data-key="wash:no"]');
+  assert.equal(await wash(), 'No');
+  await page.click('text=Save');
+  await page.waitForSelector('.pass h1');
+  await until(async () => /need more now \(×10\), so they’re unticked\.$/.test(await page.locator('#toast span').innerText().catch(() => '')), 'the toast');
+  assert.match(await page.locator('#toast span').innerText(), /^(Contact lenses and Socks|Socks and Contact lenses) need more now/);
+  assert.equal(await row(page, 'Socks').locator('.name').innerText(), 'Socks ×10');
+  assert.match(await row(page, 'Socks').innerText(), /One a day, every day: no laundry there/);
+  assert.doesNotMatch(await row(page, 'Socks').innerText(), /laundry after that/);
+  assert.equal(await row(page, 'Socks').locator('.tick').getAttribute('aria-checked'), 'false');
+  // Kept, and planned again it's the same.
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('#washLabel');
+  assert.equal(await wash(), 'No');
+  await page.click('text=Plan another like this');
+  await page.waitForSelector('#washLabel');
+  assert.equal(await wash(), 'No', 'Plan another like this: as this one');
+  // A new trip starts on Auto.
+  await page.goto(base + '#/new');
+  await page.waitForSelector('#washLabel');
+  assert.equal(await wash(), 'Auto');
+  await fits(page, 'Plan a trip with Laundry there');
   await ctx.close();
 }
 
@@ -3078,9 +3111,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.fill('#end', await day(page, 33));
   await page.locator('.form .seg button', { hasText: 'Train' }).click();
   await page.locator('.form .chip', { hasText: / Work$/ }).click();
+  await page.click('[data-key="wash:no"]');
   await page.fill('#name', 'Conference');
   const planned = await form();
-  assert.deepEqual(planned.on, ['🚆 Train', '💼 Work']);
+  assert.deepEqual(planned.on, ['🚆 Train', '💼 Work', 'No'], 'Laundry there too');
   await page.evaluate(() => document.getElementById('name').setSelectionRange(4, 4));
   await redraws();
   assert.deepEqual(await form(), planned, 'Plan a trip keeps what was typed');

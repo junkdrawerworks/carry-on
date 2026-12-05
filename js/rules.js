@@ -49,6 +49,10 @@ export const sameHome = (a, b) => a === b || ONE_HOME.some(g => g.includes(a) &&
 const FAHRENHEIT = ['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'PW', 'FM', 'MH', 'KY', 'LR'];
 export const units = doc => M.pref(doc, 'units', '') || (FAHRENHEIT.includes(home(doc)) ? 'F' : 'C');
 export const laundry = doc => M.pref(doc, 'laundry', 7);
+// Laundry there, on a trip: its key in the trip's set (model.js), true for Yes, false for No, none or null for Auto. No
+// counts what comes by the day for every day of the trip; Yes and Auto stop at the laundry limit, as before. A copy of
+// Carry On from before it keeps it, as a condition nothing names.
+export const WASH = 'laundry';
 
 // "Thu, Fri and Sat"; more than three days becomes "on 5 days". Days more than a week apart have their dates, as
 // a weekday alone could be either of two: "Mon 2 and Mon 9".
@@ -239,7 +243,7 @@ export function conditions(doc, trip) {
   const on = { ...auto };
   for (const [k, m] of Object.entries(trip.set || {})) {
     // An occasion deleted since is off, though it was picked: what came only for it stays home.
-    if (m.v === null || m.v === undefined || M.TRAVEL.includes(k) || goneOccasion(doc, k)) continue;
+    if (m.v === null || m.v === undefined || M.TRAVEL.includes(k) || k === WASH || goneOccasion(doc, k)) continue;
     on[k] = !!m.v;
     if (m.v && auto[k] !== true) why[k] = BY_KEY[k] ? 'You turned this on' : condInfo(doc, k)?.name || '';
   }
@@ -257,8 +261,9 @@ export function passes(rule, on) {
 
 export const days = trip => nights(trip.start, trip.end) + 1;
 // Whether a thing by the day comes for every day of the trip, past the laundry limit: one that runs out (contact
-// lenses, dog food: My list's every day).
-const everyDay = (trip, item) => !!item.every?.v;
+// lenses, dog food: My list's every day), or any on a trip with no laundry there.
+const noWash = trip => trip.set?.[WASH]?.v === false;
+const everyDay = (trip, item) => !!item.every?.v || noWash(trip);
 // One, two or three for each day, up to the laundry limit's days: two a day for a week is 14. Every day, for every day
 // of the trip: one a day for a month is 31.
 export const qtyOf = (doc, trip, item) => (item.per === 'day' ? (everyDay(trip, item) ? days(trip) : Math.min(days(trip), laundry(doc))) * (item.qty || 1) : item.qty || 1);
@@ -298,7 +303,8 @@ export function whyNot(doc, rule, res) {
 //   morning: going, with everything in the bags packed, how many of the last things out the door and the jobs
 //   before leaving the house are still to do; otherwise 0.
 // A row: { id, name, note, qty, daily (how many a day, for one by the day), capped (stopped at the laundry limit), every
-//   (by the day, every day of the trip),
+//   (by the day, every day of the trip, as My list says), nowash (by the day for every day, past the laundry limit, as
+//   the trip has no laundry there),
 //   hits: [condition keys], key: the mark key, done, short? (see shortOf), extra?, gone?, deleted? (coming home:
 //   packed going, deleted from My list since), last? and goes (the bag it goes in) for one packed last }
 export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪', kind: 'bag', when: [], unless: [], note: 'Still in use the night before: pack these on the way out.', order: 1e9 };
@@ -348,7 +354,8 @@ export function plan(doc, trip, mode = 'go') {
     }
     if (mode === 'back' && anyPacked && !packed) continue;
     put(bag, {
-      id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && everyDay(trip, it),
+      id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && !!it.every?.v,
+      nowash: it.per === 'day' && !it.every?.v && noWash(trip) && days(trip) > laundry(doc),
       hits: res.hits, key: (mode === 'go' ? 'p:' : 'r:') + it.id,
       added: p === 'add', moved: bag !== home, packedOnly: (!res.ok || !bagIn) && p !== 'add',
     });
@@ -369,7 +376,7 @@ export function plan(doc, trip, mode = 'go') {
     deleted.sort((a, b) => rank(a) - rank(b) || a.order - b.order || a.name.localeCompare(b.name));
     for (const it of deleted) {
       groupOf(bagFor(mv(it.id)) || bagFor(it.bag) || fallback).rows.push({
-        id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && everyDay(trip, it),
+        id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && !!it.every?.v,
         hits: [], key: 'r:' + it.id, deleted: true,
       });
     }

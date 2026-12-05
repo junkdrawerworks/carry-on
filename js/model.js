@@ -25,7 +25,8 @@
 //           from before it drops it when it reads a trip, and the dates of a trip it saves count as changed when the
 //           trip did, as everywhere before.
 //   set     condition key → { v: true | false | null, t }. Occasions picked, and anything the person turned on
-//           or off by hand over what the weather and place say (null puts it back to automatic).
+//           or off by hand over what the weather and place say (null puts it back to automatic). And 'laundry',
+//           Laundry there (rules.js WASH): Yes (true), No (false) or Auto (null).
 //   marks   'p:ID' packed (1), 'r:ID' back in the bag coming home (1) or not coming back (2), 'x:ID' 'skip' or
 //           'add' for this trip only, or 'buy' (bought there instead of packed), 'b:ID' the bag it goes in this trip,
 //           'l:ID' packed last this trip (true) or with the rest (false) over what My list says, 'q:ID' how many a

@@ -47,7 +47,7 @@ let draft = null;
 // Without what only works while the page is open: a place search's timer, its abort controller and its draw function.
 // keepDraft() after a change; readDraft(key) gives the kept one for the form with that key, or null; dropDraft().
 const DRAFT = 'carry-on.draft';
-const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless', 'len', 'endAuto'];
+const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless', 'len', 'endAuto', 'wash'];
 function keepDraft() {
   if (!draft) return;
   const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
@@ -1200,6 +1200,7 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
     r.note ? line(null, r.note) : null,
     why.length ? line('why', why.flatMap((w, i) => (i ? [' · ', ...w] : w))) : null,
     going && r.capped ? line('why', `${cap(perDay(r.daily))} a day, up to ${R.laundry(doc()) * r.daily}: laundry after that`) : null,
+    going && r.nowash ? line('why', `${cap(perDay(r.daily))} a day, every day: no laundry there`) : null,
     // Ticked for fewer (on another phone, before the trip got longer here): how many went in, and how many now.
     going && r.short ? line('why', `${r.short} packed, ${r.qty} now`) : null,
     going && r.packedOnly ? line('why', 'Packed, though the trip no longer calls for it') : null,
@@ -1625,9 +1626,12 @@ function tripForm(t, again = false) {
     draft = { key, main: {}, err: '', stops, stops0: editing ? stops.map(s => ({ ...s })) : [], n: stops.length, dates0: editing ? [t.start, t.end] : null, ...(again ? { len: D.nights(t.start, t.end), endAuto: true } : {}) };
   }
   const dr = draft;
+  // Laundry there: 'auto', 'yes' or 'no'. Going again, as last time.
+  const washOf = v => (v === true ? 'yes' : v === false ? 'no' : 'auto');
   const st = {
     place: t?.place || null, start: editing ? t.start : '', end: editing ? t.end : '', travel: t?.travel || 'fly', name: t?.name || '',
     tags: new Set(Object.entries(t?.set || {}).filter(([k, m]) => m.v === true && doc().tags[k]).map(([k]) => k)),
+    wash: washOf(t?.set?.[R.WASH]?.v),
   };
   for (const k of Object.keys(st)) if (k in dr) st[k] = dr[k];
   const errBox = h('p', { class: 'err', role: 'alert' }, dr.err);
@@ -1739,6 +1743,9 @@ function tripForm(t, again = false) {
         const was = !!d.trips[id]?.set?.[g.id]?.v, now = st.tags.has(g.id);
         if (was !== now) next = M.setCond(next, id, g.id, now ? true : null);
       }
+      // Laundry there, saved only when it changes, with its own time; No counts things by the day for every day.
+      const wash = st.wash === 'yes' ? true : st.wash === 'no' ? false : null;
+      if (wash !== (d.trips[id]?.set?.[R.WASH]?.v ?? null)) next = M.setCond(next, id, R.WASH, wash);
       if (moved) next = M.clearWx(next, id);
       for (const s of put) next = M.putStop(next, id, { id: s.id || undefined, place: s.place, from: s.from });
       for (const sid of off) next = M.removeStop(next, id, sid);
@@ -1793,6 +1800,13 @@ function tripForm(t, again = false) {
           return b;
         })),
         h('small', { class: 'muted' }, 'Just for that trip. Tap any to bring it again.')) : null,
+      // Laundry there or not: with none, what comes by the day comes for every day, past the laundry limit.
+      h('div', { class: 'field' }, h('span', { class: 'label', id: 'washLabel' }, 'Laundry there'),
+        h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'washLabel', 'aria-describedby': 'washHelp' }, [['auto', 'Auto'], ['yes', 'Yes'], ['no', 'No']].map(([k, label]) => {
+          const b = h('button', { type: 'button', 'data-key': 'wash:' + k, 'aria-pressed': String(st.wash === k), onclick: () => { set('wash', k); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); } }, label);
+          return b;
+        })),
+        h('small', { id: 'washHelp', class: 'muted' }, `Auto or Yes: socks and the like stop at ${plural(R.laundry(doc()), 'day')}, for laundry after that, as Settings says. No: one for every day.`)),
       h('div', { class: 'field' }, h('label', { for: 'name' }, 'Name it ', h('span', { class: 'muted' }, '(if you like)')), nameIn),
       errBox,
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary big', onclick: save }, editing ? 'Save' : 'Make my list'))),
