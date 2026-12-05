@@ -285,6 +285,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.locator('.auto-list li', { hasText: 'Rain' }).locator('button', { hasText: 'No' }).click();
   await page.evaluate(() => document.getElementById('sheet').scrollBy(0, 2000));
   await closeSheet(page);
+  await drawn(page); // its switches show at once, and the trip is drawn just after
   names = await rowsText(page);
   assert.ok(!names.includes('Umbrella') && !names.includes('Rain jacket'), 'no rain gear once rain is off');
   // An occasion added from the same sheet, which opens at its top, not where it was last scrolled to.
@@ -293,6 +294,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await page.evaluate(() => document.getElementById('sheet').scrollTop), 0, 'a sheet opens at its top');
   await page.locator('.sheet .chip', { hasText: /Working out$/ }).click();
   await closeSheet(page);
+  await drawn(page);
   assert.ok((await rowsText(page)).includes('Workout clothes'));
 
   // Someone's home this time: no jobs before leaving. The sheet has no stray words in it.
