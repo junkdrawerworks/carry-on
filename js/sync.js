@@ -44,7 +44,8 @@ let status = 'off', note = '', busy = null, again = false, client = null, gisLoa
 // Goes up whenever saving stops (Stop, Erase, or either in another tab), so a sync already under way then
 // leaves Drive and this device alone instead of putting back what it read before.
 let gen = 0;
-// watchers: { f, alive } for each bit of page that shows the status, kept while alive() says it's still on the page.
+// watchers: { f, alive, clock } for each bit of page that shows the status, kept while alive() says it's still on the
+// page. clock: it shows how long ago the last sync was, too (the cloud's words, the card's "Last synced").
 const ups = [], watchers = [];
 
 const saveSt = () => put(KS, st);
@@ -61,10 +62,11 @@ const unwatch = w => { const i = watchers.indexOf(w); if (i >= 0) watchers.splic
 // Lets go of the bits of page that have gone (a Settings screen drawn again holds a new card), so they don't pile up,
 // each holding its old screen, while nothing calls setStatus (with Drive off, say).
 const sweep = () => { for (const w of [...watchers]) { let on = false; try { on = w.alive(); } catch { /* gone */ } if (!on) unwatch(w); } };
+const tell = w => { try { if (w.f(status) === false) unwatch(w); } catch { unwatch(w); } };
 function setStatus(s, n = '') {
   status = s; note = n;
   sweep();
-  for (const w of [...watchers]) { try { if (w.f(status) === false) unwatch(w); } catch { unwatch(w); } }
+  for (const w of [...watchers]) tell(w);
 }
 
 async function api(method, path, body, type, t = tok) {
@@ -311,7 +313,7 @@ function chip(btn) {
     btn.dataset.s = status;
     btn.title = title();
     btn.setAttribute('aria-label', title());
-  });
+  }, undefined, true);
 }
 
 // The settings card: turn it on, see where it's saving, sync now, or stop. bring: opened to bring a list from Drive.
@@ -327,9 +329,12 @@ function card(host, { bring = false } = {}) {
       : status === 'error' ? ''
         : status === 'offline' || status === 'wait' ? esc(note)
           : st.last ? `Last synced ${ago(st.last)}.` : '';
+  // Drawn only when what it says has changed, and a button that had the focus has it again, so the minute's look at
+  // the clock (below) doesn't take the focus away.
+  let drawn = '';
   function draw() {
     if (!host.isConnected) return false; // the screen it was on has gone
-    host.innerHTML = st.on
+    const html = st.on
       ? `<h2>Saved to Google Drive</h2>
         <p>Your list and trips are saved to <b>${esc(st.email || 'your Google Drive')}</b>, in a folder called “Carry On”, and show up on every device where you turn this on. ${line()}</p>
         ${status === 'error' && note ? `<p class="err">${esc(note)}</p>` : ''}
@@ -339,6 +344,11 @@ function card(host, { bring = false } = {}) {
         <p>${bring ? 'Sign in with the Google account your Carry On list is saved in. Carry On looks in its own “Carry On” folder there' : 'Keep your list and trips in your own Google Drive and they’ll be the same on every phone and computer where you turn this on, ticks included. They go in a “Carry On” folder'}, and the junkdrawer.works projects can’t see anything else in your Drive. <a href="https://junkdrawer.works/privacy.html">Privacy</a></p>
         ${note ? `<p class="err">${esc(note)}</p>` : ''}
         <div class="row"><button class="btn primary" type="button" data-a="on">Save to Google Drive</button></div>`;
+    if (html === drawn) return;
+    drawn = html;
+    const had = host.contains(document.activeElement) ? document.activeElement.dataset.a : '';
+    host.innerHTML = html;
+    if (had) host.querySelector(`button[data-a="${had}"]:not([disabled])`)?.focus({ preventScroll: true });
     host.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'on') start();
@@ -347,9 +357,9 @@ function card(host, { bring = false } = {}) {
       else { armed = false; stop(); }
     }));
   }
-  watch(draw, () => host.isConnected);
+  watch(draw, () => host.isConnected, true);
 }
-function watch(f, alive = () => true) { sweep(); watchers.push({ f, alive }); f(status); }
+function watch(f, alive = () => true, clock = false) { sweep(); watchers.push({ f, alive, clock }); f(status); }
 
 // The page saved something: send it along shortly.
 function changed() {
@@ -387,6 +397,12 @@ if (CLIENT_ID) {
   // The connection back: what waited goes to Drive now, not at the next five-minute try.
   window.addEventListener('online', () => { if (st.on) { if (live()) sync(); else setStatus('tap'); } });
   setInterval(() => { if (!document.hidden && st.on) { if (live()) sync(); else setStatus('tap'); } }, 5 * 60000);
+  // "Synced just now" is worked out when a sync ends, so once a minute what shows how long ago is worked out again.
+  setInterval(() => {
+    if (document.hidden || !st.on || status !== 'ok') return;
+    sweep();
+    for (const w of watchers.filter(x => x.clock)) tell(w);
+  }, 60000);
   window.addEventListener('storage', e => { // another tab signed in, stopped, or synced
     if (e.key === KS || e.key === KT) {
       st = { ...fresh(), ...(get(KS) || {}) };

@@ -3857,6 +3857,31 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Google Drive's "Last synced" keeps up with the clock =================
+// How long ago the last sync was, on the cloud and the card, is worked out again each minute, not only when a sync
+// ends, so it doesn't say "just now" for minutes; and the card drawn again keeps the focus where it was.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  await page.clock.install();
+  await page.reload();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => /Last synced just now\./.test(await page.locator('.drive p').first().innerText()), 'synced just now');
+  assert.equal(await page.locator('#cloud').getAttribute('title'), 'Synced with Google Drive just now. Tap to sync now.');
+  await page.locator('.drive [data-a="now"]').focus();
+  const asked = g.calls.length;
+  await page.clock.fastForward('03:00');
+  const said = 'Synced with Google Drive 3 min ago. Tap to sync now.';
+  await until(async () => (await page.locator('#cloud').getAttribute('title')) === said, 'the cloud’s 3 min ago');
+  assert.equal(await page.locator('#cloud').getAttribute('aria-label'), said);
+  assert.match(await page.locator('.drive p').first().innerText(), /Last synced 3 min ago\.$/, 'and the card’s');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'now', 'the focus stays on Sync now');
+  assert.equal(g.calls.length, asked, 'with nothing asked of Drive');
+  await ctx.close();
+}
+
 // ================= Settings drawn again and again, with Google Drive off =================
 // Each drawing of Settings watches Google Drive's status for its card and its Erase line. Those of a screen that has
 // gone are let go, rather than piling up, each holding its old screen, while nothing changes the status.
