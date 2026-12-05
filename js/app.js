@@ -138,10 +138,14 @@ function render() {
   if (moved) {
     current = screen;
     const at = page === '' || page === 'list' ? history.state?.n || '' : '';
-    window.scrollTo(0, scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : placeYs.get(at) ?? 0);
+    // From Trips' Used up line: its list just under the top bar, with the focus on its heading.
+    const used = page === 'trip' && toUsed === decodeURIComponent(id) ? main.querySelector('.used-up h2') : null;
+    toUsed = '';
+    window.scrollTo(0, used ? used.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 12
+      : scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : placeYs.get(at) ?? 0);
     tripY = pageY = scrollY;
     shownAt = at;
-    (h1 || main).focus({ preventScroll: true });
+    (used || h1 || main).focus({ preventScroll: true });
   }
   else if (onTitle) h1?.focus({ preventScroll: true });
   const back = key ? byKey(main, key) : fid ? main.querySelector('#' + CSS.escape(fid)) : null;
@@ -403,12 +407,17 @@ function yourTrips() {
 
 // ---------- trips ----------
 
+// Set by Trips' Used up line: the trip it opens goes to its Used up list rather than its top, once.
+let toUsed = '';
 function homeView() {
   const t0 = today();
   const all = M.trips(doc());
   const coming = all.filter(t => t.end >= t0).sort((a, b) => a.start.localeCompare(b.start));
   const past = all.filter(t => t.end < t0).sort((a, b) => b.start.localeCompare(a.start));
   for (const t of coming) maybeWeather(t);
+  // Under the latest trip that's over, what it used up that isn't got yet: "Used up: Toothpaste, Poop bags and 4 more",
+  // which opens that list. It goes once everything's got.
+  const restock = R.restock(doc(), t0), left = restock?.left.map(x => x.name) || [];
   return [
     h('div', { class: 'page-head' },
       h('h1', {}, 'Trips'),
@@ -424,7 +433,9 @@ function homeView() {
       h('h2', {}, 'Past trips'),
       h('ul', {}, past.map(t => h('li', {},
         h('a', { href: `#/trip/${t.id}` }, h('b', {}, title(t)), h('span', { class: 'muted' }, D.span(t.start, t.end, t0.slice(0, 4)))),
-        h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'))))) : null,
+        h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'),
+        restock?.trip.id === t.id ? h('a', { class: 'used-line', href: `#/trip/${t.id}`, 'data-key': 'used-line', onclick: () => { toUsed = t.id; } },
+          h('b', {}, 'Used up: '), left.length > 3 ? `${left.slice(0, 2).join(', ')} and ${left.length - 2} more` : andList(left)) : null)))) : null,
     lately(M.deletedLately(doc()).filter(d => d.kind === 'trip'), 'deleted:trips', 'Deleted in the last 30 days. Each comes back as it was, ticks and all.'),
   ];
 }
@@ -895,21 +906,25 @@ function saveCalendar(t) {
 }
 
 // The list as it shows, Going or Coming home, as a plain checklist by bag (share.js listText), to paste into Messages,
-// Keep or Notes. Where the browser won't copy (the one-file copy, inside another page), it shows in a box to copy.
+// Keep or Notes.
 function copyText(t, mode) {
-  const text = listText(`${title(t)} · ${D.span(t.start, t.end, today().slice(0, 4))}${mode === 'back' ? ' · coming home' : ''}`, R.textGroups(doc(), t, mode));
+  copyOut(listText(`${title(t)} · ${D.span(t.start, t.end, today().slice(0, 4))}${mode === 'back' ? ' · coming home' : ''}`, R.textGroups(doc(), t, mode)));
+}
+// Text on the clipboard, said with a toast. Where the browser won't copy (the one-file copy, inside another page), it
+// shows in a box to copy. heading: the box's sheet's; where: where to paste it.
+function copyOut(text, { heading = 'Your list as text', where = 'Messages, Keep or Notes' } = {}) {
   // All of it selected as it opens, which scrolls the box to its end, so it's put back to its top: the trip's name.
   const show = () => {
     let box;
-    sheet('Your list as text', () => [
-      h('p', { class: 'muted small' }, 'It’s all selected: copy it, then paste it into Messages, Keep or Notes.'),
-      box = h('textarea', { class: 'as-text', rows: 12, readonly: true, autofocus: true, value: text, 'aria-label': 'Your list as text', onfocus: e => { e.target.select(); e.target.scrollTop = 0; } }),
+    sheet(heading, () => [
+      h('p', { class: 'muted small' }, `It’s all selected: copy it, then paste it into ${where}.`),
+      box = h('textarea', { class: 'as-text', rows: 12, readonly: true, autofocus: true, value: text, 'aria-label': heading, onfocus: e => { e.target.select(); e.target.scrollTop = 0; } }),
     ], { wide: true });
     box.scrollTop = 0;
     requestAnimationFrame(() => { box.scrollTop = 0; });
   };
   if (!navigator.clipboard?.writeText) { show(); return; }
-  navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it into Messages, Keep or Notes.'), show);
+  navigator.clipboard.writeText(text).then(() => toast(`Copied. Paste it into ${where}.`), show);
 }
 
 // Where something put back on the list landed, said since it's usually off screen: "Sunscreen is on the list, in the
@@ -977,13 +992,16 @@ function gotRow(t, x, kind, under, end = null) {
   return h('li', { class: 'row got-row' + (x.got ? ' done' : '') }, onTap(tick, toggle), end);
 }
 
-// A trip that's over: what it used up (Not bringing it back, coming home), to buy before the next one.
+// A trip that's over: what it used up (Not bringing it back, coming home), to buy before the next one, each ticked as
+// it's got, and what isn't got yet to copy for Keep or Notes: "☐ Toothpaste".
 function usedUpList(t) {
   const list = t.end < today() ? R.usedUp(doc(), t) : [];
   if (!list.length) return null;
-  return h('section', { class: 'aside' },
-    h('h2', {}, 'Used up: buy more before next time'),
-    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'used', `${x.bag.icon} ${x.bag.name}`))));
+  const left = list.filter(x => !x.got);
+  return h('section', { class: 'aside used-up' },
+    h('h2', { tabindex: '-1' }, 'Used up: buy more before next time'),
+    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'used', `${x.bag.icon} ${x.bag.name}`))),
+    left.length ? h('button', { type: 'button', class: 'btn small copy-used', 'data-key': 'copy-used', onclick: () => copyOut(`Used up on ${title(t)}, to buy before next time\n\n${left.map(x => `☐ ${x.name}\n`).join('')}`, { heading: 'Used up, as text', where: 'Keep or Notes' }) }, 'Copy the list') : null);
 }
 
 // Packing keeps both hands busy, and a phone that locks itself between ticks wants Face ID or a passcode for the

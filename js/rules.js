@@ -502,6 +502,14 @@ export function usedUp(doc, trip) {
   return M.bags(doc).filter(b => b.kind === 'bag').flatMap(b => M.items(doc, b.id).filter(x => marks['r:' + x.id]?.v === 2).map(x => ({ id: x.id, name: x.name, bag: b, got: gotUsed(trip, x.id) })));
 }
 
+// What's still to buy again: the latest trip that's over with anything used up, and what of that isn't got yet, while
+// some of it isn't. Trips shows it under that trip. { trip, left: [as usedUp] } or null.
+export function restock(doc, t0 = today()) {
+  const t = M.trips(doc).filter(x => x.end < t0).sort((a, b) => b.start.localeCompare(a.start) || b.end.localeCompare(a.end) || a.id.localeCompare(b.id)).find(x => usedUp(doc, x).length);
+  const left = t ? usedUp(doc, t).filter(x => !x.got) : [];
+  return left.length ? { trip: t, left } : null;
+}
+
 // Ticks on too few: the mark keys of things ticked going whose count is higher in after than in before (a longer
 // trip, a higher laundry limit, a higher How many), so the tick stands for fewer than the list now asks for.
 export function grown(before, after, tripId) {

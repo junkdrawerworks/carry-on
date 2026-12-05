@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -1019,6 +1019,26 @@ test('got it: one tick for To buy there and Used up, each counting it once it we
     assert.deepEqual(used(m), [['Toothpaste', true], ['Toothbrush', true]]);
     assert.equal(m.trips.t1.marks['p:s-clothes-belt'].v, 1);
   }
+});
+
+test('what’s still to buy again: the latest trip that’s over with anything used up, till all of it is got', () => {
+  const t0 = '2026-12-05';
+  let d = starter();
+  const past = (x, id, start, end) => M.putTrip(x, { id, start, end, travel: 'fly', place: LISBON });
+  d = past(past(past(d, 'old', '2026-10-01', '2026-10-05'), 'last', '2026-11-20', '2026-11-25'), 'soon', '2026-12-10', '2026-12-12');
+  d = M.putTrip(d, { id: 'now', start: '2026-12-01', end: '2026-12-08', travel: 'fly' });
+  assert.equal(restock(d, t0), null, 'nothing used up');
+  d = M.mark(M.mark(d, 'old', 'r:s-liquids-toothpaste', 2), 'now', 'r:s-liquids-shampoo-and-conditioner', 2);
+  assert.equal(restock(d, t0).trip.id, 'old', 'the latest trip that’s over with anything used up; not one under way');
+  d = M.mark(M.mark(d, 'last', 'r:s-toiletries-toothbrush', 2), 'last', 'r:s-clothes-socks', 2);
+  const r = restock(d, t0);
+  assert.deepEqual([r.trip.id, r.left.map(x => x.name)], ['last', ['Toothbrush', 'Socks']]);
+  later();
+  d = M.mark(d, 'last', 'g:s-toiletries-toothbrush', 1);
+  assert.deepEqual(restock(d, t0).left.map(x => x.name), ['Socks']);
+  later();
+  d = M.mark(d, 'last', 'g:s-clothes-socks', 1);
+  assert.equal(restock(d, t0), null, 'all got: none, though an older trip has some left');
 });
 
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {

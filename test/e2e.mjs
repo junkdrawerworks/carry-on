@@ -4175,9 +4175,11 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
 // ================= Buy it there, and what a trip used up =================
 // From a thing's ⋯, Buy it there moves it to a short list at the foot of the trip that isn't packing; Pack it puts it
-// back. A trip that's over lists what it used up, coming home, to buy before next time.
+// back. A trip that's over lists what it used up, coming home, to buy before next time, ticked off as it's got, and
+// Trips says so under it till everything's got.
 {
   const { ctx, page } = await phone();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
   const said = () => page.locator('#toast span').innerText();
@@ -4292,6 +4294,23 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await gotTick('Toothpaste').getAttribute('aria-checked'), 'true');
   assert.equal(await used.locator('li.row.done').count(), 1);
   assert.equal(await page.evaluate(() => window.carryOn.store.doc.trips.past1.marks['g:s-liquids-toothpaste'].v), 1);
+  // What isn't got yet, copied for Keep or Notes.
+  await page.click('main >> text=Copy the list');
+  await until(async () => (await page.locator('#toast span').innerText().catch(() => '')) === 'Copied. Paste it into Keep or Notes.', 'the toast');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Used up on Denver, to buy before next time\n\n☐ Shoes\n');
+  // On Trips, under it, while something's left to get; it opens the list, its heading under the top bar.
+  await page.goto(base + '#/');
+  const line = page.locator('.past li', { hasText: 'Denver' }).locator('.used-line');
+  assert.equal(await line.innerText(), 'Used up: Shoes');
+  await fits(page, 'Trips with what a trip used up');
+  await line.click();
+  await page.waitForSelector('.pass h1');
+  assert.deepEqual(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [document.activeElement.textContent, r.top >= document.querySelector('.bar').offsetHeight && r.bottom <= innerHeight, scrollY > 0]; }), ['Used up: buy more before next time', true, true], 'the focus on its heading, in view');
+  await used.getByRole('checkbox', { name: 'Got it, Shoes' }).click();
+  await drawn(page);
+  assert.equal(await page.locator('main >> text=Copy the list').count(), 0, 'nothing left to copy');
+  await page.goto(base + '#/');
+  assert.equal(await line.count(), 0, 'all got: the line goes');
   await ctx.close();
 }
 

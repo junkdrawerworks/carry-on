@@ -291,6 +291,10 @@ main > h1 + .card { margin-top: 14px; }
 .past li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
 .past li > a:first-child { flex: 1; display: grid; min-width: 0; padding: 10px 2px; text-decoration: none; overflow-wrap: anywhere; }
 .past .again { font-size: 14px; font-weight: 650; color: var(--accent-text); text-decoration: none; padding: 12px 8px; white-space: nowrap; }
+/* Under the latest trip that's over: what it used up and isn't got yet, a line of its own that opens that list. */
+.past li:has(.used-line) { flex-wrap: wrap; }
+.past .used-line { flex: 1 0 100%; margin-top: -8px; padding: 0 2px 10px; font-size: 14px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.past .used-line b { color: var(--accent-text); font-weight: 650; }
 
 /* ---------- one trip: the boarding pass ---------- */
 /* Under it, a stop outside the trip's dates. */
@@ -462,6 +466,7 @@ main > h1 + .card { margin-top: 14px; }
 .aside .left-row:not(:has(.btn)) { padding-right: 14px; }
 /* To buy there and Used up: a tick for got it, then Pack it. */
 .got-row > .btn { flex: none; margin-right: 12px; }
+.copy-used { margin-top: 8px; }
 .left { margin-top: 18px; border-top: 1px solid var(--line); }
 .left-title { font-size: 18px; color: var(--muted); }
 .left-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 14px 2px; border: 0; background: none; text-align: left; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
