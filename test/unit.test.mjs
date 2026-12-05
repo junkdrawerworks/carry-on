@@ -1745,6 +1745,19 @@ test('adding a list skips what’s already on it, in whichever bag, and adding i
   assert.equal(M.canon(M.addList(added, mine)), M.canon(added));
 });
 
+test('what adding a list leaves as you have it: the things on your list already, by name, a job among jobs', () => {
+  const doc = starter();
+  const mine = parsePaste('Toiletries:\n- Toothbrush\n- Retainer\nTech:\n- phone charger\n- Camera\nLeaving the house:\n- Water the plants\n- Feed the cat');
+  assert.deepEqual(M.alreadyOn(doc, mine).map(x => x.name), ['Toothbrush', 'phone charger', 'Water the plants']);
+  // Just what addList leaves: everything else comes in.
+  const added = M.addList(doc, mine), fresh = M.items(added).filter(x => !M.items(doc).some(y => y.id === x.id)).map(x => x.name);
+  assert.deepEqual(fresh.sort(), ['Camera', 'Feed the cat', 'Retainer']);
+  assert.equal(M.alreadyOn(added, mine).length, mine.items.length, 'added, it’s all on the list');
+  // A job isn't a thing to pack, nor a thing a job.
+  assert.deepEqual(M.alreadyOn(doc, parsePaste('Water the plants')), []);
+  assert.deepEqual(M.alreadyOn(doc, parsePaste('Leaving the house:\n- Toothbrush')), []);
+});
+
 test('a list of jobs taken off on purpose is told from an untouched starter one a list of your own took the place of', () => {
   const pasted = parsePaste('Toiletries:\n- Toothbrush');
   // The starter list, then a pasted list used instead: the starter's jobs went, but not on purpose.

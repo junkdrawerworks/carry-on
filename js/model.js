@@ -711,6 +711,14 @@ export function addList(doc, list) {
   return next;
 }
 
+// What addList leaves as it is because the list has it already: the things (and jobs) coming in with the name of one
+// here, a job among jobs of the same kind, in the order they come. [the incoming thing]
+export function alreadyOn(doc, list) {
+  const fresh = listDoc(list, 0);
+  const here = new Set(items(doc).map(x => doc.bags[x.bag].kind + ' ' + norm(x.name)));
+  return Object.values(fresh.bags).sort(byOrder).flatMap(b => Object.values(fresh.items).filter(x => x.bag === b.id && here.has(b.kind + ' ' + norm(x.name))).sort(byOrder));
+}
+
 // What a shared link or a backup of the list holds: the bags, things and occasions, in order.
 export function listOf(doc) {
   const bs = bags(doc), ids = new Set(bs.map(b => b.id));

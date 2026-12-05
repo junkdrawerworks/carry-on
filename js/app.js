@@ -1764,19 +1764,33 @@ function guessLine(list) {
   return h('p', { class: 'muted small' }, `First guesses: ${parts.slice(0, 6).join(' · ')}${more > 0 ? ` · ${more} more` : ''}. Change any of them in My list.`);
 }
 
-// What adding a list brought in: "Added 3 things: Retainer, Camera, Feed the cat.", "Added 1 bag and 4 things."
+// What adding a list brought in: "Added 2 things and 1 job (into Leaving the house): Retainer, Camera, Feed the
+// cat.", "Added 4 bags, 1 list of jobs, 83 things, 19 jobs (14 of them into Leaving the house) and 3 occasions."
+// Jobs are counted as jobs, and where some went into a list of jobs of yours, it says which.
 function added(was, now) {
   const fresh = (coll, list) => list.filter(x => !was[coll][x.id] || M.gone(was[coll][x.id]));
   const bs = fresh('bags', M.bags(now)), its = fresh('items', M.items(now)), gs = fresh('tags', M.tags(now));
-  const jobs = bs.filter(b => b.kind !== 'bag').length;
+  const lists = bs.filter(b => b.kind !== 'bag').length;
+  const jobs = its.filter(x => now.bags[x.bag]?.kind !== 'bag'), things = its.length - jobs.length;
+  const yours = jobs.filter(x => !bs.some(b => b.id === x.bag)), into = [...new Set(yours.map(x => now.bags[x.bag].name))];
+  const where = !yours.length ? '' : ` (${yours.length === jobs.length ? (jobs.length > 1 ? 'all ' : '') : `${yours.length} of them `}into ${andList(into)})`;
+  const counts = list => list.filter(([k]) => k).map(([k, one, many]) => plural(k, one, many) + (one === 'job' ? where : ''));
   if (!bs.length && !gs.length) {
     if (!its.length) return 'Nothing new: it’s all on your list already.';
     const n = its.map(x => x.name);
-    return `Added ${plural(n.length, 'thing')}: ${n.length > 3 ? `${n.slice(0, 2).join(', ')} and ${n.length - 2} more` : n.join(', ')}.`;
+    return `Added ${andList(counts([[things, 'thing'], [jobs.length, 'job']]))}: ${n.length > 3 ? `${n.slice(0, 2).join(', ')} and ${n.length - 2} more` : n.join(', ')}.`;
   }
-  const parts = [[bs.length - jobs, 'bag'], [jobs, 'list of jobs', 'lists of jobs'], [its.length, 'thing'], [gs.length, 'occasion']]
-    .filter(([k]) => k).map(([k, one, many]) => plural(k, one, many));
-  return `Added ${andList(parts)}.`;
+  return `Added ${andList(counts([[bs.length - lists, 'bag'], [lists, 'list of jobs', 'lists of jobs'], [things, 'thing'], [jobs.length, 'job'], [gs.length, 'occasion']]))}.`;
+}
+
+// The things coming in that are on your list already, which adding leaves as you have them: "4 are on your list
+// already and stay as you have them: Shampoo and conditioner, Toothpaste, Sunscreen and Pain reliever."
+function alreadySaid(list) {
+  const all = M.alreadyOn(doc(), list), on = [...new Set(all.map(x => x.name))], n = on.length;
+  if (!n) return null;
+  if (all.length === list.items.length) return 'It’s all on your list already, and stays as you have it.';
+  const names = n > 4 ? `${on.slice(0, 3).join(', ')} and ${n - 3} more` : andList(on);
+  return n === 1 ? `${names} is on your list already and stays as you have it.` : `${n} are on your list already and stay as you have them: ${names}.`;
 }
 
 // A list from a link, its code kept beside where the screen was opened from in this place in the history until it's
@@ -1820,10 +1834,11 @@ function offerList(pasted, title, { back = null, link = false, code = '' } = {})
   };
   const draw = () => sheet(title, close => {
     const list = sorted ? sort.list : pasted;
-    const occasions = list.tags.map(g => g.name);
+    const occasions = list.tags.map(g => g.name), already = has ? alreadySaid(list) : null;
     return [
       link ? h('p', { class: 'muted small' }, 'It becomes your own copy on this phone. Change anything; theirs stays as it is. Their trips don’t come with it.') : null,
       h('p', {}, listSummary(list)),
+      already ? h('p', { class: 'muted small already' }, already) : null,
       // Only when the words can place something.
       sort.placed ? [
         h('label', { class: 'check sort' }, h('input', { type: 'checkbox', 'data-key': 'sort-loose', checked: sorted, onchange: e => { sorted = e.target.checked; draw(); } }),

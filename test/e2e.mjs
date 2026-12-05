@@ -2018,6 +2018,24 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     await page.click('text=Add it to my list');
     await until(async () => (await page.locator('#toast span').innerText()) === said, said);
   }
+  // What's on your list already is named, and stays as you have it; the toast counts jobs as jobs, and says which
+  // list of yours they went into.
+  const theirs = await encodeList({
+    bags: [{ id: 'q1', name: 'Liquids bag', icon: '🧴', kind: 'bag' }, { id: 'q2', name: 'Leaving the house', icon: '🏠', kind: 'leave' }, { id: 'q3', name: 'Rental jobs', icon: '🏨', kind: 'back' }],
+    items: [{ id: 'r1', name: 'Sunscreen', bag: 'q1' }, { id: 'r2', name: 'Toothpaste', bag: 'q1', when: ['cold'] }, { id: 'r3', name: 'Snorkel', bag: 'q1' }, { id: 'r4', name: 'Water the plants', bag: 'q2' }, { id: 'r5', name: 'Feed the cat', bag: 'q2' }, { id: 'r6', name: 'Keys in the lockbox', bag: 'q3' }, { id: 'r7', name: 'Strip the beds', bag: 'q3' }],
+    tags: [],
+  });
+  await page.goto(base + '#list=' + theirs);
+  await until(() => sheetOpen(page), 'the list offer');
+  assert.equal(await page.locator('.sheet .already').innerText(), '3 are on your list already and stay as you have them: Sunscreen, Toothpaste and Water the plants.');
+  await page.click('text=Add it to my list');
+  await until(async () => (await page.locator('#toast span').innerText()).startsWith('Added'), 'the toast');
+  assert.equal(await page.locator('#toast span').innerText(), 'Added 1 list of jobs, 1 thing and 3 jobs (1 of them into Leaving the house).');
+  assert.deepEqual(await page.evaluate(() => Object.values(window.carryOn.store.doc.items).find(x => x.name === 'Toothpaste').when), [], 'Toothpaste as it was');
+  await page.goto(base + '#list=' + theirs);
+  await until(() => sheetOpen(page), 'the list offer');
+  assert.equal(await page.locator('.sheet .already').innerText(), 'It’s all on your list already, and stays as you have it.');
+  await closeSheet(page);
   await ctx.close();
 }
 
