@@ -2150,6 +2150,31 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await bag.locator('.add-row button').click();
   await bag.locator('.rows .name', { hasText: 'Spare battery' }).waitFor();
   assert.equal(await bag.locator('.bag-empty').count(), 0);
+  // A trip with nothing on it says why, with no meter, no "0 of 0 packed", no Hide done, no Going or Coming home and
+  // nothing to copy: first with everything left off, then with every bag deleted.
+  const id = await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, id = M.newId('t');
+    store.apply(d => M.putTrip(d, { id, name: 'Nowhere yet', place: null, start: D.add(D.today(), 5), end: D.add(D.today(), 8), travel: 'fly' }));
+    store.apply(d => M.bags(d).reduce((n, b) => M.mark(n, id, 'x:' + b.id, 'skip'), d));
+    return id;
+  });
+  const nothing = async (what, why, tag = true) => {
+    await page.goto(base + '#/trip/' + id);
+    await page.waitForSelector('.pass h1');
+    await page.evaluate(() => window.carryOn.render());
+    for (const sel of ['.progress', '.progress .meter', 'main .switch', '.seg.mode', '[data-key="copy-text"]', 'main .bag']) assert.equal(await page.locator(sel).count(), 0, `no ${sel} on a trip with ${what}`);
+    assert.ok(!(await page.locator('main').innerText()).includes('0 of 0'), `no "0 of 0" on a trip with ${what}`);
+    assert.equal(await page.locator('main .hint').innerText(), why);
+    await fits(page, `a trip with ${what}`);
+    // With no list at all, the first screen shows instead of Trips.
+    if (!tag) return;
+    await page.goto(base + '#/');
+    await page.waitForSelector('.tag-card');
+    assert.equal(await page.locator('.tag-card', { hasText: 'Nowhere yet' }).locator('.packed').innerText(), 'Nothing on it yet', `its luggage tag, with ${what}`);
+  };
+  await nothing('everything left off', 'Nothing’s on this trip yet: it’s all under Left off this trip.');
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.bags(d).reduce((n, b) => M.removeBag(n, b.id), d)); });
+  await nothing('every bag deleted', 'Your list is empty, so nothing from it is on this trip. Start a list and it fills in.', false);
   await ctx.close();
 }
 

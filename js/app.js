@@ -464,8 +464,9 @@ function pickMode(e, t, to) {
 const goingGroups = p => [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks];
 // How much is packed, in words, on a trip and its luggage tag: "7 of 55 packed"; with everything in the bags packed
 // the night before, "All packed but 3 for the morning" (the last things out the door, and the jobs before leaving
-// the house); "All packed". Coming home, "back in the bags". As [the part in bold, the rest].
-const packedWords = (p, mode) => (p.total && p.done === p.total ? [mode === 'go' ? 'All packed' : 'All back in the bags', '']
+// the house); "All packed". Coming home, "back in the bags". With nothing on it, "Nothing on it yet". As [the part in
+// bold, the rest].
+const packedWords = (p, mode) => (!p.total ? ['Nothing on it yet', ''] : p.done === p.total ? [mode === 'go' ? 'All packed' : 'All back in the bags', '']
   : p.morning ? ['All packed', ` but ${p.morning} for the morning`] : [`${p.done} of ${p.total}`, mode === 'go' ? ' packed' : ' back in the bags']);
 
 // What's left for the morning, once the bags are packed: the last things out the door by name, then the jobs.
@@ -783,6 +784,9 @@ function tripView(t) {
   // Hide done hides nothing while everything is packed, once the moment after the last tick has passed: its switch
   // has gone, so the bags shown from the one line show what's in them, and anything can be unticked.
   const hide = !printing && store.hide && !(complete && !linger.size);
+  // Nothing on the trip (no list, a list with nothing in it, or all of it left off or to buy there): no meter, no count,
+  // no Hide done and nothing to copy, just why. Going or Coming home stays while the other way has something on it.
+  const none = !p.total, neither = none && !R.plan(doc(), t, mode === 'go' ? 'back' : 'go').total;
   // The check pops once nothing is held: usually as the bags fold, or at once when nothing was (a whole bag packed).
   const pop = !!cheer?.check && !linger.size && !printing;
   if (pop) cheer.check = false;
@@ -818,10 +822,10 @@ function tripView(t) {
         return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${info.name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, k) },
           h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, info.name), why ? h('small', { id: wid }, why) : null)));
       }))),
-    h('div', { class: 'seg mode', role: 'group', 'aria-label': 'Packing to leave or to come home' },
+    neither ? null : h('div', { class: 'seg mode', role: 'group', 'aria-label': 'Packing to leave or to come home' },
       h('button', { type: 'button', 'data-key': 'mode:go', 'aria-pressed': String(mode === 'go'), onclick: e => pickMode(e, t, 'go') }, 'Going'),
       h('button', { type: 'button', 'data-key': 'mode:back', 'aria-pressed': String(mode === 'back'), onclick: e => pickMode(e, t, 'back') }, 'Coming home')),
-    h('div', { class: 'progress' },
+    none ? null : h('div', { class: 'progress' },
       h('div', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':' + mode, p.done, p.total)),
       h('p', { class: complete ? 'all' + (pop ? ' just' : '') : null }, complete ? h('span', { html: ICONS.check }) : null, h('b', {}, packedWords(p, mode)[0]), packedWords(p, mode)[1]),
       complete ? null : h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-key': 'hide', checked: hide, onchange: e => { store.hide = e.target.checked; drawAfterPaint(); } }), h('span', {}, 'Hide done'))),
@@ -831,10 +835,11 @@ function tripView(t) {
       return { bag: g.bag, count: `${done}/${g.rows.length}`, all: done === g.rows.length, said: `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}` };
     }), shownTrip),
     // Coming home: with nothing ticked going, everything is on it; before the trip, what it is.
-    mode === 'back' && !Object.keys(t.marks || {}).some(k => k.startsWith('p:') && t.marks[k].v === 1)
+    none ? null : mode === 'back' && !Object.keys(t.marks || {}).some(k => k.startsWith('p:') && t.marks[k].v === 1)
       ? h('p', { class: 'muted small hint' }, 'Nothing was ticked going, so this is everything that was on the list.')
       : mode === 'back' && today() < t.start ? h('p', { class: 'muted small hint' }, `Coming home ${p.tasks.length ? 'starts with the hotel checklist, then lists' : 'lists'} only what you ticked going.`) : null,
-    M.hasList(doc()) ? null : h('p', { class: 'muted small hint' }, 'Your list is empty, so nothing from it is on this trip. ', h('a', { href: '#/' }, 'Start a list'), ' and it fills in.'),
+    M.hasList(doc()) ? (none ? h('p', { class: 'muted small hint' }, nothingWhy(p)) : null)
+      : h('p', { class: 'muted small hint' }, 'Your list is empty, so nothing from it is on this trip. ', h('a', { href: '#/' }, 'Start a list'), ' and it fills in.'),
     // Coming home, the hotel checklist (chargers in the wall, the safe) comes first, then the bags.
     oneLine ? h('button', { type: 'button', class: 'all-bags' + (pop ? ' just' : ''), 'data-key': 'all-bags', onclick: () => {
       store.setOpen(allKey, true);
@@ -853,12 +858,19 @@ function tripView(t) {
       p.left.length || p.leftBags.length ? leftOff(t, p.left, p.leftBags, mode) : null),
     // The whole trip, somewhere else.
     h('div', { class: 'trip-tools' },
-      h('button', { type: 'button', class: 'btn small', 'data-key': 'copy-text', onclick: () => copyText(t, mode) }, 'Copy as text'),
+      none ? null : h('button', { type: 'button', class: 'btn small', 'data-key': 'copy-text', onclick: () => copyText(t, mode) }, 'Copy as text'),
       // A trip still to come, where a file can be saved (not the one-file copy).
       !single && t.start > today() ? h('button', { type: 'button', class: 'btn small', 'data-key': 'calendar', onclick: () => saveCalendar(t) }, 'Add to my calendar') : null,
       // On an Android phone, whose Google Calendar may not open the file, Google Calendar with the trip filled in too.
       !single && android && t.start > today() ? h('a', { class: 'btn small', 'data-key': 'google-calendar', href: googleCalendarLink(t, { name: title(t), url: tripLink(t) }), target: '_blank', rel: 'noopener' }, 'Open in Google Calendar') : null),
   ];
+}
+
+// Why a trip with a list has nothing on it: all of it left off, or to buy there, or nothing in the list's bags.
+function nothingWhy(p) {
+  const left = p.left.length || p.leftBags.length, buy = p.buy.length;
+  if (left || buy) return `Nothing’s on this trip yet: it’s all under ${[buy ? 'To buy there' : '', left ? 'Left off this trip' : ''].filter(Boolean).join(' or ')}.`;
+  return ['Your list has nothing in it yet, so nothing is on this trip. ', h('a', { href: '#/list' }, 'Add things in My list'), ' and they fill in.'];
 }
 
 // The trip's own address, which a calendar event leads back to.

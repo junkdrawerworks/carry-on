@@ -468,6 +468,7 @@ main > h1 + .card { margin-top: 14px; }
 
 /* The trip's own buttons, at its foot. */
 .trip-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+.trip-tools:empty { display: none; }
 /* A trip as text, to copy where the browser won't. */
 .as-text { font-size: 15px; }
 
