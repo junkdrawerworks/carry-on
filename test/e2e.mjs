@@ -3728,6 +3728,31 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(async () => /^Starter list in\./.test(await b.page.locator('#toast').innerText()), 'the starter’s toast');
   assert.equal(await b.page.locator('.bar .save-fail').innerText(), said, 'and after');
   await b.ctx.close();
+
+  // Typing in My list with the line up: the toast goes under the bar the line makes taller, not over the line. And a
+  // day later the line says since when with the day ("since yesterday, 9:41 PM").
+  const c = await phone();
+  await c.page.clock.install();
+  await c.page.reload();
+  await c.page.click('text=Start with a starter list');
+  await c.page.goto(base + '#/list');
+  await c.page.evaluate(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'carry-on') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return real.call(this, k, v); };
+  });
+  await c.page.fill('[data-key="add:s-clothes"]', 'Scarf');
+  await c.page.press('[data-key="add:s-clothes"]', 'Enter');
+  const full = c.page.locator('.bar .save-fail');
+  await full.waitFor();
+  await until(() => c.page.evaluate(() => { const t = document.getElementById('toast'); return !t.hidden && t.classList.contains('top') && /Scarf/.test(t.textContent); }), 'the toast at the top');
+  await wait(300); // it slides in
+  const [lineBox, toastBox] = [await full.boundingBox(), await c.page.locator('#toast').boundingBox()];
+  assert.ok(toastBox.y >= lineBox.y + lineBox.height, `the toast (from ${toastBox.y}) under the line (to ${lineBox.y + lineBox.height})`);
+  const then = await c.page.evaluate(() => new Date(window.carryOn.store.failing.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  await c.page.clock.fastForward(24 * 3600e3);
+  await c.page.evaluate(() => window.carryOn.render());
+  assert.equal(await full.innerText(), `Carry On can’t save in this browser: storage is full. Changes since yesterday, ${then} go when this page closes. Save a backup in Settings.`);
+  await c.ctx.close();
 }
 
 // ================= Erase everything, with Google Drive on =================

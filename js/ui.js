@@ -78,8 +78,11 @@ export function toast(msg, action) {
   placeToast();
   // Something being typed on the page (My list's add box keeps the focus for the next thing) is just above a phone's
   // keyboard, where the toast would cover it, so the toast goes under the top bar.
-  const a = document.activeElement;
-  el.classList.toggle('top', !document.getElementById('sheet').open && !!a?.matches('input[type="text"], input[type="search"], textarea') && !a.closest('#sheet'));
+  const a = document.activeElement, top = !document.getElementById('sheet').open && !!a?.matches('input[type="text"], input[type="search"], textarea') && !a.closest('#sheet');
+  el.classList.toggle('top', top);
+  // However tall the bar is now: the line saying saving fails makes it taller.
+  const bar = document.querySelector('.bar');
+  el.style.top = top && bar ? `${Math.round(bar.getBoundingClientRect().bottom) + 8}px` : '';
   el.replaceChildren(h('span', {}, msg));
   if (action) {
     const shown = Date.now();

@@ -2319,8 +2319,13 @@ function settingsView() {
 // an alert, put on the page when it's needed, so a screen reader says it then.
 const saveLine = h('p', { class: 'save-fail', role: 'alert' });
 let saveSaid = '';
+// Since when, as the kept forecast says it: "2:11 AM" today, "yesterday, 2:11 AM", or the date further back.
+function since(t) {
+  const time = new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), day = D.today(new Date(t));
+  return day === today() ? time : `${day === D.add(today(), -1) ? 'yesterday' : D.short(day)}, ${time}`;
+}
 function showSaving() {
-  const f = store.failing, at = f && new Date(f.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const f = store.failing, at = f && since(f.since);
   const said = !f ? '' : f.why === 'full' ? 'full ' + at : 'blocked';
   if (said === saveSaid) return;
   saveSaid = said;
