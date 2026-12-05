@@ -105,7 +105,7 @@ async function setUp(page) {
       box-shadow: 0 30px 60px rgba(28, 34, 48, .25), 0 0 0 10px #1c2230; }
     .phone img { width: 390px; display: block; }
   </style>
-  <div class="tag"><span class="hole"></span><div class="text"><img class="icon" src="data:image/svg+xml;base64,${icon}"><h1>Carry On</h1><p>A packing list, by bag, that checks the forecast and the place.</p></div></div>
+  <div class="tag"><span class="hole"></span><div class="text"><img class="icon" src="data:image/svg+xml;base64,${icon}"><h1>Carry On</h1><p>A packing list, by&nbsp;bag, that checks the&nbsp;forecast and the place.</p></div></div>
   <div class="phone"><img src="data:image/png;base64,${shot}"></div>`);
   await card.evaluate(() => document.fonts.ready);
   await settle(card);
