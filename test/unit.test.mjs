@@ -9,7 +9,7 @@ import * as M from '../js/model.js';
 import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
-import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
+import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
 import { starterList } from '../js/starter.js';
 import { tripCalendar, googleCalendarLink } from '../js/calendar.js';
 import { store } from '../js/store.js'; // in Node there's no localStorage, so it keeps the doc in memory only
@@ -2730,6 +2730,11 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   // Used instead, a friend's way to start from it: socks are still one a day, not a fixed five.
   const socks = M.items(M.replaceList(d, back)).find(x => x.name === 'Socks');
   assert.deepEqual([socks.per, socks.qty], ['day', 1]);
+  // Every day, past the laundry limit, comes back every day.
+  const lenses = parsePaste(listText('A month', [{ name: 'Toiletries', rows: [{ name: 'Contact lenses', qty: 31, daily: 1, every: true, done: false, note: '' }, { name: 'Socks', qty: 7, daily: 1, done: false, note: '' }] }]));
+  assert.deepEqual(lenses.items.map(x => [x.name, x.qty, x.per, !!x.every]), [['Contact lenses', 1, 'day', true], ['Socks', 1, 'day', false]]);
+  assert.match(listText('A month', [{ name: 'Toiletries', rows: [{ name: 'Contact lenses', qty: 31, daily: 1, every: true, done: false, note: '' }] }]), /\n☐ Contact lenses ×31 \(one a day, every day\)\n/);
+  assert.equal(M.items(M.addList(M.blankDoc(), lenses)).find(x => x.name === 'Contact lenses').every.v, true);
   // Two or three a day, and a count over 20, which is as many as How many goes.
   const many = parsePaste(listText('Ski week', [{ name: 'Clothes', rows: [{ name: 'Shirts', qty: 21, daily: 3, done: false, note: '' }, { name: 'Hangers', qty: 24, daily: 0, done: false, note: '' }, { name: 'Socks', qty: 1, daily: 2, done: false, note: '' }] }]));
   assert.deepEqual(many.items.map(x => [x.name, x.qty, x.per]), [['Shirts', 3, 'day'], ['Hangers', 20, ''], ['Socks', 2, 'day']]);
@@ -3141,14 +3146,16 @@ test('a tick says how many it was for, so one for fewer, merged from another pho
   // A trip made longer here still unticks a tick with a count, with its toast (app.js applyCounting).
   assert.deepEqual(grown(a, M.putTrip(a, { id: 't1', end: add(start, 6) }), 't1'), ['p:s-clothes-socks']);
   assert.deepEqual(grown(m, M.putItem(m, { id: 's-clothes-socks', qty: 2, per: 'day' }), 't1'), ['p:s-clothes-socks'], 'one for fewer already, too');
-  // A count is a whole number up to 600, or 0 for none.
+  // A count is a whole number up to 1820, or 0 for none.
   const junk = M.cleanTrip({ ...a.trips.t1, marks: { 'q:a': { v: 4000, t: 1 }, 'q:b': { v: 'x', t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 2.6, t: 1 } } });
-  assert.deepEqual(junk.marks, { 'q:a': { v: 600, t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 3, t: 1 } });
-  // The most a thing can come (twenty a day, from a pasted list, at the longest laundry limit) stays ticked once saved
-  // and read back, as from Google Drive or after a reload.
-  const most = M.setPref(M.putItem(M.putTrip(base, { id: 't1', end: add(start, 40) }), { id: 's-clothes-socks', qty: 20, per: 'day' }), 'laundry', 30);
-  const ticked = tick(most, 't1', row(most)), read = M.cleanDoc(JSON.parse(M.canon(ticked)));
-  assert.deepEqual([row(read).qty, row(read).done, row(read).short], [600, true, undefined], 'ticked for 600, read back');
+  assert.deepEqual(junk.marks, { 'q:a': { v: 1820, t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 3, t: 1 } });
+  // The most a thing can come stays ticked once saved and read back, as from Google Drive or after a reload: twenty a
+  // day (from a pasted list) at the longest laundry limit, and every day of the longest trip, 91 days.
+  for (const [what, end, every, n] of [['the longest laundry limit', 40, false, 600], ['every day of the longest trip', 90, true, M.MOST]]) {
+    const most = M.setPref(M.putItem(M.putTrip(base, { id: 't1', end: add(start, end) }), { id: 's-clothes-socks', qty: 20, per: 'day', every }), 'laundry', 30);
+    const ticked = tick(most, 't1', row(most)), read = M.cleanDoc(JSON.parse(M.canon(ticked)));
+    assert.deepEqual([row(read).qty, row(read).done, row(read).short], [n, true, undefined], `${what}: ticked for ${n}, read back`);
+  }
 });
 
 test('Undo puts a bag’s ticks back as they were, a tick for fewer still for fewer', () => {
@@ -3200,6 +3207,57 @@ test('two or three for each day, still stopped at the laundry limit', () => {
   // It keeps through cleaning and a link.
   assert.deepEqual([M.cleanItem(doc.items['s-clothes-socks']).per, M.cleanItem(doc.items['s-clothes-socks']).qty], ['day', 2]);
   assert.deepEqual(M.listOf(doc).items.find(x => x.id === 's-clothes-socks'), { id: 's-clothes-socks', name: 'Socks', bag: 's-clothes', qty: 2, per: 'day' });
+});
+
+test('every day: past the laundry limit for what runs out, saved with its own time, so an older copy keeps it', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = M.putItem(doc, { id: 'lenses', name: 'Contact lenses', bag: 's-toiletries', per: 'day', every: true });
+  doc = M.putItem(doc, { id: 'kibble', name: 'Dog food', bag: 's-daybag', per: 'day', qty: 2, every: true });
+  doc = M.putTrip(doc, { id: 't1', start: T, end: add(T, 30), travel: 'drive', place: { name: 'Chicago', cc: 'US', country: 'United States' } }); // 31 days
+  const row = (d, name) => plan(d, d.trips.t1).groups.flatMap(g => g.rows).find(r => r.name === name);
+  // Socks stop at the laundry limit of 7; contact lenses and two dog meals a day don't.
+  assert.deepEqual([row(doc, 'Socks').qty, row(doc, 'Socks').capped, row(doc, 'Socks').every], [7, true, false]);
+  assert.deepEqual([row(doc, 'Contact lenses').qty, row(doc, 'Contact lenses').capped, row(doc, 'Contact lenses').every], [31, false, true]);
+  assert.deepEqual([row(doc, 'Dog food').qty, row(doc, 'Dog food').daily], [62, 2]);
+  assert.equal(qtyOf(doc, doc.trips.t1, { per: '', qty: 2, every: { v: true, t: 1 } }), 2, 'only for a thing by the day');
+  // Saved as packed last is, with its own time; a thing that never had it has none.
+  assert.deepEqual(doc.items.lenses.every, { v: true, t: doc.items.lenses.t });
+  assert.equal('every' in doc.items['s-clothes-socks'], false);
+  for (const junk of ['yes', 1, { v: 'yes' }, null, []]) assert.equal('every' in M.cleanItem({ ...doc.items.lenses, every: junk }), false);
+  // Every day instead of up to the laundry limit: a tick on 7 is too few now.
+  const sock = M.mark(doc, 't1', 'p:s-clothes-socks', 1);
+  assert.deepEqual(grown(sock, M.putItem(sock, { id: 's-clothes-socks', every: true }), 't1'), ['p:s-clothes-socks']);
+  // A copy of Carry On from before it reads the thing without it, counting up to the laundry limit, and saves it so.
+  const older = d => JSON.parse(JSON.stringify(d), (k, v) => (k === 'every' ? undefined : v));
+  assert.equal(row(older(doc), 'Contact lenses').qty, 7, 'an older copy counts it up to the laundry limit');
+  for (const [what, change] of [['saved as it was', d => d], ['a new name', d => M.putItem(d, { id: 'lenses', name: 'Daily lenses' })], ['two a day', d => M.putItem(d, { id: 'lenses', qty: 2 })]]) {
+    later();
+    const b = change(older(doc));
+    for (const first of [false, true]) {
+      for (const m of [M.mergeDocs(doc, b, { first }), M.mergeDocs(b, doc, { first })]) {
+        assert.equal(m.items.lenses.every?.v, true, what);
+        assert.equal(m.items.lenses.name, b.items.lenses.name, what);
+        assert.equal(M.mergeDocs(m, older(m)).items.lenses.every?.v, true, what);
+      }
+    }
+  }
+  // Turned off on one phone after it was turned on on the other: off, whichever way they merge.
+  later();
+  const off = M.putItem(doc, { id: 'lenses', every: false });
+  assert.equal(row(off, 'Contact lenses').qty, 7);
+  for (const m of [M.mergeDocs(doc, off), M.mergeDocs(off, doc)]) assert.equal(m.items.lenses.every.v, false);
+  // It goes with a list: a link, adding, using it instead, and Undo; a list without it, used instead, turns it off.
+  const list = M.listOf(doc);
+  assert.deepEqual(list.items.find(x => x.id === 'lenses'), { id: 'lenses', name: 'Contact lenses', bag: 's-toiletries', per: 'day', every: true });
+  assert.equal('every' in list.items.find(x => x.id === 's-clothes-socks'), false, 'only where it is');
+  const sent = cleanList(JSON.parse(JSON.stringify(list)));
+  assert.equal(sent.items.find(x => x.id === 'lenses').every, true);
+  assert.equal(M.items(M.addList(M.blankDoc(), sent)).find(x => x.name === 'Contact lenses').every.v, true);
+  later();
+  const plainList = { ...sent, items: sent.items.map(({ every, ...x }) => x) }, used = M.replaceList(doc, plainList);
+  assert.equal(used.items.lenses.every.v, false);
+  later();
+  assert.equal(M.undoReplace(used, doc, used).items.lenses.every.v, true);
 });
 
 test('qty', () => {

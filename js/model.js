@@ -12,6 +12,9 @@
 //           { v: true | false, t }, with its own change time. A thing that never had it has none. A copy of Carry On
 //           from before it drops it when it reads a thing, so it merges on its own, as stops do: that copy saving the
 //           thing doesn't take it away.
+//           every: for one by the day, every day of the trip, past the laundry limit (contact lenses, dog food):
+//           { v: true | false, t }, with its own change time, as last has. A copy of Carry On from before it counts the
+//           thing up to the laundry limit, as before, and its saving the thing doesn't take it away.
 //   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
 // Settings: prefs { home, units, laundry } → { v, t }, v null for one put back to none (a backup's, undone). A copy of
 // Carry On from before null reads it as none, as it reads one it never had.
@@ -107,8 +110,28 @@ export function cleanBag(x, id = x?.id) {
   });
 }
 
-// Packed last: { v, t } as saved, or true or false as a list or a change gives it, which takes the thing's own time.
-const cleanLast = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v === 'object' && typeof v.v === 'boolean' ? { v: v.v, t: tOk(v.t) } : null);
+// Packed last, every day: { v, t } as saved, or true or false as a list or a change gives it, which takes the record's
+// own time.
+const cleanFlag = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v === 'object' && typeof v.v === 'boolean' ? { v: v.v, t: tOk(v.t) } : null);
+// The fields of a bag or a thing with a change time of their own (see the top of this file): how each is cleaned, and
+// what it is when it's off. Each merges on its own (mergeRec), and a list or a link carries it as its plain value,
+// only when it's on (listOwn).
+const OWN = { last: [cleanFlag, false], every: [cleanFlag, false] };
+const OWN_KEYS = Object.keys(OWN);
+const ITEM_OWN = ['last', 'every'];
+function withOwn(out, x, fields) {
+  for (const k of fields) { const f = out && OWN[k][0](x[k], out.t); if (f) out[k] = f; }
+  return out;
+}
+// A field's plain value: v, from { v, t }, or as a list gives it.
+const plain = f => (f && typeof f === 'object' && !Array.isArray(f) && 'v' in f ? f.v : f);
+const isOn = v => (Array.isArray(v) ? v.length > 0 : v === true);
+// Each own-time field a record has, as its plain value, for a change that gives it a time of its own.
+const plainOwn = x => Object.fromEntries(OWN_KEYS.filter(k => x[k] !== undefined).map(k => [k, plain(x[k])]));
+// A record's own-time fields as a list or a link carries them: each that's on, as its plain value.
+export const listOwn = x => Object.fromEntries(OWN_KEYS.map(k => [k, plain(x[k])]).filter(([, v]) => isOn(v)));
+// A record as a list carries it: its own-time fields as listOwn has them, the rest as they are.
+export const listed = x => { const o = { ...x }; for (const k of OWN_KEYS) delete o[k]; return { ...o, ...listOwn(x) }; };
 export function cleanItem(x, id = x?.id) {
   const name = str(x?.name, 80);
   if (!name || !idOk(x.bag)) return null;
@@ -116,9 +139,7 @@ export function cleanItem(x, id = x?.id) {
     name, bag: x.bag, order: numOk(x.order, -1e9, 1e9) ?? 0, when: keys(x.when), unless: keys(x.unless),
     qty: Math.round(numOk(x.qty, 1, 20) ?? 1), per: x.per === 'day' ? 'day' : '', note: str(x.note, 140),
   });
-  const last = out && cleanLast(x.last, out.t);
-  if (last) out.last = last;
-  return out;
+  return withOwn(out, x, ITEM_OWN);
 }
 
 export function cleanTag(x, id = x?.id) {
@@ -166,12 +187,13 @@ export function cleanWx(w) {
   return { at: tOk(w.at), ...(where ? { for: where } : {}), days, ...(w.err ? { err: str(w.err, 140) } : {}), ...(tOk(w.fcAt) ? { fcAt: tOk(w.fcAt) } : {}) };
 }
 
-// A tick's count ('q:ID') is a whole number up to 600, 0 for none: as many as a thing can come, twenty a day (a list
-// from a link or a paste can have more than three) for the longest laundry limit, 30 days. Any lower and a tick for as
+// A tick's count ('q:ID') is a whole number up to 1820, 0 for none: as many as a thing can come, twenty a day (a list
+// from a link or a paste can have more than three) every day of the longest trip, 91 days. Any lower and a tick for as
 // many as that would read back as one for fewer, and never stay ticked.
+export const MOST = 20 * 91;
 const cleanMark = (m, k = '') => {
   if (!m || typeof m !== 'object') return null;
-  const v = k[0] === 'q' ? (typeof m.v === 'number' ? Math.round(numOk(m.v, 0, 600)) : undefined)
+  const v = k[0] === 'q' ? (typeof m.v === 'number' ? Math.round(numOk(m.v, 0, MOST)) : undefined)
     : m.v === null ? null : typeof m.v === 'boolean' ? m.v : typeof m.v === 'number' ? numOk(m.v, 0, 9) : idOk(m.v) ? m.v : undefined;
   return v === undefined ? null : { v, t: tOk(m.t) };
 };
@@ -339,7 +361,7 @@ function newer(x, y, at = 't') {
   const more = size(x) - size(y);
   return more ? more > 0 : canon(x) > canon(y);
 }
-const details = x => { const o = { ...x }; delete o.del; for (const n of NESTED) delete o[n]; delete o.wx; delete o.last; return o; };
+const details = x => { const o = { ...x }; delete o.del; for (const n of NESTED) delete o[n]; delete o.wx; for (const k of OWN_KEYS) delete o[k]; return o; };
 // When a trip's dates last changed: dt, or with none (they changed with everything else, or a copy from before saved
 // it), t.
 export const datesT = x => x.dt ?? x.t;
@@ -368,8 +390,9 @@ function mergeRec(x, y) {
   }
   for (const n of NESTED) if (x[n] || y[n]) out[n] = mergeMap(x[n], y[n]);
   if (x.wx || y.wx) out.wx = !x.wx ? y.wx : !y.wx ? x.wx : newer(x.wx, y.wx, 'at') ? x.wx : y.wx;
-  // A thing's packed last goes by its own time: a side without it (a copy from before it) doesn't take it away.
-  if (x.last || y.last) out.last = !x.last ? y.last : !y.last ? x.last : newer(x.last, y.last) ? x.last : y.last;
+  // A thing's packed last (and each field with a time of its own) goes by its own time: a side without it (a copy from
+  // before it) doesn't take it away.
+  for (const k of OWN_KEYS) if (x[k] || y[k]) out[k] = !x[k] ? y[k] : !y[k] ? x[k] : newer(x[k], y[k]) ? x[k] : y[k];
   const del = Math.max(x.del || 0, y.del || 0);
   if (del) out.del = del;
   return out;
@@ -707,7 +730,7 @@ function listDoc(list, t) {
   (list.items || []).forEach(it => {
     if (!doc.bags[it.bag]) return;
     counts[it.bag] = (counts[it.bag] || 0) + 1;
-    const x = cleanItem({ ...it, last: typeof it.last === 'object' ? it.last?.v : it.last, order: counts[it.bag], t }, it.id);
+    const x = cleanItem({ ...it, ...plainOwn(it), order: counts[it.bag], t }, it.id);
     if (x) doc.items[x.id] = x;
   });
   (list.tags || []).forEach((g, i) => { const x = cleanTag({ ...g, order: DEFAULT_TAGS.length + i, t }, g.id); if (x) doc.tags[x.id] = x; });
@@ -774,9 +797,14 @@ export function replaceList(doc, list) {
   for (const b of bags(doc)) if (!fresh.bags[b.id]) next = remove(next, 'bags', b.id);
   for (const x of items(doc)) if (!fresh.items[x.id]) next = remove(next, 'items', x.id);
   // A thing packed last here (or once) that the list coming in doesn't say so for is packed with the rest now, on
-  // every device: without a time of its own, another device's would stay.
-  for (const [id, x] of Object.entries(fresh.items)) if (!x.last && doc.items[id]?.last) fresh.items[id] = { ...x, last: { v: false, t: now } };
-  const flat = x => canon({ ...x, t: 0, last: !!x.last?.v });
+  // every device: without a time of its own, another device's would stay. So with each field with a time of its own.
+  for (const coll of ['bags', 'items']) {
+    for (const [id, x] of Object.entries(fresh[coll])) {
+      const off = OWN_KEYS.filter(k => !x[k] && own(doc[coll], id)?.[k]);
+      if (off.length) fresh[coll][id] = { ...x, ...Object.fromEntries(off.map(k => [k, { v: OWN[k][1], t: now }])) };
+    }
+  }
+  const flat = x => canon({ ...x, t: 0, ...Object.fromEntries(OWN_KEYS.map(k => [k, canon(plain(x[k]) ?? OWN[k][1])])) });
   const same = (old, x) => old && !gone(old) && old.t > 0 && flat(old) === flat(x);
   const sameTag = (old, x) => old && !gone(old) && old.name === x.name && old.icon === x.icon;
   const take = (coll, from, alike = same) => {
@@ -807,8 +835,8 @@ export function undoReplace(doc, before, after) {
       if (shown(coll, was)) {
         out[coll][id] = { ...was, t };
         delete out[coll][id].del;
-        // Packed last as it was, newer than what the replace said.
-        if (was.last || cur.last) out[coll][id].last = { v: !!was.last?.v, t };
+        // Packed last (and each field with a time of its own) as it was, newer than what the replace said.
+        for (const k of OWN_KEYS) if (was[k] || cur[k]) out[coll][id][k] = { v: was[k] ? was[k].v : OWN[k][1], t };
       } else out[coll][id] = { ...(was || cur), del: t };
     }
   }
@@ -887,7 +915,7 @@ export function addList(doc, list) {
       if (onList(it, b.kind)) continue;
       if (!bag) make();
       const x = tie(it), id = free('items', it.id, 'i');
-      const y = cleanItem({ ...x, id, bag, order: orderIn(bag), last: it.last?.v, t: stamp(next.items[id]) }, id);
+      const y = cleanItem({ ...x, id, bag, order: orderIn(bag), ...plainOwn(it), t: stamp(next.items[id]) }, id);
       if (!y) throw new Error('That needs a name.');
       added[id] = y;
       have.add(b.kind + ' ' + norm(it.name));
@@ -916,7 +944,7 @@ export function listOf(doc) {
   const own = g => !gone(g) && (!DEFAULT_TAGS.some(d => d.id === g.id) || g.t > 0);
   return {
     bags: bs.map(b => pick(b, ['id', 'name', 'icon', 'kind', 'when', 'unless', 'note'])),
-    items: its.map(x => ({ ...pick(x, ['id', 'name', 'bag', 'when', 'unless', 'qty', 'per', 'note']), ...(x.last?.v ? { last: true } : {}) })),
+    items: its.map(x => ({ ...pick(x, ['id', 'name', 'bag', 'when', 'unless', 'qty', 'per', 'note']), ...listOwn(x) })),
     tags: [...tags(doc), ...Object.values(doc.tags).filter(gone).sort(byOrder)].filter(g => own(g) || named.has(g.id)).map(g => pick(g, ['id', 'name', 'icon'])),
   };
 }

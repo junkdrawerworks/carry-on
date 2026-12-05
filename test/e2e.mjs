@@ -1638,7 +1638,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.goto(base + '#/list');
   await page.locator('.edit-row', { hasText: 'Socks' }).click();
   const howMany = page.locator('.sheet label', { hasText: 'How many' }).locator('select');
-  assert.deepEqual((await howMany.locator('option').allInnerTexts()).slice(-3), ['One for each day (up to 5)', 'Two for each day (up to 10)', 'Three for each day (up to 15)']);
+  assert.deepEqual((await howMany.locator('option').allInnerTexts()).slice(-6), ['One for each day (up to 5)', 'Two for each day (up to 10)', 'Three for each day (up to 15)', 'One for each day, every day', 'Two for each day, every day', 'Three for each day, every day']);
   await howMany.selectOption({ label: 'Two for each day (up to 10)' });
   await page.click('.sheet .btn.primary');
   await drawn(page);
@@ -1676,6 +1676,49 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   const [done, of] = (await page.locator('.progress p').innerText()).match(/^(\d+) of (\d+)/).slice(1).map(Number);
   assert.equal(of - done, 8, 'all but Floss in the Toiletries bag unticked again, and nothing else');
   assert.equal(await page.locator('.bag', { hasText: 'Toiletries bag' }).locator('.count .sr-only').textContent(), '1 of 9 packed');
+  await ctx.close();
+}
+
+// ================= Counts by the day, every day =================
+// Contact lenses and dog food run out: One for each day, every day, in How many, counts them for every day of the
+// trip, past the laundry limit socks stop at.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.fill('[data-key="add:s-toiletries"]', 'Contact lenses');
+  await page.press('[data-key="add:s-toiletries"]', 'Enter');
+  await drawn(page);
+  await page.locator('.edit-row', { hasText: 'Contact lenses' }).click();
+  const howMany = page.locator('.sheet label', { hasText: 'How many' }).locator('select');
+  await howMany.selectOption({ label: 'One for each day, every day' });
+  await page.click('.sheet .btn.primary');
+  await drawn(page);
+  assert.equal(await page.locator('.edit-row', { hasText: 'Contact lenses' }).locator('.name').innerText(), 'Contact lenses · one a day, every day');
+  // Opened again, it says so; changed to up to the laundry limit and back, it says that.
+  await page.locator('.edit-row', { hasText: 'Contact lenses' }).click();
+  assert.equal(await howMany.evaluate(s => s.options[s.selectedIndex].text), 'One for each day, every day');
+  await closeSheet(page);
+  // Ten days, with the laundry limit of 7: socks stop at 7 and say why; the lenses don't.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Chicago', from: 3, to: 12, by: 'Driving' });
+  assert.equal(await row(page, 'Socks').locator('.name').innerText(), 'Socks ×7');
+  assert.match(await row(page, 'Socks').innerText(), /One a day, up to 7: laundry after that/);
+  assert.equal(await row(page, 'Contact lenses').locator('.name').innerText(), 'Contact lenses ×10');
+  assert.doesNotMatch(await row(page, 'Contact lenses').innerText(), /laundry/);
+  // Ticked for 10, then back to up to the laundry limit: 7 now, still ticked.
+  await tickRow(page, 'Contact lenses');
+  const trip = page.url();
+  await page.goto(base + '#/list');
+  await page.locator('.edit-row', { hasText: 'Contact lenses' }).click();
+  await howMany.selectOption({ label: 'One for each day (up to 7)' });
+  await page.click('.sheet .btn.primary');
+  await drawn(page);
+  assert.equal(await page.locator('.edit-row', { hasText: 'Contact lenses' }).locator('.name').innerText(), 'Contact lenses · one a day');
+  await page.goto(trip);
+  assert.equal(await row(page, 'Contact lenses').locator('.name').innerText(), 'Contact lenses ×7');
+  assert.equal(await row(page, 'Contact lenses').locator('.tick').getAttribute('aria-checked'), 'true', 'fewer is still packed');
+  await fits(page, 'the trip with things every day');
   await ctx.close();
 }
 

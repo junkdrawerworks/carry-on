@@ -1,6 +1,6 @@
 // Lists going in and out: a link that carries a whole list, a list pasted from Google Keep or Notes,
 // and a first guess at when each thing is needed.
-import { APP, DEFAULT_TAGS, cleanBag, cleanItem, cleanTag } from './model.js';
+import { APP, DEFAULT_TAGS, cleanBag, cleanItem, cleanTag, listed } from './model.js';
 import { CONDITIONS } from './rules.js';
 
 // ---------- links ----------
@@ -35,7 +35,7 @@ const list = x => (Array.isArray(x) ? x : []);
 export function cleanList(raw) {
   const bags = list(raw.bags).map(b => cleanBag({ ...b, t: 0 })).filter(Boolean).map(({ t, order, ...b }) => b);
   const ids = new Set(bags.map(b => b.id));
-  const items = list(raw.items).map(x => cleanItem({ ...x, t: 0 })).filter(x => x && ids.has(x.bag)).map(({ t, order, ...x }) => (x.last ? { ...x, last: x.last.v } : x));
+  const items = list(raw.items).map(x => cleanItem({ ...x, t: 0 })).filter(x => x && ids.has(x.bag)).map(({ t, order, ...x }) => listed(x));
   const tags = list(raw.tags).map(g => cleanTag({ ...g, t: 0 })).filter(Boolean).map(({ t, order, ...g }) => g);
   return { bags, items, tags };
 }
@@ -148,18 +148,19 @@ export function counted(line) {
 // What a trip copied as text (listText) writes after a thing, which isn't part of its name: the sockets a plug adapter
 // is for ("Type C/F, 230 V", "Type C/N, 127 or 220 V", or on a trip with stops "United Kingdom: Type G, 230 V;
 // France: Type C/E, 230 V") and, coming home, "not coming back", which go; and after the trip's count, how many a day
-// for a thing that comes by the day ("Socks ×7 (one a day)"), which is how it comes in. Gives the line without them,
-// and how many a day (or 0).
+// for a thing that comes by the day ("Socks ×7 (one a day)"), and every day for one past the laundry limit ("Contact
+// lenses ×31 (one a day, every day)"), which is how it comes in. Gives the line without them, how many a day (or 0),
+// and whether every day.
 const PLUG_PART = '(?:[^;()]+(?: \\([^()]+\\))?: )?Type [A-O](?:/[A-O])*, \\d+(?: or \\d+)?\\s?V';
 const PLUG_NOTE = new RegExp(`\\s*\\((${PLUG_PART}(?:; ${PLUG_PART})*)\\)$`);
 const GONE_NOTE = /\s*\(not coming back\)$/i;
 const DAILY = ['one', 'two', 'three'];
-const PER_DAY = /\s+[x×]\s?\d{1,2}\s*\((one|two|three|\d{1,2}) a day\)$/i;
+const PER_DAY = /\s+[x×]\s?\d{1,4}\s*\((one|two|three|\d{1,2}) a day(, every day)?\)$/i;
 export function unnoted(line, { byDay = true } = {}) {
-  let s = line, m, daily = 0;
+  let s = line, m, daily = 0, every = false;
   for (let i = 0; i < 2; i++) s = s.replace(PLUG_NOTE, '').replace(GONE_NOTE, '');
-  if (byDay && (m = PER_DAY.exec(s))) { daily = Math.min(20, DAILY.indexOf(m[1].toLowerCase()) + 1 || +m[1]); s = s.slice(0, m.index); }
-  return s.trim() ? { line: s.trim(), daily: daily > 0 ? daily : 0 } : { line, daily: 0 };
+  if (byDay && (m = PER_DAY.exec(s))) { daily = Math.min(20, DAILY.indexOf(m[1].toLowerCase()) + 1 || +m[1]); every = !!m[2]; s = s.slice(0, m.index); }
+  return s.trim() ? { line: s.trim(), daily: daily > 0 ? daily : 0, every: daily > 0 && every } : { line, daily: 0, every: false };
 }
 // Takes the text of a list from Google Keep, Apple Notes, Google Docs, Markdown or a plain text file:
 //   - a line ending with ":" starts a bag, and so do "# Heading" and "**Heading**", and a line with
@@ -175,7 +176,8 @@ export function unnoted(line, { byDay = true } = {}) {
 //     a heading with ☐ or ☑ boxes under it, or one in capitals with bullets (a trip copied as text, listText);
 //   - a bag named in capitals ("ELECTRONICS") is named in its own case ("Electronics"), and so is a short one over
 //     ☐ and ☑ boxes ("KIT");
-//   - after a thing, the notes a trip copied as text writes go, and its "(one a day)" makes it one a day (unnoted);
+//   - after a thing, the notes a trip copied as text writes go, and its "(one a day)" makes it one a day, and "(one a
+//     day, every day)" one every day of a trip (unnoted);
 //     in such a copy (a ☐ or ☑ line with "(… a day)" in it), a boxed thing without one isn't by the day, whatever
 //     its name: the copy says it after everything that is;
 //   - an emoji in front of a bag's name is its icon;
@@ -223,7 +225,7 @@ function read(lines, blocks = false, copy = false) {
   };
   const addItem = (bag, raw, box = false) => {
     // A count is read only in a bag: a job like "2 bins out" keeps its words.
-    const { line, daily } = unnoted(raw, { byDay: bag.kind === 'bag' });
+    const { line, daily, every } = unnoted(raw, { byDay: bag.kind === 'bag' });
     const { name, qty } = bag.kind === 'bag' ? counted(line) : { name: line, qty: 0 };
     const g = bag.kind === 'bag' ? guess(name) : { when: [], unless: [], per: '' };
     // The bag already says it (a badge in the work bag).
@@ -232,7 +234,7 @@ function read(lines, blocks = false, copy = false) {
     // socks" is just one.
     if (qty || (copy && box)) g.per = '';
     if (daily) g.per = 'day';
-    items.push({ id: uid('i-' + slug(bag.name).slice(0, 12) + '-' + slug(name).slice(0, 28)), name, bag: bag.id, when: g.when, unless: g.unless, qty: daily || qty || 1, per: g.per, note: '' });
+    items.push({ id: uid('i-' + slug(bag.name).slice(0, 12) + '-' + slug(name).slice(0, 28)), name, bag: bag.id, when: g.when, unless: g.unless, qty: daily || qty || 1, per: g.per, note: '', ...(every ? { every: true } : {}) });
   };
   // lastMarked: whether the last thing in the current bag had a bullet. Under "Electronics:", "Headphones" then
   // "☐ Charger" are both things in it; after "- Toothbrush" under "Toiletries:", "Tech" then "- Charger" is a bag.
@@ -321,16 +323,16 @@ export function parsePaste(text) {
 
 // ---------- a trip's list as text ----------
 // A plain checklist for Messages, Keep or Notes: a title line, then each bag's name in capitals with its things under
-// it, ☐ to pack and ☑ done, a count as "×5", and for one by the day, how many a day after it ("Socks ×5 (one a day)"),
-// and a few words where they matter ("Plug adapter (Type C/F, 230 V)").
+// it, ☐ to pack and ☑ done, a count as "×5", and for one by the day, how many a day after it ("Socks ×5 (one a day)",
+// "Contact lenses ×31 (one a day, every day)"), and a few words where they matter ("Plug adapter (Type C/F, 230 V)").
 // Paste a list reads it back as the same list: the title goes, each bag is a bag again in its own case, the boxes
 // and counts are read as they are anywhere, what's by the day comes by the day and nothing else does, and the few
 // words go (unnoted).
-//   groups: [{ name, rows: [{ name, qty, daily (how many a day, or 0), done, note }] }]
+//   groups: [{ name, rows: [{ name, qty, daily (how many a day, or 0), every (every day), done, note }] }]
 export function listText(title, groups) {
   const lines = [title];
   for (const g of groups.filter(g => g.rows.length)) {
-    lines.push('', g.name.toUpperCase(), ...g.rows.map(r => `${r.done ? '☑' : '☐'} ${r.name}${r.qty > 1 || r.daily ? ` ×${r.qty}` : ''}${r.daily ? ` (${DAILY[r.daily - 1] || r.daily} a day)` : ''}${r.note ? ` (${r.note})` : ''}`));
+    lines.push('', g.name.toUpperCase(), ...g.rows.map(r => `${r.done ? '☑' : '☐'} ${r.name}${r.qty > 1 || r.daily ? ` ×${r.qty}` : ''}${r.daily ? ` (${DAILY[r.daily - 1] || r.daily} a day${r.every ? ', every day' : ''})` : ''}${r.note ? ` (${r.note})` : ''}`));
   }
   return lines.join('\n') + '\n';
 }

@@ -256,8 +256,14 @@ export function passes(rule, on) {
 }
 
 export const days = trip => nights(trip.start, trip.end) + 1;
-// One, two or three for each day, up to the laundry limit's days: two a day for a week is 14.
-export const qtyOf = (doc, trip, item) => (item.per === 'day' ? Math.min(days(trip), laundry(doc)) * (item.qty || 1) : item.qty || 1);
+// Whether a thing by the day comes for every day of the trip, past the laundry limit: one that runs out (contact
+// lenses, dog food: My list's every day).
+const everyDay = (trip, item) => !!item.every?.v;
+// One, two or three for each day, up to the laundry limit's days: two a day for a week is 14. Every day, for every day
+// of the trip: one a day for a month is 31.
+export const qtyOf = (doc, trip, item) => (item.per === 'day' ? (everyDay(trip, item) ? days(trip) : Math.min(days(trip), laundry(doc))) * (item.qty || 1) : item.qty || 1);
+// Stopped at the laundry limit: by the day, not every day, on a trip longer than the limit.
+const cappedOf = (doc, trip, item) => item.per === 'day' && !everyDay(trip, item) && days(trip) > laundry(doc);
 
 // Whether a bag or list of jobs comes on a trip: its conditions say so, or it was brought along anyway, and it
 // wasn't left off ('x:BAGID').
@@ -291,7 +297,8 @@ export function whyNot(doc, rule, res) {
 //   or added to it, or packed already), so those are more.
 //   morning: going, with everything in the bags packed, how many of the last things out the door and the jobs
 //   before leaving the house are still to do; otherwise 0.
-// A row: { id, name, note, qty, daily (how many a day, for one by the day), capped (stopped at the laundry limit),
+// A row: { id, name, note, qty, daily (how many a day, for one by the day), capped (stopped at the laundry limit), every
+//   (by the day, every day of the trip),
 //   hits: [condition keys], key: the mark key, done, short? (see shortOf), extra?, gone?, deleted? (coming home:
 //   packed going, deleted from My list since), last? and goes (the bag it goes in) for one packed last }
 export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪', kind: 'bag', when: [], unless: [], note: 'Still in use the night before: pack these on the way out.', order: 1e9 };
@@ -341,7 +348,7 @@ export function plan(doc, trip, mode = 'go') {
     }
     if (mode === 'back' && anyPacked && !packed) continue;
     put(bag, {
-      id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: it.per === 'day' && days(trip) > laundry(doc),
+      id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && everyDay(trip, it),
       hits: res.hits, key: (mode === 'go' ? 'p:' : 'r:') + it.id,
       added: p === 'add', moved: bag !== home, packedOnly: (!res.ok || !bagIn) && p !== 'add',
     });
@@ -362,7 +369,7 @@ export function plan(doc, trip, mode = 'go') {
     deleted.sort((a, b) => rank(a) - rank(b) || a.order - b.order || a.name.localeCompare(b.name));
     for (const it of deleted) {
       groupOf(bagFor(mv(it.id)) || bagFor(it.bag) || fallback).rows.push({
-        id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: it.per === 'day' && days(trip) > laundry(doc),
+        id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && everyDay(trip, it),
         hits: [], key: 'r:' + it.id, deleted: true,
       });
     }
@@ -448,8 +455,8 @@ export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = 
 // A trip's list by bag, for a copy as text (share.js listText): going, the bags, the last things out the door back in
 // theirs, then the jobs before leaving the house; coming home, the hotel checklist, then the bags. A plug adapter says
 // which sockets it's for (nothing where there are none to name, though Different plugs was turned on by hand), and
-// coming home, a thing not coming back says so. A thing by the day says how many a day.
-// [{ name, rows: [{ name, qty, daily, done, note }] }]
+// coming home, a thing not coming back says so. A thing by the day says how many a day, and every day where it is.
+// [{ name, rows: [{ name, qty, daily, every, done, note }] }]
 export function textGroups(doc, trip, mode = 'go') {
   const p = plan(doc, trip, mode), plugs = p.cond.plugs.split(' · ')[0].replace(/\u00a0/g, ' ');
   const bags = p.groups.map(g => ({ bag: g.bag, rows: [...g.rows] }));
@@ -464,7 +471,7 @@ export function textGroups(doc, trip, mode = 'go') {
   bags.sort((a, b) => a.bag.order - b.bag.order);
   const note = r => (r.gone ? 'not coming back' : mode === 'go' && r.hits.includes('plug') ? plugs : '');
   return (mode === 'back' ? [...p.tasks, ...bags] : [...bags, ...p.tasks])
-    .map(g => ({ name: g.bag.name, rows: g.rows.map(r => ({ name: r.name, qty: r.qty, daily: r.daily || 0, done: r.done, note: note(r) })) }));
+    .map(g => ({ name: g.bag.name, rows: g.rows.map(r => ({ name: r.name, qty: r.qty, daily: r.daily || 0, every: !!r.every, done: r.done, note: note(r) })) }));
 }
 
 // What a trip used up: the things on My list marked Not bringing it back coming home, in My list's order, to buy

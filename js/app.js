@@ -1949,7 +1949,7 @@ function listBag(b) {
     its.length ? null : h('p', { class: 'muted small pad bag-empty' }, b.kind === 'bag' ? 'Nothing in it yet.' : 'No jobs in it yet.'),
     its.length ? h('ul', { class: 'rows' }, its.map(x => h('li', { class: 'row' },
       h('button', { type: 'button', class: 'edit-row', 'data-key': 'item:' + x.id, onclick: () => itemEditor(x) },
-        h('span', { class: 'name' }, x.name, x.per === 'day' ? h('span', { class: 'qty' }, ` · ${perDay(x.qty)} a day`) : x.qty > 1 ? h('span', { class: 'qty' }, ' ×' + x.qty) : null),
+        h('span', { class: 'name' }, x.name, x.per === 'day' ? h('span', { class: 'qty' }, ` · ${perDay(x.qty)} a day${x.every?.v ? ', every day' : ''}`) : x.qty > 1 ? h('span', { class: 'qty' }, ' ×' + x.qty) : null),
         x.note ? h('small', {}, x.note) : null,
         condChips(x) ? h('small', { class: 'why' }, condChips(x)) : null,
         x.last?.v && b.kind === 'bag' ? h('small', { class: 'why' }, h('span', { 'aria-hidden': 'true' }, R.LAST.icon), ' Packed last') : null)))) : null,
@@ -2031,10 +2031,12 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
       const q = qty.value;
-      const daily = q.startsWith('day');
+      // 'day', 'day2', 'day3': up to the laundry limit; 'all', 'all2', 'all3': every day.
+      const every = q.startsWith('all'), daily = every || q.startsWith('day');
       const fields = { id: x?.id || M.newId('i'), name: n, bag: bag.value, note: note.value.trim(), when: mode.value === 'some' ? [...when] : [], unless: [...unless], per: daily ? 'day' : '', qty: daily ? +q.slice(3) || 1 : +q };
       // Saved only when it changes, so a thing that never had it still has none.
       if (inBag() && last.checked !== !!x?.last?.v) fields.last = last.checked;
+      if (every !== !!x?.every?.v) fields.every = every;
       if (!then) close();
       applyCounting(d => M.putItem(d, fields));
       drawAfterPaint();
@@ -2053,9 +2055,10 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
         h('label', { class: 'field' }, h('span', {}, 'How many'), qty = h('select', {},
           // Just one to 6, and more where a pasted list ("Socks x10") or a link had it, so Save keeps it.
           [...new Set([1, 2, 3, 4, 5, 6, x?.per !== 'day' ? x?.qty || 1 : 1])].map(n => h('option', { value: n, selected: x?.per !== 'day' && (x?.qty || 1) === n }, n === 1 ? 'Just one' : String(n))),
-          // One, two or three for each day, and more where a list from a link had it.
-          [...new Set([1, 2, 3, x?.per === 'day' ? x.qty || 1 : 1])].map(n => h('option', { value: n === 1 ? 'day' : 'day' + n, selected: x?.per === 'day' && (x.qty || 1) === n },
-            `${cap(perDay(n))} for each day (up to ${R.laundry(doc()) * n})`))))),
+          // One, two or three for each day, and more where a list from a link had it: up to the laundry limit, or every
+          // day of the trip, for what runs out (contact lenses, dog food).
+          [false, true].map(all => [...new Set([1, 2, 3, x?.per === 'day' && !!x.every?.v === all ? x.qty || 1 : 1])].map(n => h('option', { value: (all ? 'all' : 'day') + (n === 1 ? '' : n), selected: x?.per === 'day' && !!x.every?.v === all && (x.qty || 1) === n },
+            all ? `${cap(perDay(n))} for each day, every day` : `${cap(perDay(n))} for each day (up to ${R.laundry(doc()) * n})`)))))),
       h('label', { class: 'field' }, h('span', {}, 'Bring it'), mode = h('select', { onchange: e => { whenBox.hidden = e.target.value !== 'some'; } },
         h('option', { value: 'all', selected: !when.size }, 'On every trip'),
         h('option', { value: 'some', selected: !!when.size }, 'Only when the trip calls for…'))),
@@ -2232,7 +2235,7 @@ function listSummary(list) {
 // swimming".
 function guessLine(list) {
   const parts = list.items.filter(x => x.per === 'day' || x.when.length).map(x => {
-    if (x.per === 'day') return `${x.name} one a day`;
+    if (x.per === 'day') return `${x.name} one a day${x.every ? ', every day' : ''}`;
     const when = R.whenWords(doc(), [...x.when].sort()); // in My list's order
     return when ? `${x.name} only ${when}` : '';
   }).filter(Boolean);
