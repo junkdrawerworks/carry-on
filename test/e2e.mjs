@@ -1969,6 +1969,13 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await page.locator('.wx.none').innerText(), 'This place wasn’t looked up, so there’s no forecast and no check for abroad or plugs. Set them under Change, or open carry-on.junkdrawer.works.');
   // It can't save a calendar file either, so a trip to come has only Copy as text.
   assert.deepEqual(await page.locator('main .trip-tools .btn').allInnerTexts(), ['Copy as text']);
+  // Which can't reach the clipboard here, so the list shows in a box, all of it picked out to copy, from its top.
+  await page.click('main >> text=Copy as text');
+  await until(() => page.evaluate(() => document.getElementById('sheet').open), 'the box');
+  await wait(300);
+  assert.deepEqual(await page.evaluate(() => { const a = document.activeElement; return [a.tagName, a.selectionStart, a.selectionEnd === a.value.length, a.scrollTop, a.scrollHeight > a.clientHeight]; }), ['TEXTAREA', 0, true, 0, true], 'all of it selected, at its top');
+  assert.equal(await page.locator('#sheet .sheet-body > p').first().innerText(), 'It’s all selected: copy it, then paste it into Messages, Keep or Notes.');
+  await page.keyboard.press('Escape');
   // Served from an address where the site itself would start its service worker, this copy doesn't ask for one.
   const served = await ctx.newPage();
   await served.goto(base + 'dist/carry-on.html');

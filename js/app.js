@@ -783,10 +783,16 @@ function saveCalendar(t) {
 // Keep or Notes. Where the browser won't copy (the one-file copy, inside another page), it shows in a box to copy.
 function copyText(t, mode) {
   const text = listText(`${title(t)} · ${D.span(t.start, t.end, today().slice(0, 4))}${mode === 'back' ? ' · coming home' : ''}`, R.textGroups(doc(), t, mode));
-  const show = () => sheet('Your list as text', () => [
-    h('p', { class: 'muted small' }, 'Select it all and copy it, then paste it into Messages, Keep or Notes.'),
-    h('textarea', { class: 'as-text', rows: 12, readonly: true, autofocus: true, value: text, 'aria-label': 'Your list as text', onfocus: e => e.target.select() }),
-  ], { wide: true });
+  // All of it selected as it opens, which scrolls the box to its end, so it's put back to its top: the trip's name.
+  const show = () => {
+    let box;
+    sheet('Your list as text', () => [
+      h('p', { class: 'muted small' }, 'It’s all selected: copy it, then paste it into Messages, Keep or Notes.'),
+      box = h('textarea', { class: 'as-text', rows: 12, readonly: true, autofocus: true, value: text, 'aria-label': 'Your list as text', onfocus: e => { e.target.select(); e.target.scrollTop = 0; } }),
+    ], { wide: true });
+    box.scrollTop = 0;
+    requestAnimationFrame(() => { box.scrollTop = 0; });
+  };
   if (!navigator.clipboard?.writeText) { show(); return; }
   navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it into Messages, Keep or Notes.'), show);
 }
