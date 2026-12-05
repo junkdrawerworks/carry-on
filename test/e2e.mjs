@@ -2563,6 +2563,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.keyboard.press('Space');
   await drawn(page);
   assert.deepEqual(await same(), [true, 'false', true], 'unticked, the same button');
+  // In Safari a tapped button doesn't take the focus: the tick tapped stays the same button all the same.
+  await page.evaluate(() => { document.activeElement.blur(); const b = [...document.querySelectorAll('main li.row')].find(li => li.querySelector('.name').textContent === 'Toothbrush').querySelector('.tick'); window.focusWas = b; b.click(); });
+  await drawn(page);
+  assert.deepEqual(await same(), [true, 'true', true], 'tapped without the focus: the same button, ticked');
+  await page.evaluate(() => window.focusWas.click());
+  await drawn(page);
   // An Undo tapped between a tick and the page drawn again undoes what it says, and the tick stays.
   await more(page, 'Belt');
   await page.click('text=Leave it off this trip');

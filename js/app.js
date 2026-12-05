@@ -10,7 +10,7 @@ import { starterList } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
-import { h, ICONS, toast, toastKeep, toastNext, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey } from './ui.js';
+import { h, ICONS, toast, toastKeep, toastNext, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped } from './ui.js';
 
 export const SITE = 'https://carry-on.junkdrawer.works/';
 const main = document.getElementById('app');
@@ -119,7 +119,8 @@ function render() {
   const caret = was?.selectionStart != null ? [was.selectionStart, was.selectionEnd] : null;
   const typed = moved ? [] : [...main.querySelectorAll('input[data-key]:not([type="checkbox"])')].filter(x => x.value).map(x => [x.dataset.key, x.value]);
   const nodes = [view(page, decodeURIComponent(id))].flat(Infinity).filter(Boolean);
-  if (moved || !keepTick(was, nodes)) main.replaceChildren(...nodes);
+  // The button kept is the one pressed, as for the focus: in Safari, a button tapped doesn't take the focus.
+  if (moved || !keepTick(tapped.el && main.contains(tapped.el) ? tapped.el : was, nodes)) main.replaceChildren(...nodes);
   for (const [k, v] of typed) { const x = byKey(main, k); if (x && !x.value) x.value = v; }
   // The screen's heading names the page in the tab and the history ("Lisbon · Carry On"; Trips and the first screen
   // are plain "Carry On"), and on a new screen the focus goes to it, so a screen reader says where it is.
@@ -176,9 +177,9 @@ function drawAfterPaint(redraw = render) {
   requestAnimationFrame(() => setTimeout(() => { if (drawPending) redraw(); }));
 }
 
-// The tick with the focus stays the same button through a redraw, taking on the new one's state, words and tap, so
-// a screen reader says a tick once ("checked") rather than the whole thing again as the focus lands on a new button,
-// and a redraw that comes on its own (a forecast, a sync) says nothing. A bag's folding line too. Only it and the
+// The tick tapped, or with the focus, stays the same button through a redraw, taking on the new one's state, words
+// and tap, so a screen reader says a tick once ("checked") rather than the whole thing again on a new button, and a
+// redraw that comes on its own (a forecast, a sync) says nothing. A bag's folding line too. Only it and the
 // elements it's in are kept (none of which listens for anything), each with the new one's attributes; everything
 // around them is the new drawing. Its tap is a property (onTap), which is handed over. False, and nothing touched,
 // when the new drawing has no such button in the same place.
@@ -901,8 +902,8 @@ function meter(key, done, total) {
 function settle() {
   lingerT = null;
   linger.clear();
-  const tapped = byKey(main, lingerAt)?.getBoundingClientRect().top;
-  holdStill(tapped > 0 && tapped < innerHeight ? tapped : innerHeight / 2, render);
+  const y = byKey(main, lingerAt)?.getBoundingClientRect().top;
+  holdStill(y > 0 && y < innerHeight ? y : innerHeight / 2, render);
 }
 
 // Redraws with the row nearest y kept at the same place on the screen, taking the nearest at or below it first:
