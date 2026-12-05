@@ -3414,6 +3414,43 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Google Drive catches up when the connection comes back =================
+// A change made offline waits here, and the cloud says so in amber, not as a problem in red. When the connection
+// comes back it goes to Drive by itself, with nothing tapped. And a page brought back after the hour's sign-in has run
+// out asks for a tap straight away, rather than staying green till the next change.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  const cloud = () => page.evaluate(() => document.getElementById('cloud').dataset.s);
+  const inDrive = () => JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync')?.body || 'null');
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => (await cloud()) === 'ok' && !!inDrive(), 'the first sync');
+  // Offline: Drive can't be reached, as Google's own servers can't.
+  let down = false;
+  await ctx.route('https://www.googleapis.com/**', r => (down ? r.abort('internetdisconnected') : r.fallback()));
+  down = true;
+  await ctx.setOffline(true);
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'offline-thing', name: 'Packed offline', bag: 's-daybag' })); });
+  await until(async () => (await cloud()) === 'offline', 'the cloud to say offline');
+  const said = 'You’re offline. Changes are kept here and go to Drive when you’re back online.';
+  assert.equal(await page.locator('#cloud').getAttribute('aria-label'), said);
+  assert.equal(await page.locator('#cloud .dot').evaluate(el => getComputedStyle(el).borderTopColor), await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--amber').trim()).then(hex => `rgb(${hex.match(/\w\w/g).map(x => parseInt(x, 16)).join(', ')})`), 'amber');
+  assert.match(await page.locator('.drive p').first().innerText(), new RegExp(said), 'the card says it too');
+  assert.equal(await page.locator('.drive .err').count(), 0, 'not as a problem');
+  assert.ok(!inDrive().items['offline-thing']);
+  // Back online: in Drive within a few seconds, nothing tapped.
+  down = false;
+  await ctx.setOffline(false);
+  await until(() => !!inDrive().items['offline-thing'], 'the change in Drive once back online', 5000);
+  await until(async () => (await cloud()) === 'ok', 'the cloud green again');
+  // Two hours later, the page brought back: the sign-in has run out, so the cloud asks for a tap.
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 2 * 3600e3; document.dispatchEvent(new Event('visibilitychange')); });
+  await until(async () => (await cloud()) === 'tap', 'the cloud to ask for a tap');
+  await ctx.close();
+}
+
 // ================= Two phones, one Google Drive =================
 {
   const g = fakeGoogle();

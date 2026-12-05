@@ -130,8 +130,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .icon-btn.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .cloud .dot { position: absolute; right: 7px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px var(--bg); }
-/* Not by colour alone: syncing is a hollow ring, and needing a tap or an error a red badge with "!". */
-.cloud[data-s="busy"] .dot { background: none; border: 2px solid var(--amber); animation: pulse .8s ease-in-out infinite alternate; }
+/* Not by colour alone: syncing is a hollow ring, offline the same ring holding still, and needing a tap or an error
+   a red badge with "!". */
+.cloud[data-s="busy"] .dot, .cloud[data-s="offline"] .dot { background: none; border: 2px solid var(--amber); }
+.cloud[data-s="busy"] .dot { animation: pulse .8s ease-in-out infinite alternate; }
 .cloud[data-s="tap"] .dot, .cloud[data-s="error"] .dot { right: 4px; top: 5px; display: grid; place-items: center; width: 15px; height: 15px; background: var(--red); }
 .cloud[data-s="tap"] .dot::after, .cloud[data-s="error"] .dot::after { content: '!'; color: var(--paper); font: 800 11px/1 var(--body); }
 @keyframes pulse { to { opacity: .35; } }

@@ -18,6 +18,7 @@ const FILE = { name: 'Carry On.json', mimeType: 'application/json', appPropertie
 // KT is shared by every junkdrawer.works project: one sign-in, good for an hour, serves them all.
 const KS = 'carry-on.sync', KT = 'junkdrawer.google';
 const RETRY = { retry: true };
+const OFFLINE = 'You’re offline. Changes are kept here and go to Drive when you’re back online.';
 
 const get = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
@@ -152,6 +153,8 @@ function sync() {
     if (g !== gen) return false;
     if (e?.auth) setStatus('tap');
     else if (e?.unreadable) setStatus('error', 'The file in your Drive isn’t readable, so it was left alone. Save a backup here, then delete that file from the Carry On folder to start it fresh.');
+    // With no connection at all it isn't a problem to fix: it syncs by itself when the connection comes back.
+    else if (!navigator.onLine) setStatus('offline', OFFLINE);
     else setStatus('error', e === RETRY ? 'Another device kept saving. Try again in a moment.' : 'Couldn’t reach Google Drive. Check the connection and try again.');
     return false;
   }).then(changed => {
@@ -241,11 +244,12 @@ function title() {
   return status === 'busy' ? 'Syncing with Google Drive'
     : status === 'tap' ? 'Tap to sign in to Google again and sync'
       : status === 'error' ? note + ' Tap to try again.'
-        : 'Synced with Google Drive' + (st.last ? ' ' + ago(st.last) : '') + '. Tap to sync now.';
+        : status === 'offline' ? note
+          : 'Synced with Google Drive' + (st.last ? ' ' + ago(st.last) : '') + '. Tap to sync now.';
 }
 const CLOUD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.7 9.1 4.7 4.7 0 0 0 7 18.5z"/></svg>';
 
-// The header button: a cloud with a dot, green when synced, amber while syncing, red when it needs a tap.
+// The header button: a cloud with a dot, green when synced, amber while syncing or offline, red when it needs a tap.
 function chip(btn) {
   if (!btn) return;
   if (!CLIENT_ID) { btn.hidden = true; return; }
@@ -270,7 +274,8 @@ function card(host) {
   const line = () => status === 'busy' ? 'Syncing now.'
     : status === 'tap' ? 'Google signs you out after an hour. Tap <b>Sync now</b> to sign back in; your changes are safe here meanwhile.'
       : status === 'error' ? ''
-        : st.last ? `Last synced ${ago(st.last)}.` : '';
+        : status === 'offline' ? esc(note)
+          : st.last ? `Last synced ${ago(st.last)}.` : '';
   function draw() {
     if (!host.isConnected) return false; // the screen it was on has gone
     host.innerHTML = st.on
@@ -316,7 +321,15 @@ if (CLIENT_ID) {
     status = live() ? 'ok' : 'tap';
     if (live()) setTimeout(sync, 0);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && st.on && live() && Date.now() - st.last > 30000) sync(); });
+  // Back on the page: a sync if the last was a while ago; and if the hour's sign-in ran out meanwhile, the cloud says
+  // so now rather than staying green till the next change.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !st.on) return;
+    if (!live()) setStatus('tap');
+    else if (Date.now() - st.last > 30000) sync();
+  });
+  // The connection back: what waited goes to Drive now, not at the next five-minute try.
+  window.addEventListener('online', () => { if (st.on) { if (live()) sync(); else setStatus('tap'); } });
   setInterval(() => { if (!document.hidden && st.on) { if (live()) sync(); else setStatus('tap'); } }, 5 * 60000);
   window.addEventListener('storage', e => { // another tab signed in, stopped, or synced
     if (e.key === KS || e.key === KT) {
