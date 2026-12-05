@@ -76,6 +76,10 @@ export function toast(msg, action) {
   next = '';
   const el = document.getElementById('toast');
   placeToast();
+  // Something being typed on the page (My list's add box keeps the focus for the next thing) is just above a phone's
+  // keyboard, where the toast would cover it, so the toast goes under the top bar.
+  const a = document.activeElement;
+  el.classList.toggle('top', !document.getElementById('sheet').open && !!a?.matches('input[type="text"], input[type="search"], textarea') && !a.closest('#sheet'));
   el.replaceChildren(h('span', {}, msg));
   if (action) {
     const shown = Date.now();

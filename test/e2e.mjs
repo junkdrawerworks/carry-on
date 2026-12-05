@@ -3424,6 +3424,25 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const lines = await page.locator('#sheetTitle').evaluate(t => Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)));
   assert.equal(lines, 2, 'the title takes two lines');
   assert.equal(await page.inputValue('#sheet input[type=text] >> nth=0'), 'Toothpaste in the small tube that fits the clear bag for the airport line');
+  await closeSheet(page);
+  // Adding to My list with the keyboard up on a small phone (360 x 740, 450 tall with it): the box keeps the focus for
+  // the next thing, and what's said about the one added shows under the top bar, clear of the box.
+  await keyboard(360, 450);
+  const add = page.locator('input[data-key="add:s-clothes"]');
+  await add.tap();
+  await add.fill('Swim goggles');
+  // Just above the keyboard, where a phone puts the box being typed in.
+  await add.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom + 4 - innerHeight));
+  await page.keyboard.press('Enter');
+  await page.locator('#toast:not([hidden])').waitFor();
+  await wait(300);
+  const [box, said] = await page.evaluate(() => [document.activeElement, document.getElementById('toast')].map(el => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), key: el.dataset.key }; }));
+  assert.equal(box.key, 'add:s-clothes', 'the box keeps the focus');
+  assert.ok(box.top >= 0 && box.bottom <= 450, `and stays in sight, with the new thing above it (${box.top}–${box.bottom})`);
+  assert.match(await page.locator('#toast').innerText(), /^Swim goggles: only when/);
+  assert.ok(said.bottom <= box.top || said.top >= box.bottom, `the toast (${said.top}–${said.bottom}) clear of the box (${box.top}–${box.bottom})`);
+  assert.ok(said.top >= await page.evaluate(() => document.querySelector('.bar').getBoundingClientRect().bottom), 'under the top bar');
+  await keyboard(390, 844);
   await ctx.close();
 }
 

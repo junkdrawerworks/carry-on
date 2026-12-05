@@ -1693,6 +1693,8 @@ function listBag(b) {
     render();
     const again = main.querySelector(`[data-key="add:${b.id}"]`);
     again?.focus();
+    // The new thing goes in above the box, pushing it down: it stays in sight, just above a phone's keyboard.
+    again?.scrollIntoView({ block: 'nearest' });
     if (g.when.length || g.per) toast(`${n}: ${g.per ? 'one for each day' : `only ${R.whenWords(doc(), g.when)}`}. Tap it to change that.`);
   };
   return h('section', { class: 'bag edit' + (b.kind !== 'bag' ? ' jobs' : ''), 'data-bag': b.id },

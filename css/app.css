@@ -542,6 +542,9 @@ main > h1 + .card { margin-top: 14px; }
 .sheet .toast { top: calc(12px + env(safe-area-inset-top)); bottom: auto; }
 .toast:not([hidden]) { animation: toast-in .18s ease-out; }
 .sheet .toast:not([hidden]) { animation-name: toast-in-top; }
+/* While something is being typed on the page, and a phone's keyboard is up under it: just under the top bar. */
+.toast.top { top: calc(var(--bar-h, 60px) + 8px + env(safe-area-inset-top)); bottom: auto; }
+.toast.top:not([hidden]) { animation-name: toast-in-top; }
 @keyframes toast-in { from { transform: translate(-50%, 12px); opacity: 0; } }
 @keyframes toast-in-top { from { transform: translate(-50%, -12px); opacity: 0; } }
 .sheet {
