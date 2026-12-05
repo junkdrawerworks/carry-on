@@ -4437,6 +4437,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.reload();
   await page.waitForSelector('.pass h1');
   assert.equal(await gotIt.getAttribute('aria-checked'), 'true', 'kept');
+  // Pack it, then Undo: to buy there again, still got.
+  await buy.getByRole('button', { name: 'Pack it after all, Shampoo and conditioner' }).click();
+  assert.equal(await buy.count(), 0);
+  await toastUndo(page);
+  await drawn(page);
+  assert.equal(await gotIt.getAttribute('aria-checked'), 'true', 'Undo keeps it got');
   await gotIt.click();
   await drawn(page);
   assert.equal(await gotIt.getAttribute('aria-checked'), 'false');

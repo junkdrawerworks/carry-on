@@ -962,15 +962,19 @@ function buyThere(t, list) {
         // Back on the list: as the trip has it, or packed this trip over My list's Buy it there when…, or else brought
         // anyway where it wouldn't bring it now (an umbrella brought anyway before it was to be bought, sunscreen once
         // the forecast has cooled). Unticked: a tick from before it was to be bought there, on a trip saved before Buy
-        // it there took the tick away, goes now. Undo: to buy there again, as it was.
-        const was = t.marks?.['x:' + x.id]?.v;
+        // it there took the tick away, goes now. Undo: to buy there again, as it was, got or not: a got tick counts only
+        // when it's newer than the thing went to buy there (rules.js gotBuy), so it's made again after.
+        const was = t.marks?.['x:' + x.id]?.v, now = doc().trips[t.id], got = !!now && R.gotBuy(now, x.id);
         apply(d => {
           const trip = d.trips[t.id], stale = trip?.marks?.['p:' + x.id]?.v === 1 && !R.packedSince(trip, x.id);
           const d0 = stale ? M.mark(d, t.id, 'p:' + x.id, 0) : d;
           for (const v of [0, 'pack']) { const n = M.mark(d0, t.id, 'x:' + x.id, v); if (R.onGoing(n, n.trips[t.id], x.id)) return n; }
           return M.mark(d0, t.id, 'x:' + x.id, 'add');
         });
-        saidWhere(t, x.id, x.name, 'go', () => apply(d => M.mark(d, t.id, 'x:' + x.id, x.rule ? was || 0 : 'buy')));
+        saidWhere(t, x.id, x.name, 'go', () => apply(d => {
+          const n = M.mark(d, t.id, 'x:' + x.id, x.rule ? was || 0 : 'buy');
+          return got ? M.mark(n, t.id, 'g:' + x.id, 1) : n;
+        }));
       } }, 'Pack it')))));
 }
 
