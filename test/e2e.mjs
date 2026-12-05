@@ -4878,6 +4878,37 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= The calendar's alert for a job to do ahead that's due today =================
+// Saved before 9 am, the file has the 9 am alert for it and the message says so; saved later that day, an alert gone by
+// would never go off, so there's only the evening one, and the message promises nothing more.
+for (const hour of [8, 10]) {
+  const { ctx, page } = await phone();
+  const at = new Date();
+  at.setHours(hour, 0, 0, 0);
+  await page.clock.install({ time: at });
+  await page.reload();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today(), chi = { name: 'Chicago', admin: 'Illinois', country: 'United States', cc: 'US', lat: 41.85, lon: -87.65 };
+    store.apply(d => M.putItem(d, { id: 's-leave-water-the-plants', ahead: 3 }));
+    store.apply(d => M.putTrip(d, { id: 'cal', place: chi, start: D.add(t0, 3), end: D.add(t0, 5), travel: 'drive', name: 'Lake' }));
+    location.hash = '#/trip/cal';
+  });
+  await page.waitForSelector('.pass h1:has-text("Lake")');
+  assert.equal(await row(page, 'Water the plants').locator('small.due').innerText(), 'Do it today');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('main >> text=Add to my calendar')]);
+  const triggers = (await readFile(await file.path(), 'utf8')).split('\r\n').filter(l => l.startsWith('TRIGGER:'));
+  const said = 'Saved Lake.ics. Open it to add Lake to your calendar, with a reminder at 7 pm the evening before';
+  if (hour === 8) {
+    assert.deepEqual(triggers, ['TRIGGER:-PT5H', 'TRIGGER:-P2DT15H'], 'at 8 am, 9 am today is still to come');
+    assert.equal(await page.locator('#toast span').innerText(), `${said}, and one at 9 am today for the jobs to do ahead.`);
+  } else {
+    assert.deepEqual(triggers, ['TRIGGER:-PT5H'], 'at 10 am, no alert for 9 am today');
+    assert.equal(await page.locator('#toast span').innerText(), `${said}.`);
+  }
+  await ctx.close();
+}
+
 // ================= A trip in the calendar =================
 // A trip still to come can be saved as a calendar file, with an alert the evening before and the trip's link; one
 // under way or over has no such button. On an Android phone, it can also open in Google Calendar, filled in.
