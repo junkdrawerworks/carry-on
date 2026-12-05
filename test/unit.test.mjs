@@ -1345,6 +1345,39 @@ test('packed last saves, merges, and survives a copy of Carry On from before it'
   assert.equal(M.putItem(a, { id: 's-electronics-phone-charger', note: 'x' }).items['s-electronics-phone-charger'].last.v, true);
 });
 
+test('an older copy keeps what it doesn’t know', () => {
+  // A phone with every field added since the first release: the weather's place and when a kept forecast is from,
+  // Pack it last on a thing and for one trip, a stop, and a thing bought there.
+  let d = trip(starter(), { place: { name: 'Lisbon', country: 'Portugal', cc: 'PT', lat: 38.72, lon: -9.14 } });
+  d = M.setWx(d, 't1', { at: 1796000000000, for: '38.72,-9.14', fcAt: 1795990000000, days: [day(T, 20, 12)] });
+  d = M.mark(M.mark(d, 't1', 'l:s-electronics-phone-charger', true), 't1', 'x:s-liquids-sunscreen', 'buy');
+  d = M.putItem(d, { id: 's-electronics-power-bank', last: true });
+  d = M.putStop(d, 't1', { id: 's1', place: { name: 'Porto', country: 'Portugal', cc: 'PT', lat: 41.1, lon: -8.6 }, from: add(T, 2) });
+  // A copy of Carry On from before them reads the Drive file, dropping what it doesn't know as its cleanDoc did (it
+  // keeps 'buy', a mark it doesn't act on), ticks one thing, and writes the whole file back.
+  const old = JSON.parse(M.canon(d));
+  for (const x of Object.values(old.items)) delete x.last;
+  for (const t of Object.values(old.trips)) {
+    delete t.stops; delete t.wx.for; delete t.wx.fcAt;
+    for (const k of Object.keys(t.marks)) if (k.startsWith('l:')) delete t.marks[k];
+  }
+  later();
+  old.trips.t1.marks['p:s-documents-passport'] = { v: 1, t: Date.now() };
+  for (const m of [M.mergeDocs(d, old), M.mergeDocs(old, d)]) {
+    const t = m.trips.t1;
+    assert.deepEqual([t.wx.for, t.wx.fcAt], ['38.72,-9.14', 1795990000000], 'the weather’s place and kept-forecast time');
+    assert.equal(t.marks['l:s-electronics-phone-charger'].v, true);
+    assert.equal(t.marks['x:s-liquids-sunscreen'].v, 'buy');
+    assert.equal(m.items['s-electronics-power-bank'].last.v, true);
+    assert.equal(t.stops.s1.place.name, 'Porto');
+    assert.equal(t.marks['p:s-documents-passport'].v, 1, 'and the older copy’s tick');
+  }
+  assert.equal(M.canon(M.mergeDocs(d, old)), M.canon(M.mergeDocs(old, d)), 'the same in either order');
+  // A field a later release adds to a thing, which this one would drop: on a tie, the version that has it wins.
+  const plus = { ...d, items: { ...d.items, 's-clothes-socks': { ...d.items['s-clothes-socks'], later: 'x' } } };
+  for (const m of [M.mergeDocs(d, plus), M.mergeDocs(plus, d)]) assert.equal(m.items['s-clothes-socks'].later, 'x');
+});
+
 test('packed last goes with a list: links, adding, using it instead, and Undo', async () => {
   let doc = M.putItem(starter(), { id: 's-electronics-phone-charger', last: true });
   const list = M.listOf(doc);

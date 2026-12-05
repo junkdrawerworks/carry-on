@@ -30,6 +30,10 @@
 //           place has none. A copy of Carry On from before stops drops them when it reads a trip, so they merge
 //           stop by stop, apart from the trip's details: that copy saving the trip doesn't take them away.
 //
+// A new field goes in with its own change time, as last and stops do: a copy of Carry On from before it drops it when
+// it reads the record, and one that changes the record and writes it back would take a plain field away everywhere.
+// (Writing it back unchanged doesn't: on a tie, the version with more keys wins.)
+//
 // t is when a record last changed, del when it was deleted. A deleted record keeps its details, so a deletion
 // on one device reaches the others instead of the record coming back from their copy, and a change made after
 // the deletion brings it back. A bag deleted on one device while a thing was added to it (or changed) on another,
@@ -262,8 +266,15 @@ export const pref = (doc, k, fallback) => doc.prefs[k]?.v ?? fallback;
 
 // ---------- merging ----------
 
-// Of two versions, the newer; on a tie, the one that sorts last, so every device picks the same.
-const newer = (x, y) => x.t > y.t || (x.t === y.t && canon(x) > canon(y));
+// Of two versions, the newer (by t, or for weather by at). On a tie, the one with more keys, all the way down, then the
+// one that sorts last, so every device picks the same: a copy of Carry On from before a field existed drops it when it
+// reads a record, and writing the record back unchanged mustn't take it away from every phone.
+const size = x => (x && typeof x === 'object' ? Object.keys(x).reduce((n, k) => n + 1 + size(x[k]), 0) : 0);
+function newer(x, y, at = 't') {
+  if (x[at] !== y[at]) return x[at] > y[at];
+  const more = size(x) - size(y);
+  return more ? more > 0 : canon(x) > canon(y);
+}
 const details = x => { const o = { ...x }; delete o.del; for (const n of NESTED) delete o[n]; delete o.wx; delete o.last; return o; };
 
 function mergeMap(a = {}, b = {}) {
@@ -279,7 +290,7 @@ function mergeRec(x, y) {
   const base = newer(details(x), details(y)) ? x : y;
   const out = { ...details(base) };
   for (const n of NESTED) if (x[n] || y[n]) out[n] = mergeMap(x[n], y[n]);
-  if (x.wx || y.wx) out.wx = !x.wx ? y.wx : !y.wx ? x.wx : x.wx.at > y.wx.at || (x.wx.at === y.wx.at && canon(x.wx) > canon(y.wx)) ? x.wx : y.wx;
+  if (x.wx || y.wx) out.wx = !x.wx ? y.wx : !y.wx ? x.wx : newer(x.wx, y.wx, 'at') ? x.wx : y.wx;
   // A thing's packed last goes by its own time: a side without it (a copy from before it) doesn't take it away.
   if (x.last || y.last) out.last = !x.last ? y.last : !y.last ? x.last : newer(x.last, y.last) ? x.last : y.last;
   const del = Math.max(x.del || 0, y.del || 0);
