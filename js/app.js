@@ -10,7 +10,7 @@ import { starterList } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText, fitList } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
-import { h, ICONS, toast, toastKeep, toastNext, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped } from './ui.js';
+import { h, ICONS, toast, toastKeep, toastNext, say, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped } from './ui.js';
 
 export const SITE = 'https://carry-on.junkdrawer.works/';
 const main = document.getElementById('app');
@@ -977,6 +977,23 @@ function jumpTo(id) {
 // A bag's count for a screen reader: "3 of 8 packed", "3 of 8 back in", "2 of 6 done".
 const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`;
 
+// What a tick did to its bag, for a screen reader, which hears the tick itself on the checkbox: "4 of 7 in the Liquids
+// bag", "4 of 7 back in the Liquids bag", "Leaving the house: 2 of 6 done"; finishing it, "The Liquids bag is all
+// packed.", "Everything's back in the Liquids bag.", "Leaving the house is done." The last things out the door, and
+// what's in no bag, by their names: "Last thing out the door: 2 of 3 packed". From the trip as it is now, as the
+// count shown is. Nothing when the tick finished the whole trip, which says so (tripView).
+function tickWords(t, bagId, mode, jobs, ticked) {
+  const trip = doc().trips[t.id], p = trip && R.plan(doc(), trip, mode);
+  if (!p || (ticked && p.total && p.done === p.total)) return '';
+  const g = (mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).find(x => x.bag.id === bagId);
+  if (!g) return '';
+  const b = g.bag, n = g.rows.filter(r => r.done).length, of = g.rows.length, going = mode === 'go';
+  if (jobs) return n === of ? `${b.name} is done.` : `${b.name}: ${n} of ${of} done`;
+  if (b.id === R.LAST.id || b.id === '_loose') return n === of ? `${b.name}: all ${of} ${going ? 'packed' : 'back in'}.` : `${b.name}: ${countWords(n, of, mode)}`;
+  if (n === of) return going ? `${cap(theBag(b))} is all packed.` : `Everything’s back in ${theBag(b)}.`;
+  return `${n} of ${of} ${going ? 'in' : 'back in'} ${theBag(b)}`;
+}
+
 function bagCard(t, g, mode, hide, why, jobs = false) {
   const b = g.bag, done = g.rows.filter(r => r.done).length, all = done === g.rows.length;
   const held = linger.has(mode + ':' + b.id), shown = store.isOpen(t.id + ':' + b.id);
@@ -1070,6 +1087,8 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       const y = li.getBoundingClientRect().top;
       drawAfterPaint(kbRow && kbRow !== r.key ? () => holdStill(y, render) : render);
     } else render();
+    const words = tickWords(t, g.bag.id, mode, jobs, !was);
+    if (words) say(words);
   };
   // A screen reader hears the tick by its name and how many ("Socks, 5"), then the lines under it, without the
   // conditions' pictures. Coming home, why each thing went ("Rain likely Fri", "Added for this trip") no longer

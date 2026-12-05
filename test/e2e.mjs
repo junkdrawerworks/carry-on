@@ -2816,6 +2816,51 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= A tick says what's in its bag now =================
+// A screen reader hears the tick on the checkbox itself; then, once, the bag's new count, or that the bag is all
+// packed. The tick that finishes the whole trip says only that.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.evaluate(() => {
+    window.said = [];
+    for (const id of ['said', 'sheetSaid']) new MutationObserver(() => { const t = document.getElementById(id).textContent; if (t) window.said.push(t); }).observe(document.getElementById(id), { childList: true, characterData: true, subtree: true });
+  });
+  const heard = async () => { await wait(150); return page.evaluate(() => window.said.splice(0)); };
+  await tickRow(page, 'Toothpaste');
+  assert.deepEqual(await heard(), ['1 of 7 in the Liquids bag']);
+  await tickRow(page, 'Toothpaste');
+  assert.deepEqual(await heard(), ['0 of 7 in the Liquids bag'], 'unticked');
+  const liquids = await page.locator('main .bag[data-bag="s-liquids"] .row .name').allInnerTexts();
+  for (const n of liquids.slice(0, -1)) await tickRow(page, n);
+  assert.deepEqual(await heard(), liquids.slice(0, -1).map((_, i) => `${i + 1} of 7 in the Liquids bag`), 'one count a tick');
+  await tickRow(page, liquids.at(-1));
+  assert.deepEqual(await heard(), ['The Liquids bag is all packed.']);
+  await tickRow(page, 'Phone charger');
+  assert.deepEqual(await heard(), ['1 of 6 in Electronics'], 'a bag by its name');
+  const job = (await page.locator('main .bag[data-bag="s-leave"] .row .name').allInnerTexts())[0];
+  await tickRow(page, job);
+  assert.deepEqual(await heard(), ['Leaving the house: 1 of 6 done']);
+  await page.click('text=Coming home');
+  await page.waitForSelector('.seg.mode [aria-pressed="true"]:has-text("Coming home")');
+  await heard();
+  await tickRow(page, 'Toothpaste');
+  assert.deepEqual(await heard(), ['1 of 7 back in the Liquids bag'], 'coming home');
+  await page.click('text=Going');
+  // Everything but one thing packed; its tick finishes the trip, which is all that's said.
+  await page.evaluate(() => {
+    const { store, M, R, render } = window.carryOn, t = Object.values(store.doc.trips)[0], p = R.plan(store.doc, t, 'go');
+    const keys = [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows).filter(r => r.name !== 'Shoes').map(r => r.key);
+    store.apply(d => M.markAll(d, t.id, keys, 1));
+    render();
+  });
+  await heard();
+  await tickRow(page, 'Shoes');
+  assert.deepEqual(await heard(), ['Everything for Lisbon is packed.'], 'the trip, and nothing else');
+  await ctx.close();
+}
+
 // ================= Jump to a bag =================
 // Under the progress line, a chip for each bag and list of jobs, with how much of it is done, goes straight to it.
 // My list has the same row, icons alone.

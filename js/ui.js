@@ -68,6 +68,8 @@ function hideToast() {
   if (next) toast(next);
 }
 // Into the live region (the sheet's, while one is open), emptied first and filled a moment later so it's heard as new.
+// say() is that without a toast, for words a screen reader needs and the screen shows already; a toast after it wins.
+export const say = msg => speak(msg);
 function speak(msg) {
   const [page, inSheet] = lives(), live = document.getElementById('sheet').open ? inSheet : page;
   page.textContent = inSheet.textContent = '';
