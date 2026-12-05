@@ -1655,6 +1655,8 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Four days gone by, and today.
   const strip = page.locator('.wx-days:not(.wait)');
   assert.equal(await strip.locator('li.before').count(), 4);
+  // Faint, but their words and numbers still read (4.5:1): the muted grey on the page, not the whole tile see-through.
+  assert.deepEqual(await strip.locator('li.before').first().evaluate(li => [getComputedStyle(li).opacity, getComputedStyle(li.querySelector('.hi')).color === getComputedStyle(document.querySelector('.wx-head .muted')).color]), ['1', true], 'a day gone by');
   assert.equal(await strip.locator('li.today .wd').innerText(), 'TODAY');
   assert.match(await strip.locator('li.today .sr-only').textContent(), /^Today, [A-Z][a-z]+day, [A-Z][a-z]+ \d+: /);
   assert.equal(await strip.evaluate(el => el.scrollLeft), 0, 'it all fits, so nothing to scroll');
@@ -3531,6 +3533,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   let tabs = 0;
   while (!(await page.evaluate(() => document.activeElement.closest('#toast'))) && tabs < 300) { await page.keyboard.press('Tab'); tabs++; }
   assert.ok(tabs < 300, 'Tab reaches Undo');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineColor === getComputedStyle(document.body).backgroundColor), true, 'its focus ring in the page’s colour, which shows on the toast');
   await page.keyboard.press('Enter');
   assert.equal(await row(page, 'Laptop and charger').count(), 1, 'Undo puts it back');
   assert.equal(await focusedName(), 'Watch charger', 'the focus back on the row, not Add to my calendar');
