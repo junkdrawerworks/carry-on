@@ -3296,6 +3296,42 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await wait(300);
   assert.equal(await work.getAttribute('aria-pressed'), 'false', 'an occasion tapped twice: on, then off');
   assert.equal(await page.evaluate(() => window.carryOn.M.trips(window.carryOn.store.doc)[0].set?.work?.v ?? null), null);
+  await closeSheet(page);
+  // On a slow phone with a long list, drawing the trip after the first tap holds the second one back, often past the
+  // moment: it still counts by when the finger came down. Here the page is kept busy for 600 ms after the first tap,
+  // and the second comes 120 ms after it, sent without waiting for the page, as a finger's is.
+  page.cdp ||= await ctx.newCDPSession(page);
+  const tapNow = (x, y) => [page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }), page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })];
+  await row(page, 'Laptop and charger').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await more(page, 'Laptop and charger');
+  await wait(500);
+  [x, y] = await middle(page.locator('#sheet .btn', { hasText: 'Leave it off this trip' }));
+  before = await marks();
+  await page.evaluate(() => document.addEventListener('click', () => { const t = performance.now(); while (performance.now() - t < 600); }, { once: true }));
+  const first = tapNow(x, y);
+  await wait(120);
+  await Promise.all([...first, ...tapNow(x, y)]);
+  await wait(400);
+  assert.deepEqual(await marks(), { ...before, ['x:' + await idOf('Laptop and charger')]: 'skip' }, 'held back by a busy page, the second tap still goes nowhere');
+  assert.equal(await sheetOpen(page), false, 'and opens nothing');
+  // A packed bag's one line opens its rows where the finger is: a quick second tap goes nowhere, rather than unticking
+  // the first thing in it.
+  await page.evaluate(() => {
+    const { store, M, R } = window.carryOn, t = M.trips(store.doc)[0];
+    store.apply(d => M.markAll(d, t.id, R.plan(d, t, 'go').groups.find(g => g.bag.id === 's-liquids').rows.map(r => r.key), 1));
+    window.carryOn.render();
+  });
+  const fold = page.locator('[data-key="fold:s-liquids"]');
+  await fold.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  assert.match(await fold.innerText(), /^All \d+ packed · show$/);
+  [x, y] = await middle(fold);
+  before = await marks();
+  await touchTap(page, x, y);
+  await wait(150);
+  await touchTap(page, x, y);
+  await wait(400);
+  assert.equal(await row(page, 'Toothpaste').count(), 1, 'a packed bag’s line tapped twice shows the bag');
+  assert.deepEqual(await marks(), before, 'with nothing in it unticked');
   await ctx.close();
 }
 

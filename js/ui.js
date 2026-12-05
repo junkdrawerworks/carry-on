@@ -172,22 +172,25 @@ const onPage = el => el.dataset?.key && !el.closest('#sheet, #toast');
 // that comes that soon after one that opened, closed or changed the sheet or changed the screen, at the same spot,
 // is that double tap, and goes nowhere. Quick taps that leave the sheet and the screen as they were (a tick ticked
 // and unticked, the choices in What this trip calls for, the laundry stepper) are all taken; so is every mouse click
-// but a double-click's second, and every key. The toast's Undo has a wait of its own (toast).
+// but a double-click's second, and every key. The toast's Undo has a wait of its own (toast). How soon goes by when
+// the finger came down (the event's own time), not when the click is handled: on a slow phone the first tap's drawing
+// can hold the second one back past the wait, and it would land on the new screen all the same.
 const QUICK_MS = 350, NEAR_PX = 40;
 let sheets = 0, screens = 0, down = null, lastTap = null;
-// render() says when it draws a new screen: Back can change it with the address the same.
+// render() says when it draws a new screen (Back can change it with the address the same), and so does a tap that
+// opens rows where the finger is (a packed bag's one line): a second tap would land on a row there.
 export const newScreen = () => { screens++; };
 const scene = () => `${document.getElementById('sheet')?.open}|${sheets}|${location.hash}|${screens}`;
-document.addEventListener('pointerdown', e => { down = { type: e.pointerType, x: e.clientX, y: e.clientY }; }, true);
+document.addEventListener('pointerdown', e => { down = { type: e.pointerType, x: e.clientX, y: e.clientY, at: e.timeStamp || performance.now() }; }, true);
 document.addEventListener('keydown', () => { lastTap = null; }, true);
 document.addEventListener('click', e => {
   // A click from a key, or from the page's own code, has no taps to count (UI Events, "detail").
   if (!e.detail || !down) return;
-  const now = performance.now(), was = lastTap, here = scene();
+  const was = lastTap, here = scene();
   const finger = down.type === 'touch' || down.type === 'pen';
-  lastTap = { at: now, x: down.x, y: down.y, type: down.type, scene: here };
+  lastTap = { at: down.at, x: down.x, y: down.y, type: down.type, scene: here };
   if (!was || was.type !== down.type || !(finger || e.detail > 1)) return;
-  if (now - was.at < QUICK_MS && Math.hypot(down.x - was.x, down.y - was.y) < NEAR_PX && here !== was.scene) {
+  if (down.at - was.at < QUICK_MS && Math.hypot(down.x - was.x, down.y - was.y) < NEAR_PX && here !== was.scene) {
     e.preventDefault();
     e.stopImmediatePropagation();
   }

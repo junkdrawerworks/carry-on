@@ -842,6 +842,8 @@ function tripView(t) {
       : h('p', { class: 'muted small hint' }, 'Your list is empty, so nothing from it is on this trip. ', h('a', { href: '#/' }, 'Start a list'), ' and it fills in.'),
     // Coming home, the hotel checklist (chargers in the wall, the safe) comes first, then the bags.
     oneLine ? h('button', { type: 'button', class: 'all-bags' + (pop ? ' just' : ''), 'data-key': 'all-bags', onclick: () => {
+      // The bags open where the finger is: a quick second tap there goes nowhere rather than unticking what's there.
+      newScreen();
       store.setOpen(allKey, true);
       drawAfterPaint(() => { render(); main.querySelector('.bag [data-key]')?.focus({ preventScroll: true }); });
     } }, h('span', { html: ICONS.check }), h('span', {}, mode === 'go' ? `All ${p.total} packed` : 'All back in the bags', h('span', { class: 'muted' }, mode === 'go' ? ' · show the bags' : ' · show'))) : null,
@@ -1105,7 +1107,8 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
     head,
     b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
     all && !open
-      ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { store.setOpen(t.id + ':' + b.id, true); drawAfterPaint(); })
+      // Its rows open where the finger is: a quick second tap there goes nowhere rather than unticking the first (ui.js).
+      ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { newScreen(); store.setOpen(t.id + ':' + b.id, true); drawAfterPaint(); })
       : rows.length ? h('ul', { class: 'rows' }, rows.map(r => itemRow(t, g, r, mode, why, jobs, hide))) : h('p', { class: 'muted small pad' }, 'All done here.'),
     all && open && !held && !printing ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, 'Fold it up'), e => foldUp(e.currentTarget, t, g, mode, jobs)) : null,
     hidden ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, `${hidden} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`, h('span', { class: 'muted' }, ' · show')), () => { store.setOpen(t.id + ':' + b.id + ':done', true); drawAfterPaint(); })
