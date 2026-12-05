@@ -2772,8 +2772,9 @@ function settingsView() {
       h('label', { class: 'field' }, h('span', {}, 'You live in'),
         homeSelect({ 'data-key': 'home' }, home)),
       h('p', { class: 'muted small' }, homeSet ? '' : 'Guessed from this browser’s language settings. ',
-        // The US and its territories count as home for each other, apart from American Samoa.
-        R.sameHome(home, 'US') ? 'Trips outside the US and its territories count as abroad, and so does American Samoa.' : 'Trips anywhere else count as abroad.',
+        // The US and its territories count as home for each other, apart from American Samoa, and so do the UK, France
+        // and Denmark with theirs (rules.js sameHome).
+        R.abroadFrom(home),
         homeSet ? ' Plug adapters are worked out from home’s plugs.' : '')),
     h('section', { class: 'card' },
       h('h2', {}, 'Temperatures'),

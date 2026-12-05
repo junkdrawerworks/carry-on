@@ -123,6 +123,43 @@ test('Puerto Rico, Guam, the US Virgin Islands and the Northern Mariana Islands 
   assert.equal(go('US', chicago).cond.no.abroad, 'In your home country');
 });
 
+test('Jersey, Guernsey and the Isle of Man from the UK, France’s overseas departments from France, and the Faroes and Greenland from Denmark count as home, both ways', () => {
+  const go = (home, place) => {
+    const doc = trip(M.setPref(starter(), 'home', home), { place });
+    return plan(doc, doc.trips.t1);
+  };
+  const at = (cc, country) => ({ name: country, cc, country });
+  for (const [home, cc, country] of [['GB', 'JE', 'Jersey'], ['GB', 'GG', 'Guernsey'], ['GB', 'IM', 'Isle of Man'], ['FR', 'GP', 'Guadeloupe'], ['FR', 'MQ', 'Martinique'],
+    ['FR', 'GF', 'French Guiana'], ['FR', 'RE', 'Réunion'], ['FR', 'YT', 'Mayotte'], ['DK', 'FO', 'Faroe Islands'], ['DK', 'GL', 'Greenland']]) {
+    const p = go(home, at(cc, country));
+    assert.equal(p.cond.auto.abroad, false, `${home} to ${cc}`);
+    assert.equal(p.cond.no.abroad, `${country} counts as home`);
+    assert.ok(!allNames(p).includes('Passport') && !allNames(p).includes('Some local cash'), `no passport or local cash, ${home} to ${cc}`);
+    // And the other way round.
+    assert.equal(go(cc, at(home, home)).cond.auto.abroad, false, `${cc} to ${home}`);
+  }
+  // The plugs still go by each place's own sockets: the same as home's here.
+  assert.equal(go('GB', at('JE', 'Jersey')).cond.no.plug, 'Your plugs fit there');
+  assert.equal(go('FR', at('RE', 'Réunion')).cond.no.plug, 'Your plugs fit there');
+  assert.equal(go('DK', at('FO', 'Faroe Islands')).cond.no.plug, 'Your plugs fit there');
+  // Ireland from the UK, the Dutch Caribbean from the Netherlands, and one group from another stay abroad.
+  for (const [home, cc] of [['GB', 'IE'], ['NL', 'BQ'], ['NL', 'AW'], ['GB', 'RE'], ['FR', 'JE'], ['DK', 'IS'], ['US', 'AS']]) {
+    const p = go(home, at(cc, cc));
+    assert.equal(p.cond.auto.abroad, true, `${home} to ${cc}`);
+    assert.ok(allNames(p).includes('Passport') && allNames(p).includes('Some local cash'));
+  }
+});
+
+test('Settings says what counts as abroad from home', async () => {
+  const { abroadFrom } = await import('../js/rules.js');
+  assert.equal(abroadFrom('US'), 'Trips outside the US and its territories count as abroad, and so does American Samoa.');
+  assert.equal(abroadFrom('PR'), abroadFrom('US'));
+  assert.equal(abroadFrom('JE'), 'Trips outside the UK, Jersey, Guernsey and the Isle of Man count as abroad, and so does Ireland.');
+  assert.equal(abroadFrom('RE'), 'Trips outside France, Guadeloupe, Martinique, French Guiana, Réunion and Mayotte count as abroad.');
+  assert.equal(abroadFrom('DK'), 'Trips outside Denmark, the Faroe Islands and Greenland count as abroad.');
+  assert.equal(abroadFrom('DE'), 'Trips anywhere else count as abroad.');
+});
+
 test('where only some of your plugs fit, it says which, and the adapter stays for you to bring', () => {
   assert.equal(plugsFor('DE', 'CH').some, 'Two-pin plugs fit; grounded ones may need an adapter', 'a Schuko plug isn’t a Swiss one');
   assert.equal(plugsFor('US', 'CN').some, 'Two-pin plugs fit; grounded ones may need an adapter');

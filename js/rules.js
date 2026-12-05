@@ -40,13 +40,31 @@ export function goneOccasion(doc, k) {
 }
 
 export const home = doc => M.pref(doc, 'home', '') || localCountry();
-// Places that count as home for each other, though each has its own country code. US citizens need no passport
-// between the US and Puerto Rico, Guam, the US Virgin Islands and the Northern Mariana Islands (USA.gov, "Do you
-// need a passport to travel to or from U.S. territories", updated 31 March 2026), and the minor outlying islands go
-// with them. American Samoa runs its own entry checks (a passport or a birth certificate), so it stays abroad.
+// Places that count as home for each other, though each has its own country code, and what Settings says of them.
 // Their plugs still go by their own country.
-const ONE_HOME = [['US', 'PR', 'GU', 'VI', 'MP', 'UM']];
-export const sameHome = (a, b) => a === b || ONE_HOME.some(g => g.includes(a) && g.includes(b));
+//   US citizens need no passport between the US and Puerto Rico, Guam, the US Virgin Islands and the Northern Mariana
+//   Islands (USA.gov, "Do you need a passport to travel to or from U.S. territories", updated 31 March 2026), and the
+//   minor outlying islands go with them. American Samoa runs its own entry checks (a passport or a birth certificate),
+//   so it stays abroad.
+//   Between the UK and Jersey, Guernsey and the Isle of Man, the Common Travel Area, no passport, only photo ID (gov.je,
+//   "Visa and passport requirements"; Visit Guernsey, "Travelling to Guernsey"; gov.im, "Travel information"; GOV.UK,
+//   "Travelling between the UK and Ireland, Isle of Man, Guernsey or Jersey", updated 1 January 2026). Ireland is in it
+//   too, but it's another country, with the euro, so local cash still fits: it stays abroad.
+//   A French citizen needs only an identity card for Guadeloupe, Martinique, French Guiana, Réunion and Mayotte, which
+//   use the euro (service-public.gouv.fr, "Avec quels documents un Français peut-il se rendre dans les Drom ?", checked
+//   26 August 2025).
+//   Nordic citizens need no passport for the Faroe Islands, only photo ID (Visit Faroe Islands, "Passport & visas"), nor
+//   for Greenland (Greenland Airports, "Passport and visa": "a valid photo ID, for example a driving license"); both use
+//   the Danish krone. The Netherlands' Caribbean islands want a passport from the Netherlands, so they stay abroad.
+const ONE_HOME = [
+  { cc: ['US', 'PR', 'GU', 'VI', 'MP', 'UM'], says: 'Trips outside the US and its territories count as abroad, and so does American Samoa.' },
+  { cc: ['GB', 'JE', 'GG', 'IM'], says: 'Trips outside the UK, Jersey, Guernsey and the Isle of Man count as abroad, and so does Ireland.' },
+  { cc: ['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'], says: 'Trips outside France, Guadeloupe, Martinique, French Guiana, Réunion and Mayotte count as abroad.' },
+  { cc: ['DK', 'FO', 'GL'], says: 'Trips outside Denmark, the Faroe Islands and Greenland count as abroad.' },
+];
+export const sameHome = (a, b) => a === b || ONE_HOME.some(g => g.cc.includes(a) && g.cc.includes(b));
+// What counts as abroad from home, in Settings' words.
+export const abroadFrom = cc => ONE_HOME.find(g => g.cc.includes(cc))?.says || 'Trips anywhere else count as abroad.';
 // °F at home where the weather is reported in it: the US and its territories, Palau, Micronesia, the Marshall
 // Islands and the Cayman Islands (Wikipedia, "Fahrenheit"), and Liberia.
 const FAHRENHEIT = ['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'PW', 'FM', 'MH', 'KY', 'LR'];
