@@ -157,9 +157,12 @@ const forecastAt = wx => wx.fcAt || (KEPT.test(wx.err || '') ? 0 : wx.at || 0);
 // The weather for each day of a trip: the forecast for the days it reaches, and for the rest the average of
 // the same days in the last three years. Days long gone get nothing (a past trip keeps what it had).
 // Days the forecast should have had but didn't (it failed, or left a day out) get typical weather instead, and a
-// lookup that didn't all come back says so in err. When the forecast fails, the last lookup (prev) keeps the days its
-// forecast had, if that forecast is less than a day old, and fcAt says when it's from. With no connection and nothing
-// new to go with them, it fails as a whole.
+// lookup that didn't all come back says so in err. Its last day or two often come back empty, though (Open-Meteo's
+// European model reaches 15 days, not 16, and the others fill the 16th later in the day): days missing at the very end
+// of what was asked, in the window's last three days, are past the forecast, like the days after its edge, and say
+// nothing. When the forecast fails, the last lookup (prev) keeps the days its forecast had, if that forecast is less
+// than a day old, and fcAt says when it's from. With no connection and nothing new to go with them, it fails as a
+// whole.
 export async function tripWeather(place, start, end, today, { signal, now = Date.now(), prev = null } = {}) {
   if (!place || place.lat === undefined) throw new Error('This trip has no place to look up.');
   const days = range(start, end);
@@ -193,6 +196,12 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
     for (const k of fc) if (!out[k] && old.has(k)) { out[k] = old.get(k); kept++; }
   }
   const gaps = fc.filter(k => !out[k]);
+  // Where a forecast that came back stops: the days after its last full one, to the end of what was asked, are its
+  // tail when they're all in the window's last three days. Only the rest (holes) are days it left out.
+  const upTo = fcErr ? null : fc.filter(k => out[k]).at(-1) || '';
+  const after = upTo === null ? [] : fc.filter(k => k > upTo);
+  const tail = after.length && after[0] >= add(last, -2) ? after : [];
+  const holes = gaps.filter(k => !tail.includes(k));
   if (gaps.length && !signal?.aborted) Object.assign(out, await typical(place, gaps, today, signal, errors));
   if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
   const list = days.map(k => out[k]).filter(Boolean), missing = days.some(k => k >= first && !out[k]);
@@ -204,7 +213,7 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
   if (kept) wx.fcAt = was;
   const err = missing ? SHORT.missing
     : kept ? SHORT.kept(was, now) + (gaps.length ? SHORT.keptGaps : '')
-      : fcErr ? SHORT.forecast : gaps.length ? SHORT.gaps : errors.length ? SHORT.years : '';
+      : fcErr ? SHORT.forecast : holes.length ? SHORT.gaps : errors.length ? SHORT.years : '';
   if (err) wx.err = err;
   return wx;
 }
@@ -223,6 +232,8 @@ export const tripDays = (wx, start, end, place) => (forPlace(wx, place) ? (wx?.d
 // Old enough to look up again: a forecast after three hours. Typical weather doesn't change, so only once the
 // forecast reaches it (or after a week). A lookup that didn't all come back, after half an hour, and one that
 // isn't for these days (the dates changed) or this place, at once.
+// The forecast's last three days are often still empty (see tripWeather), so a typical day there waits for the next
+// three-hourly look, which picks up a later run that reaches it; a typical day before them is looked up at once.
 export function stale(wx, start, end, today, now = Date.now(), place) {
   if (end < add(today, -1)) return false;
   if (!wx || !wx.days.length || !forPlace(wx, place)) return true;
@@ -231,7 +242,8 @@ export function stale(wx, start, end, today, now = Date.now(), place) {
   if (range(start > first ? start : first, end).some(k => !have.has(k))) return true;
   const forecast = wx.days.some(d => !d.typ);
   if (now - wx.at > (forecast ? 3 * 3600e3 : 7 * 86400e3)) return true;
-  return wx.days.some(d => d.typ && d.d <= forecastEdge(today, now));
+  const edge = forecastEdge(today, now), typ = wx.days.filter(d => d.typ && d.d <= edge);
+  return typ.some(d => d.d <= add(edge, -3)) || (typ.length > 0 && now - wx.at > 3 * 3600e3);
 }
 
 // What the weather means for packing. Thresholds in °C.

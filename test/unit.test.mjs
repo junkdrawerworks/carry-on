@@ -536,6 +536,71 @@ test('a lookup that half fails says so, fills its gaps with typical weather, and
   } finally { stub.restore(); }
 });
 
+test('the forecast’s last day or two coming back empty are past the forecast: no note, and looked up again with the forecast', async () => {
+  // Open-Meteo's European model reaches 15 days, not 16, and the others fill the 16th later in the day: on 5 December
+  // 2026 at 04:28 UTC its forecast for London had no temperatures on 19 and 20 December, the last two days it allows.
+  const now = Date.parse('2026-11-02T12:00:00Z'), today = '2026-11-02', edge = forecastEdge(today, now), h = 3600e3;
+  assert.equal(edge, '2026-11-17');
+  const empty = from => kind => (kind === 'forecast' ? { daily: { temperature_2m_max: d => (d >= from ? null : 20), temperature_2m_min: d => (d >= from ? null : 10) } } : {});
+  const look = async (answer, start, end) => {
+    const stub = weatherStub(now, answer);
+    try { return { wx: await tripWeather(PLACE, start, end, today, { now }), calls: stub.calls }; } finally { stub.restore(); }
+  };
+  // The last day empty, then the last two, on a trip that ends at the edge and one that goes past it.
+  for (const [from, start, end] of [[edge, '2026-11-14', edge], [add(edge, -1), '2026-11-14', edge], [add(edge, -1), '2026-11-14', '2026-11-20'], [add(edge, -2), '2026-11-14', edge]]) {
+    const { wx } = await look(empty(from), start, end);
+    assert.equal(wx.err, undefined, `empty from ${from}, ${start} to ${end}`);
+    assert.deepEqual(wx.days.map(d => [d.d, !!d.typ]), range(start, end).map(d => [d, d >= from]));
+    assert.equal(stale(wx, start, end, today, now + h, PLACE), false, 'not looked up again within the hour');
+    assert.equal(stale(wx, start, end, today, now + 3 * h - 60e3, PLACE), false);
+    assert.equal(stale(wx, start, end, today, now + 3 * h + 60e3, PLACE), true, 'but with the next three-hourly look');
+  }
+  // A trip whose last day is before the edge and came back empty: past what the forecast had too.
+  assert.equal((await look(empty('2026-11-16'), '2026-11-14', '2026-11-16')).wx.err, undefined);
+  // A day left out inside the forecast still says so and is looked up again in half an hour, with an empty tail too.
+  const hole = kind => (kind === 'forecast' ? { daily: { temperature_2m_max: d => (d === '2026-11-15' || d === edge ? null : 20) } } : {});
+  let { wx } = await look(hole, '2026-11-14', edge);
+  assert.deepEqual(wx.days.filter(d => d.typ).map(d => d.d), ['2026-11-15', edge]);
+  assert.equal(wx.err, 'The forecast left out some days, so they show typical weather.');
+  assert.equal(stale(wx, '2026-11-14', edge, today, now + 31 * 60e3, PLACE), true);
+  // A forecast that stops more than three days short of its edge left days out.
+  ({ wx } = await look(empty('2026-11-14'), '2026-11-12', edge));
+  assert.equal(wx.err, 'The forecast left out some days, so they show typical weather.');
+  // A typical day before the window's last three is looked up at once, though the lookup is new: the forecast
+  // reaches it now. And an old lookup of only typical weather, for a trip the forecast now reaches the start of,
+  // switches over at once.
+  const typ = d => ({ d, typ: 1, hi: 15, lo: 5, mm: 0, wet: 0, sn: 0, rad: 12 });
+  assert.equal(stale({ at: now - 60e3, days: [day('2026-11-13', 20, 10), typ(add(edge, -3)), typ(add(edge, -2))] }, '2026-11-13', add(edge, -2), today, now), true);
+  const old = { at: now - 6 * 86400e3, days: range(add(edge, -1), add(edge, 3)).map(typ) };
+  assert.equal(stale(old, add(edge, -1), add(edge, 3), today, now), true, 'an old typical lookup switches over at once');
+  assert.equal(stale({ ...old, at: now - 60e3 }, add(edge, -1), add(edge, 3), today, now), false, 'a new one waits for the forecast to fill its last days');
+  assert.equal(stale({ ...old, at: now - 3 * h - 60e3 }, add(edge, -1), add(edge, 3), today, now), true);
+});
+
+test('a day of lookups at the forecast’s far end asks for the forecast every three hours, not every half hour', async () => {
+  // As the trip page does (app.js maybeWeather): every minute for a day, look the trip up again if it's stale, with
+  // Open-Meteo's last two days empty all along. London, 16 to 20 December, from 5 December 04:30 UTC: the window's
+  // end moves on a day at midnight UTC.
+  const t0 = Date.parse('2026-12-05T04:30:00Z'), start = '2026-12-16', end = '2026-12-20';
+  const utc = t => new Date(t).toISOString().slice(0, 10);
+  let wx = null, forecasts = 0, lookups = 0;
+  for (let m = 0; m <= 24 * 60; m++) {
+    const t = t0 + m * 60e3, today = utc(t);
+    if (!stale(wx, start, end, today, t, PLACE)) continue;
+    const last = add(utc(t), 15);
+    const stub = weatherStub(t, kind => (kind === 'forecast' ? { daily: { temperature_2m_max: d => (d >= add(last, -1) ? null : 8), temperature_2m_min: d => (d >= add(last, -1) ? null : 3) } } : {}));
+    try {
+      wx = await tripWeather(PLACE, start, end, today, { now: t, prev: wx });
+      lookups++;
+      forecasts += stub.calls.filter(c => c.startsWith('forecast')).length;
+    } finally { stub.restore(); }
+    assert.equal(wx.err, undefined, `no note at ${new Date(t).toISOString()}`);
+    assert.deepEqual(wx.days.filter(d => d.typ).map(d => d.d), range(add(last, -1), end), 'the empty days, and only those, are typical');
+  }
+  assert.ok(forecasts <= 9, `${forecasts} forecast lookups in a day`);
+  assert.equal(forecasts, lookups);
+});
+
 test('a forecast that can’t be updated keeps the last one for up to a day, and says when it’s from', async () => {
   const now = Date.parse('2026-11-02T12:00:00Z'), today = '2026-11-02', soon = 31 * 60e3;
   const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

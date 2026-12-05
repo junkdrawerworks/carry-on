@@ -2,6 +2,11 @@
 //   await openMeteo(ctx)   routes place search, forecasts and the archive for every page in the context.
 // The weather is made up but steady: Lisbon and Porto are warm with rain on their second day, Reykjavik is cold
 // with snow, Chicago is cool, London is cool and wet, Paris is hot, and the archive gives every place a typical spring.
+//   openMeteo(ctx, { edgeNull: true })   the forecast's last day (the app's forecastEdge, by this machine's clock and
+// time zone, which the browser shares) comes back with no temperatures, as Open-Meteo's often does.
+import { forecastEdge } from '../js/weather.js';
+import { today } from '../js/days.js';
+
 const PLACES = [
   { name: 'Lisbon', admin1: 'Lisbon District', country: 'Portugal', country_code: 'PT', latitude: 38.7251, longitude: -9.1498 },
   { name: 'Lisbon', admin1: 'Ohio', country: 'United States', country_code: 'US', latitude: 40.772, longitude: -80.7681 },
@@ -25,7 +30,7 @@ const days = (a, b) => { const out = []; for (let t = Date.parse(a + 'T00:00:00Z
 const near = (lat, lon) => PLACES.reduce((best, p) => (Math.hypot(p.latitude - lat, p.longitude - lon) < Math.hypot(best.latitude - lat, best.longitude - lon) ? p : best));
 
 export const calls = [];
-export async function openMeteo(ctx, { fail = false } = {}) {
+export async function openMeteo(ctx, { fail = false, edgeNull = false } = {}) {
   await ctx.route('https://geocoding-api.open-meteo.com/**', route => {
     const u = new URL(route.request().url());
     calls.push('geocode ' + u.searchParams.get('name'));
@@ -40,10 +45,11 @@ export async function openMeteo(ctx, { fail = false } = {}) {
     if (fail) return route.abort('internetdisconnected');
     const p = near(+s.get('latitude'), +s.get('longitude')), c = CLIMATE[p.country_code];
     const time = days(s.get('start_date'), s.get('end_date'));
+    const edge = edgeNull ? forecastEdge(today()) : null;
     route.fulfill({ headers: CORS, body: JSON.stringify({ daily: {
       time,
-      temperature_2m_max: time.map((_, i) => c.hi + (i % 3)),
-      temperature_2m_min: time.map((_, i) => c.lo + (i % 2)),
+      temperature_2m_max: time.map((d, i) => (d === edge ? null : c.hi + (i % 3))),
+      temperature_2m_min: time.map((d, i) => (d === edge ? null : c.lo + (i % 2))),
       precipitation_probability_max: time.map((_, i) => (i === c.wetDay ? 70 : c.pop)),
       precipitation_sum: time.map((_, i) => (i === c.wetDay ? 6 : 0)),
       snowfall_sum: time.map(() => c.snow || 0),

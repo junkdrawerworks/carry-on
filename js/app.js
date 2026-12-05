@@ -619,7 +619,15 @@ function weatherStrip(t, c) {
   const of = [...new Set(fcPct.map(chanceOf))].sort().join(' or ');
   const pct = fcPct.length && pctTy ? `Blue % is the chance of ${of}, or on the dashed days, how many recent years had rain that day.` : fcPct.length ? `Blue % is the chance of ${of}.` : pctTy ? 'Blue % is how many recent years had rain that day.' : '';
   // Unless typical weather is standing in for a forecast that didn't come back, why there's typical weather at all.
-  const typNote = ty && !days.some(d => d.typ && d.d <= W.forecastEdge(t0)) ? (fc ? 'Past the forecast, the days show what the same dates were like in recent years.' : 'Too far off for a forecast, so these are the same dates in recent years. It switches to the forecast about two weeks out.') : '';
+  // Standing in: a typical day before the last day its place's forecast had, or, where that lookup says the forecast
+  // didn't (all) come back, any typical day the forecast should reach. The forecast's last day or two often come back
+  // empty (weather.js tripWeather), so those days are past the forecast too.
+  const edge = W.forecastEdge(t0);
+  const standIn = ls.some(l => {
+    const upTo = l.wx?.err && l.wx.err !== W.SHORT.years ? edge : (l.wx?.days || []).reduce((a, d) => (!d.typ && d.d > a ? d.d : a), '');
+    return l.days.some(d => d.typ && d.d <= upTo);
+  });
+  const typNote = !ty || standIn ? '' : fc || days.some(d => d.typ && d.d <= edge) ? 'Past the forecast, the days show what the same dates were like in recent years.' : 'Too far off for a forecast, so these are the same dates in recent years. It switches to the forecast about two weeks out.';
   // No days, nothing on its way and nothing gone wrong: a trip that's over isn't looked up (its dates were changed
   // after it, say, which cleared its weather), and one still to come will be once there's a connection.
   const empty = !days.length && !busy && !err, over = t.end < t0;

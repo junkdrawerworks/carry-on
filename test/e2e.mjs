@@ -19,6 +19,8 @@ import assert from 'node:assert/strict';
 import { openMeteo, calls } from './fixture.mjs';
 import { fakeGoogle } from './fake-google.mjs';
 import { encodeList } from '../js/share.js';
+import { forecastEdge } from '../js/weather.js';
+import { today as localToday, num } from '../js/days.js';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -506,6 +508,32 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await page.locator('.wx-at').innerText(), 'Updated 2 h ago', 'as new as the forecast it kept');
   const chips = await page.locator('.needs .chip').allInnerTexts();
   assert.ok(chips.some(x => /Strong sun\s+UV up to 8/.test(x)), chips.join(' | '));
+  await ctx.close();
+}
+
+// ================= The forecast's last day comes back empty =================
+// Open-Meteo's forecast often has no temperatures for its last day or two. A trip over them shows those days as
+// typical weather, past the forecast, without a note that the forecast left days out, and a redraw doesn't look the
+// trip up again.
+{
+  const { ctx, page } = await phone({ weather: { edgeNull: true } });
+  await page.click('text=Start with a starter list');
+  const n = num(forecastEdge(localToday())) - num(localToday());
+  await planTrip(page, { where: 'Lond', from: n - 2, to: n + 1 });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  assert.equal(await page.locator('.wx-head h2').innerText(), 'FORECAST, THEN TYPICAL');
+  assert.deepEqual(await page.locator('.wx-days:not(.wait) li').evaluateAll(els => els.map(el => el.classList.contains('typ'))), [false, false, true, true], 'the last day of the forecast and the day after it are typical');
+  let text = await page.locator('.wx').innerText();
+  assert.doesNotMatch(text, /left out some days/);
+  assert.match(text, /Past the forecast, the days show what the same dates were like in recent years\./);
+  const asked = calls.filter(c => c.startsWith('forecast')).length;
+  await page.evaluate(() => window.carryOn.render());
+  await tickRow(page, 'Passport');
+  await page.reload();
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  assert.equal(calls.filter(c => c.startsWith('forecast')).length, asked, 'not looked up again');
+  text = await page.locator('.wx').innerText();
+  assert.match(text, /Past the forecast/);
   await ctx.close();
 }
 
