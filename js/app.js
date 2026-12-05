@@ -698,7 +698,7 @@ function weatherStrip(t, c) {
   const empty = !days.length && !busy && !err, over = t.end < t0;
   // On a trip with stops, each place's name over its first day.
   const sk = t.id + t.start;
-  const strip = !days.length ? null : h('ol', { id: 'wxDays', class: 'wx-days' + (multi ? ' legs' : ''), 'data-trip': sk, tabindex: stripOver.get(sk) ? '0' : null, 'aria-labelledby': 'wxHead', onscroll: () => stripX.set(sk, strip.scrollLeft) }, days.map((d, i) => h('li', { class: [dayClass(d.d, d.typ), multi && firsts.has(d) ? 'leg' : ''].filter(Boolean).join(' ') || null },
+  const strip = !days.length ? null : h('ol', { id: 'wxDays', class: 'wx-days' + (multi ? ' legs' : ''), 'data-trip': sk, tabindex: stripOver.get(sk) ? '0' : null, 'aria-labelledby': 'wxHead', onscroll: () => { if (strip.isConnected) stripX.set(sk, strip.scrollLeft); } }, days.map((d, i) => h('li', { class: [dayClass(d.d, d.typ), multi && firsts.has(d) ? 'leg' : ''].filter(Boolean).join(' ') || null },
     multi && firsts.has(d) ? h('span', { class: 'at', 'aria-hidden': 'true', style: { maxWidth: `${legOf.get(d).days.length * 60 - 8}px` } }, legOf.get(d).place.name) : null,
     h('span', { class: 'sr-only' }, said(d)),
     dayHead(d.d, i),
@@ -1042,7 +1042,8 @@ const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 const jumpX = new Map();
 function jumpRow(list, key) {
   if (list.length < 2) return null;
-  const row = h('ul', { onscroll: () => jumpX.set(key, row.scrollLeft) }, list.map(({ bag: b, count, all, said }) => h('li', {},
+  // A row the page has drawn again since reads as scrolled to its start, by the time the browser says it scrolled.
+  const row = h('ul', { onscroll: () => { if (row.isConnected) jumpX.set(key, row.scrollLeft); } }, list.map(({ bag: b, count, all, said }) => h('li', {},
     h('button', { type: 'button', class: 'chip' + (all ? ' all' : ''), 'data-key': 'jump:' + b.id, 'aria-label': said ? `${b.name}, ${said}` : b.name, onclick: () => jumpTo(b.id) },
       h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, b.icon),
       count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null))));
