@@ -4792,7 +4792,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(async () => g.files().some(f => f.appProperties?.carryon === 'sync' && f.body), 'the file in Drive');
   await until(async () => /Last synced/.test(await page.locator('.drive p').first().innerText()), 'Last synced');
   assert.equal(await page.locator('.drive .err').count(), 0);
-  g.drive.files[g.files().find(f => f.appProperties?.carryon === 'sync').id].body = '{"not":"a list"}';
+  // Written over elsewhere, as Drive does it: a new version.
+  const f = g.drive.files[g.files().find(f => f.appProperties?.carryon === 'sync').id];
+  Object.assign(f, { body: '{"not":"a list"}', version: f.version + 1 });
   await page.click('text=Sync now');
   await page.waitForSelector('#cloud[data-s="error"]');
   assert.match(await page.locator('.drive p.err').innerText(), /^The file in your Drive isn’t readable, so it was left alone\./);
@@ -5162,6 +5164,53 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await b.page.waitForSelector('.pass h1');
   assert.match(await b.page.locator('.progress p').innerText(), /^3 of 4\b/, 'Belt, Shoes and Wallet still ticked');
   await a.ctx.close(); await b.ctx.close();
+}
+
+// ================= Google Drive reads its copy only when another device has changed it =================
+// A sync downloads the Drive copy only when another device has saved to it since this one last synced: a change here
+// is sent with nothing read, Sync now with nothing new on either side asks only for the list of files, and a change
+// from another device is read and shows. The same after a reload, which remembers the version it last synced with.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  const cloud = () => page.evaluate(() => document.getElementById('cloud').dataset.s);
+  const file = () => g.files().find(f => f.appProperties?.carryon === 'sync');
+  const inDrive = () => JSON.parse(file()?.body || 'null');
+  const asked = from => g.calls.slice(from).map(c => c.replace(/\?.*/, q => (q.includes('alt=media') ? '?alt=media' : '')));
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => (await cloud()) === 'ok' && !!inDrive(), 'the first sync');
+  // A change here: sent, and nothing read.
+  let from = g.calls.length;
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-here', name: 'From this phone', bag: 's-daybag' })); });
+  await until(() => !!inDrive().items['i-here'], 'the change in Drive');
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  assert.ok(!asked(from).some(c => c.endsWith('alt=media')), `nothing read: ${asked(from)}`);
+  assert.ok(asked(from).some(c => c.startsWith('PATCH /upload/')), 'the change sent');
+  // Nothing new on either side: only the list of files.
+  from = g.calls.length;
+  await page.click('#cloud');
+  await until(async () => g.calls.length > from && (await cloud()) === 'ok', 'Sync now');
+  assert.deepEqual(asked(from), ['GET /drive/v3/files'], 'only the list');
+  // Another device saves: read this time, and on screen.
+  const theirs = inDrive(), f = g.drive.files[file().id];
+  theirs.items['i-other'] = { ...theirs.items['i-here'], id: 'i-other', name: 'From the other phone', t: Date.now() };
+  Object.assign(f, { body: JSON.stringify(theirs), version: f.version + 1 });
+  await page.goto(base + '#/list');
+  from = g.calls.length;
+  await page.click('#cloud');
+  await until(async () => (await page.locator('.bag.edit .name').allInnerTexts()).includes('From the other phone'), 'the other phone’s thing');
+  assert.ok(asked(from).some(c => c.endsWith('alt=media')), 'read');
+  assert.ok(!asked(from).some(c => c.startsWith('PATCH')), 'and nothing to send back');
+  // After a reload, the sync it starts with finds nothing new either.
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  from = g.calls.length;
+  await page.reload();
+  await page.waitForSelector('.bag.edit');
+  await until(async () => g.calls.length > from && (await cloud()) === 'ok', 'the sync after the reload');
+  assert.deepEqual(asked(from), ['GET /drive/v3/files'], 'only the list after a reload');
+  await ctx.close();
 }
 
 // ================= A change while a phone's first sync is under way =================

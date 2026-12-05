@@ -37,12 +37,16 @@ const get = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); }
 const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // The working copy: localStorage, unless the page gives its own (drive.source), as Carry On's page does, so that while
-// this browser can't save, what's on screen still goes to Drive and what Drive brings still shows.
+// this browser can't save, what's on screen still goes to Drive and what Drive brings still shows. kept() says whether
+// what read() gives is saved, so it's still there after a reload.
 let source = {
   read: () => cleanDoc(get(KEY)),
   write: text => { try { localStorage.setItem(KEY, text); } catch { /* keep what's on screen */ } },
+  kept: () => true,
 };
-const fresh = () => ({ on: false, email: '', name: '', last: 0, fileId: '' });
+// fileId, version and hash: the Drive file this device last synced with, its version then, and a fingerprint of what it
+// held, as read here (sync() doesn't read it again while its version stays the same).
+const fresh = () => ({ on: false, email: '', name: '', last: 0, fileId: '', version: '', hash: '' });
 
 let st = { ...fresh(), ...(get(KS) || {}) }, tok = get(KT);
 let status = 'off', note = '', busy = null, again = false, client = null, gisLoading = false, pushT = null;
@@ -53,7 +57,18 @@ let gen = 0;
 // page. clock: it shows how long ago the last sync was, too (the cloud's words, the card's "Last synced").
 const ups = [], watchers = [];
 
-const saveSt = () => put(KS, st);
+// Which version of the Drive file this device last synced with is kept only while the working copy is saved: after a
+// reload, what's here is what was saved, which may not hold everything that version had.
+const saveSt = () => put(KS, source.kept() ? st : { ...st, version: '', hash: '' });
+// A short fingerprint of a text (cyrb53, and its length), to tell whether what's here is what Drive has without
+// keeping a copy of it.
+function hash(s) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + '.' + s.length.toString(36);
+}
 const good = t => !!(t && t.token && t.exp - 60000 > Date.now() && String(t.scope || '').includes(SCOPE));
 // The same Google account. A sign-in that doesn't say whose it is isn't taken to be anyone's.
 const sameAccount = (a, b) => !!a && String(a).toLowerCase() === String(b).toLowerCase();
@@ -146,28 +161,34 @@ async function patiently(f, g, waits = 0) {
 
 // What run() gives when something was saved here while it ran: Drive has the merged copy, and sync() goes round again.
 const AGAIN = { again: true };
-// One sync: read the Drive copy, merge, write back what changed on either side.
+// One sync: read the Drive copy, merge, write back what changed on either side. A Drive copy still at the version this
+// device last synced with isn't read again: nothing has changed it since, and what's here holds everything it had. Then
+// what's here goes to Drive only if it isn't what Drive has (by the fingerprint), so a sync with nothing new on either
+// side asks Drive only for its list of files.
 async function run(tries, g) {
   const local = source.read(), localText = canon(local);
   try {
     if (!st.email) await learnAccount(g);
     if (g !== gen) return false; // saving stopped meanwhile
     const files = await findAll(FILE, 'id,version');
-    let file = files[0] || null, remote = file ? await download(file.id) : null;
+    let file = files[0] || null;
+    // A device's first sync with this file (or a file made fresh after the old one was deleted) makes things of
+    // the same name on both sides into one, and an untouched starter list gives way to a list of the person's own
+    // (model.js). Something deleted on either side stays deleted, as at every sync.
+    const first = !file || st.fileId !== file.id;
+    const unread = !first && files.length === 1 && !!st.version && String(file.version) === st.version;
+    let remote = file && !unread ? await download(file.id) : null;
     // Two devices that each made the file at the same moment: fold the extras into the first and bin them. The
     // first one's ids win, since other devices already hold them.
     for (const extra of files.slice(1)) {
       remote = mergeDocs(await download(extra.id), remote, { first: true });
       await api('PATCH', `drive/v3/files/${extra.id}`, JSON.stringify({ trashed: true }), 'application/json');
     }
-    // A device's first sync with this file (or a file made fresh after the old one was deleted) makes things of
-    // the same name on both sides into one, and an untouched starter list gives way to a list of the person's own
-    // (model.js). Something deleted on either side stays deleted, as at every sync.
-    const first = !file || st.fileId !== file.id;
     const merged = remote ? mergeDocs(local, remote, { first }) : local, out = canon(merged);
     if (g !== gen) return false; // saving stopped meanwhile
-    if (!file) file = await create(out);
-    else if (canon(remote) !== out || files.length > 1) {
+    let version = file?.version;
+    if (!file) ({ version } = file = await create(out));
+    else if (unread ? hash(out) !== st.hash : canon(remote) !== out || files.length > 1) {
       // Another device may have saved since we read it; then start over with its version.
       const v = await api('GET', `drive/v3/files/${file.id}?fields=version`);
       if (String(v.version) !== String(file.version)) throw RETRY;
@@ -177,6 +198,7 @@ async function run(tries, g) {
       // this device keeps its changes and puts them back at its next sync.)
       const after = await api('GET', `drive/v3/files/${file.id}?fields=version`);
       if (String(after.version) !== String(wrote.version)) throw RETRY;
+      version = wrote.version;
     }
     if (g !== gen) return false;
     // Saved here meanwhile, which isn't another device: this run ends, leaving the working copy as it is, and the
@@ -186,7 +208,7 @@ async function run(tries, g) {
     if (canon(source.read()) !== localText) return AGAIN;
     const changed = out !== localText;
     if (changed) source.write(out);
-    st.fileId = file.id; st.last = Date.now(); saveSt();
+    st.fileId = file.id; st.version = String(version ?? ''); st.hash = hash(out); st.last = Date.now(); saveSt();
     return changed;
   } catch (e) {
     if (e === RETRY && tries < 4 && g === gen) return run(tries + 1, g);
@@ -381,8 +403,9 @@ export const drive = {
   email: () => (CLIENT_ID && st.on ? st.email : ''), // the Google account it saves to
   chip, card, changed, now, stop,
   onUpdate(f) { ups.push(f); }, // synced data landed in the working copy
-  // read() gives the working copy (a doc, which a sync only reads), write(text) takes the merged one.
-  source(read, write) { source = { read, write }; },
+  // read() gives the working copy (a doc, which a sync only reads), write(text) takes the merged one, and kept() says
+  // whether the working copy is saved.
+  source(read, write, kept = () => true) { source = { read, write, kept }; },
   // Drive turned on or off, syncing or synced: f(status), status being 'off', 'busy', 'ok' (a sync has ended well),
   // 'offline', 'wait' (Drive was busy; it tries again by itself), 'tap' or 'error'. Watching stops once alive() is
   // false (the bit of page has gone), or when f returns false.

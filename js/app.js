@@ -2566,10 +2566,11 @@ function showSaving() {
 setupSheet();
 drive.chip(document.getElementById('cloud'));
 // Google Drive reads and writes the store's working copy, so while this browser can't save, the changes still go to
-// Drive and what Drive brings still shows. Every change goes to Drive, saved here or not; what Drive brought doesn't
-// (it would only start another sync).
+// Drive and what Drive brings still shows; meanwhile Drive's copy is read again after a reload, as what was saved here
+// may not hold it. Every change goes to Drive, saved here or not; what Drive brought doesn't (it would only start
+// another sync).
 let hadList = null;
-drive.source(() => store.current(), text => { hadList ??= M.hasList(doc()); store.take(text); });
+drive.source(() => store.current(), text => { hadList ??= M.hasList(doc()); store.take(text); }, () => !store.failing);
 store.onSave(r => { if (r !== 'synced') drive.changed(); showSaving(); });
 // Drive turned on or off changes what the line says.
 drive.watch(() => showSaving());
