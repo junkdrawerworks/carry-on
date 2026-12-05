@@ -4380,17 +4380,22 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('#sheet summary:has-text("Buy it there when…")');
   assert.equal(await page.locator('#sheet .buy-when > p').innerText(), 'On a trip that calls for one of these, it starts under To buy there, at the foot of the list.');
   await page.locator('#sheet .buy-when .chip', { hasText: 'Abroad' }).click();
+  await page.locator('#sheet .buy-when .chip', { hasText: 'Outdoors' }).click();
   await page.click('#sheet .btn.primary');
   await drawn(page);
-  assert.equal(await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).locator('small.why').innerText(), 'Bought there when 🌍 abroad');
+  assert.equal(await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).locator('small.why').innerText(), 'Bought there when 🌍 abroad or for 🥾 outdoors');
   // Opened again, it's picked; a job has no such choice.
   await page.locator('.edit-row', { hasText: 'Shampoo and conditioner' }).click();
   assert.equal(await page.locator('#sheet .buy-when').getAttribute('open'), '');
-  assert.equal(await page.locator('#sheet .buy-when .chip[aria-pressed="true"]').innerText(), '🌍 Abroad');
+  assert.deepEqual(await page.locator('#sheet .buy-when .chip[aria-pressed="true"]').allInnerTexts(), ['🌍 Abroad', '🥾 Outdoors']);
   await closeSheet(page);
   await page.locator('.edit-row', { hasText: 'Take out the trash' }).click();
   assert.equal(await page.locator('#sheet .buy-when').isHidden(), true, 'not for a job');
   await closeSheet(page);
+  // Planning a trip, an occasion picked says what's bought there for it.
+  await page.goto(base + '#/new');
+  await page.locator('.form .chip', { hasText: / Outdoors$/ }).click();
+  assert.equal(await page.locator('.form .brings').innerText(), 'Outdoors brings Hiking boots and Bug spray. Outdoors: Shampoo and conditioner is bought there.');
   // Lisbon is abroad: under To buy there, saying why, not in its bag, and not counted as packing.
   await page.goto(base + '#/');
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });

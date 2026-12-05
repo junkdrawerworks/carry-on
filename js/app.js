@@ -1644,15 +1644,19 @@ function placeBox(fd, o) {
 }
 
 // Under the occasions picked for a trip, what each brings, in a line: "Work brings the Work bag. Swimming brings
-// Sunscreen, Swimsuit and Sandals." One that brings nothing yet says so, and where to change that. With none picked,
-// what they're for, and that there needn't be any ('' when there are none to pick).
+// Sunscreen, Swimsuit and Sandals.", and what My list's Buy it there when… buys there for it: "Long stay: Shampoo and
+// Toothpaste are bought there." One that does neither yet says so, and where to change that. With none picked, what
+// they're for, and that there needn't be any ('' when there are none to pick).
 function brings(picked) {
   const said = [], none = [], on = M.tags(doc()).filter(g => picked.has(g.id));
   if (!on.length) return M.tags(doc()).length ? 'Occasions, if any: pick what you’ll be doing, and the things for it come along.' : '';
+  const few = names => (names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names));
   for (const g of on) {
     const names = R.occasionThings(doc(), g.id).comes.map(x => (x.bag ? theBag(x.bag) : x.item.name));
-    if (names.length) said.push(`${g.name} brings ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names)}.`);
-    else none.push(g.name);
+    const bought = M.items(doc()).filter(x => doc().bags[x.bag]?.kind === 'bag' && x.buy?.v?.includes(g.id)).map(x => x.name);
+    if (names.length) said.push(`${g.name} brings ${few(names)}.`);
+    if (bought.length) said.push(`${g.name}: ${few(bought)} ${bought.length === 1 ? 'is' : 'are'} bought there.`);
+    if (!names.length && !bought.length) none.push(g.name);
   }
   const or = none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0];
   if (none.length) said.push(`Nothing comes only for ${or} yet. Mark things for ${none.length > 1 ? 'them' : 'it'} in My list.`);
