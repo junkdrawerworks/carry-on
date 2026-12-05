@@ -4445,6 +4445,22 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.ok(save[0] <= save[1], `Save in reach (${save[0]} in ${save[1]})`);
   assert.equal(save[2], 'sticky');
   await closeSheet(page);
+  // Plan a trip, with the keyboard up: a stop's places come up above it, its box still under the top bar, while
+  // Where to?, at the top of the form, has room for them as it is.
+  await keyboard(390, 844);
+  await page.goto(base + '#/new');
+  await page.locator('#where').tap();
+  await keyboard(390, 508);
+  await page.keyboard.type('Lis');
+  await page.locator('.results button', { hasText: 'Lisbon District' }).waitFor();
+  assert.equal(await page.evaluate(() => scrollY), 0, 'Where to? leaves the page where it is');
+  await page.locator('.results button', { hasText: 'Lisbon District' }).tap();
+  await page.locator('.add-stop').tap();
+  await page.keyboard.type('Por');
+  await page.locator('.stop .results button', { hasText: 'without looking it up' }).waitFor();
+  const [places, stopBox, bar] = await page.evaluate(() => [document.querySelector('.stop .results').getBoundingClientRect().bottom, document.activeElement.getBoundingClientRect().top, document.querySelector('.bar').getBoundingClientRect().bottom]);
+  assert.ok(places <= 508, `the stop's places above the keyboard (to ${Math.round(places)} of 508)`);
+  assert.ok(stopBox >= bar, `its box under the top bar (${Math.round(stopBox)}, the bar to ${Math.round(bar)})`);
   await keyboard(390, 844);
   await ctx.close();
 }

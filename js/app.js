@@ -1484,6 +1484,7 @@ function placeBox(fd, o) {
       where.replaceChildren(h('div', { class: 'picked' },
         h('span', {}, h('b', {}, place.name), ' ', h('span', { class: 'muted' }, [place.admin, place.country].filter(Boolean).join(', '))),
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': o.another, html: ICONS.close, onclick: () => { o.pick(null); draw(); input.focus(); } })));
+      fd.shown = '';
       return;
     }
     const results = fd.results || [];
@@ -1497,10 +1498,24 @@ function placeBox(fd, o) {
       : fd.searchErr || (results.length ? plural(results.length, 'place') : '');
     // Last, once the search has answered for what's typed, the way through without a lookup: offline, or for a place
     // the search doesn't know. (Not before, so it isn't where the first place lands when the places come.)
-    if (typed && ((typed.length > 1 && fd.q === input.value) || o.asked())) list.append(h('li', {}, h('button', { type: 'button', onclick: () => choose({ name: input.value.trim(), admin: '', country: '', cc: '' }) }, `Use “${typed}” without looking it up`)));
+    const asIs = typed && ((typed.length > 1 && fd.q === input.value) || o.asked());
+    if (asIs) list.append(h('li', {}, h('button', { type: 'button', onclick: () => choose({ name: input.value.trim(), admin: '', country: '', cc: '' }) }, `Use “${typed}” without looking it up`)));
     // Put back only when coming back from a picked place: taking the box out of the page, even to put it straight
     // back, takes the cursor out of it.
     if (input.parentNode !== where) where.replaceChildren(input, recent, status, list);
+    // On a phone the browser scrolls the box being typed in just above the keyboard, which leaves the places found
+    // under it behind the keyboard (a stop's box is low on the form). So when what's listed changes (places come, or
+    // the way through without a lookup), the page goes up to show them, as far as keeps the box under the top bar.
+    const shown = results.map(r => [r.name, r.admin, r.country].join('|')).join('\n') + (asIs ? '\n(as typed)' : '');
+    if (shown !== fd.shown) {
+      fd.shown = shown;
+      if (shown && document.activeElement === input) {
+        const vv = window.visualViewport, bottom = vv ? vv.height + vv.offsetTop : innerHeight;
+        const over = list.getBoundingClientRect().bottom - bottom + 8;
+        const room = input.getBoundingClientRect().top - (document.querySelector('.bar')?.offsetHeight || 0) - 8;
+        if (over > 0 && room > 0) window.scrollBy(0, Math.min(over, room));
+      }
+    }
   };
   const choose = r => { o.pick(r); fd.results = []; draw(); };
   fd.draw = draw;
