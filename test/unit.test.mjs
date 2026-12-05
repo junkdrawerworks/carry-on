@@ -2483,6 +2483,27 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   assert.equal(shape('Vitamins (one a day)\nSocks (Type C)'), 'Not in a bag: Vitamins (one a day), Socks (Type C)');
 });
 
+test('a plug adapter turned on by hand copies as text with its sockets, or with nothing, and reads back as itself', () => {
+  const adapter = (d, id) => textGroups(d, d.trips[id]).flatMap(g => g.rows).find(r => r.name === 'Plug adapter');
+  const CHICAGO = { name: 'Chicago', admin: 'Illinois', country: 'United States', cc: 'US', lat: 41.85, lon: -87.65 };
+  const MEXICO = { name: 'Mexico City', admin: 'Mexico City', country: 'Mexico', cc: 'MX', lat: 19.4285, lon: -99.1277 };
+  let d = M.setPref(starter(), 'home', 'US');
+  // At home, and a place typed in without looking it up: no sockets to name, so no note.
+  d = M.setCond(M.putTrip(d, { id: 'home', start: T, end: add(T, 4), travel: 'fly', place: CHICAGO }), 'home', 'plug', true);
+  d = M.setCond(M.putTrip(d, { id: 'typed', start: T, end: add(T, 4), travel: 'fly', place: { name: 'Grandma’s' } }), 'typed', 'plug', true);
+  // US plugs fit in Mexico, and Different plugs is on anyway: the sockets there.
+  d = M.setCond(M.putTrip(d, { id: 'fits', start: T, end: add(T, 4), travel: 'fly', place: MEXICO }), 'fits', 'plug', true);
+  assert.equal(adapter(d, 'home').note, '');
+  assert.equal(adapter(d, 'typed').note, '');
+  assert.equal(adapter(d, 'fits').note, 'Type A/B, 127 V');
+  // The trip itself still says why it's on.
+  assert.equal(conditions(d, d.trips.fits).why.plug, 'You turned this on');
+  for (const id of ['home', 'typed', 'fits']) {
+    const back = parsePaste(listText('Trip', textGroups(d, d.trips[id])));
+    assert.deepEqual(back.items.filter(x => /adapter/i.test(x.name)).map(x => x.name), ['Plug adapter'], id);
+  }
+});
+
 test('pasted lists: bullets, boxes and numbers under a heading without one', () => {
   for (const mark of ['•', '*', '+', '☐', '–', '-', '□', '1.', '1)', '- [ ]']) {
     assert.equal(shape(`Toiletries\n${mark} Toothbrush\n${mark} Floss\nElectronics\n${mark} Phone charger`), 'Toiletries: Toothbrush, Floss | Electronics: Phone charger', mark);

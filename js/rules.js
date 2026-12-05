@@ -161,13 +161,14 @@ export const legDays = trip => legs(trip).map(l => ({ ...l, days: tripDays(l.wx,
 
 // Every condition for this trip: what the place and weather say (auto), what the person set (set), the
 // result (on), a few words on why for each one that's on (why), and for one the place or weather says no to, why
-// not (no), and where only some of your plugs fit, which (plugNote). A trip with stops is abroad when any of its
-// places is, has every country's plugs, and is hot, rainy and so on when any place's own days are; its reasons name
-// the place.
+// not (no), and where only some of your plugs fit, which (plugNote). plugs: the sockets there, which why.plug says
+// unless the person turned Different plugs on themselves ('' where there's nothing to say: at home, a place typed
+// in). A trip with stops is abroad when any of its places is, has every country's plugs, and is hot, rainy and so
+// on when any place's own days are; its reasons name the place.
 export function conditions(doc, trip) {
   const u = units(doc), from = home(doc), ls = legDays(trip), multi = ls.length > 1;
   const auto = { [trip.travel]: true }, why = {}, no = {};
-  let plugNote = '';
+  let plugNote = '', sockets = '';
   why[trip.travel] = BY_KEY[trip.travel].name;
   // At home only when every place is known to be. A place in another country that counts as home (Puerto Rico from
   // the US) isn't abroad, but its plugs are its own.
@@ -185,7 +186,7 @@ export function conditions(doc, trip) {
     auto.plug = need.length > 0;
     const said = new Map();
     for (const x of need.length ? need : plugs) said.set(plugText(x.p), [...(said.get(plugText(x.p)) || []), x.name]);
-    if (said.size) why.plug = [...said].map(([text, names]) => (named ? `${and(names)}: ` : '') + text).join('; ') + ((need.length ? need : plugs).some(x => x.p.voltsDiffer) ? ' · check anything that heats up' : '');
+    if (said.size) why.plug = sockets = [...said].map(([text, names]) => (named ? `${and(names)}: ` : '') + text).join('; ') + ((need.length ? need : plugs).some(x => x.p.voltsDiffer) ? ' · check anything that heats up' : '');
     // Where only some of your plugs fit, a note (plugNote) for the Abroad line and the plug's no: the adapter stays
     // for you to bring by hand.
     const some = plugs.filter(x => !x.p.need && x.p.some), full = plugs.filter(x => !x.p.need && !x.p.some);
@@ -239,7 +240,7 @@ export function conditions(doc, trip) {
     if (m.v && auto[k] !== true) why[k] = BY_KEY[k] ? 'You turned this on' : condInfo(doc, k)?.name || '';
   }
   for (const g of M.tags(doc)) if (on[g.id]) why[g.id] = g.name;
-  return { auto, on, why, no, plugNote, weather: w, units: u };
+  return { auto, on, why, no, plugNote, plugs: sockets, weather: w, units: u };
 }
 
 // Whether a rule (when/unless) lets something come along, and the conditions that brought it.
@@ -426,10 +427,11 @@ export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = 
 
 // A trip's list by bag, for a copy as text (share.js listText): going, the bags, the last things out the door back in
 // theirs, then the jobs before leaving the house; coming home, the hotel checklist, then the bags. A plug adapter says
-// which sockets it's for, and coming home, a thing not coming back says so. A thing by the day says how many a day.
+// which sockets it's for (nothing where there are none to name, though Different plugs was turned on by hand), and
+// coming home, a thing not coming back says so. A thing by the day says how many a day.
 // [{ name, rows: [{ name, qty, daily, done, note }] }]
 export function textGroups(doc, trip, mode = 'go') {
-  const p = plan(doc, trip, mode), plugs = (p.cond.why.plug || '').split(' · ')[0].replace(/\u00a0/g, ' ');
+  const p = plan(doc, trip, mode), plugs = p.cond.plugs.split(' · ')[0].replace(/\u00a0/g, ' ');
   const bags = p.groups.map(g => ({ bag: g.bag, rows: [...g.rows] }));
   // Each in its place in My list's order, something just for this trip after.
   const at = r => (Object.hasOwn(doc.items, r.id) ? doc.items[r.id].order : Infinity);
