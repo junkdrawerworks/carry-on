@@ -511,6 +511,14 @@ function dueWords(due) {
   const n = D.num(due) - D.num(today());
   return n > 0 ? `By ${nearDay(due)}` : n ? `Late: it was for ${nearDay(due)}` : 'Do it today';
 }
+// On a trip's luggage tag, the jobs to do ahead that aren't done, from the week the first is due: "3 jobs to do by Wed",
+// "2 jobs to do today", "1 job late". Those due first, by the day: the rest wait their turn. '' for none.
+function aheadWords(p) {
+  const left = p.ahead?.rows.filter(r => !r.done) || [], t0 = today(), first = left[0]?.due;
+  if (!first || D.num(first) - D.num(t0) > 6) return '';
+  if (first < t0) return `${plural(left.filter(r => r.due < t0).length, 'job')} late`;
+  return `${plural(left.filter(r => r.due === first).length, 'job')} to do ${first === t0 ? 'today' : 'by ' + D.weekday(first)}`;
+}
 
 // When a trip is, in a few words, on its luggage tag and its boarding pass: "In 3 days", "Tomorrow", "Now · back
 // Wed", and once it's over, "Home since Fri, Nov 20" (with the year, from another one). Back more than six days on,
@@ -565,7 +573,8 @@ function tagCard(t) {
     h('span', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':tag', p.done, p.total)),
     // Finished this visit, its stamp thumps down the first time Trips shows it.
     p.done === p.total && p.total ? stamp(mode, tagThumps.delete(t.id + mode)) : null,
-    h('span', { class: 'packed' }, packedWords(p, mode).join('')));
+    h('span', { class: 'packed' }, packedWords(p, mode).join('')),
+    aheadWords(p) ? h('span', { class: 'ahead' }, h('span', { 'aria-hidden': 'true' }, R.AHEAD.icon + ' '), aheadWords(p)) : null);
 }
 
 // Printing (the browser's Print, or Share then Print on a phone): a trip is drawn for the paper first, every bag open

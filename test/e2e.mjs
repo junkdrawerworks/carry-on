@@ -4702,7 +4702,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
 // ================= Jobs to do days before you go =================
 // A job set in My list to be done days ahead waits, on a trip still to come, in Before you go near the top, saying when
-// it's due, and isn't counted for the morning. Copy as text lists them first.
+// it's due, and isn't counted for the morning. The luggage tag says so from the week it's due, and Copy as text lists
+// them first.
 {
   const { ctx, page } = await phone();
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
@@ -4752,8 +4753,21 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('main >> text=Copy as text');
   await until(async () => (await page.locator('#toast span').innerText().catch(() => '')).startsWith('Copied.'), 'the toast');
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Chicago · [^\n]+\n\nBEFORE YOU GO\n☐ Water the plants\n\nLIQUIDS BAG\n/);
+  // On Trips, the luggage tag says so, from the week it's due.
   await page.click('.crumb');
   await page.waitForSelector('.tag-card');
+  assert.equal(await page.locator('.tag-card .ahead').innerText(), `🗓️ 1 job to do by ${dueDay}`);
+  await fits(page, 'a luggage tag with a job to do ahead');
+  // Due today, then late; and nothing yet while it's more than a week off.
+  const startIn = n => page.evaluate(n => {
+    const { store, M, D, render } = window.carryOn, id = Object.keys(store.doc.trips)[0], t0 = D.today();
+    store.apply(d => M.putTrip(d, { id, start: D.add(t0, n), end: D.add(t0, n + 3) }));
+    render();
+  }, n);
+  const tagSays = async n => { await startIn(n); await drawn(page); return page.locator('.tag-card .ahead').count().then(c => (c ? page.locator('.tag-card .ahead').innerText() : '')); };
+  assert.equal(await tagSays(3), '🗓️ 1 job to do today');
+  assert.equal(await tagSays(1), '🗓️ 1 job late');
+  assert.equal(await tagSays(10), '', 'due in a week: nothing yet');
   // From the trip's first day, it's back in Leaving the house, for the morning.
   await page.evaluate(() => {
     const { store, M, D, render } = window.carryOn, id = Object.keys(store.doc.trips)[0], t0 = D.today();

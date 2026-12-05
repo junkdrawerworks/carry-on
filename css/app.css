@@ -279,6 +279,8 @@ main > h1 + .card { margin-top: 14px; }
 .tag-card .dates { font-weight: 600; }
 .tag-card .meter { margin: 10px 0 4px; background: color-mix(in srgb, var(--kraft-ink) 14%, transparent); }
 .tag-card .packed { font-size: 14px; font-weight: 600; }
+/* The jobs to do ahead, under the count: "3 jobs to do by Wed". */
+.tag-card .ahead { font-size: 14px; font-weight: 650; color: var(--accent-text); }
 /* With nothing coming up: a blank tag, fainter, for the next trip. */
 .tag-card.blank { background: color-mix(in srgb, var(--kraft) 40%, transparent); box-shadow: none; }
 .tag-card.blank .where { font-weight: 600; }
