@@ -671,7 +671,11 @@ test('a day of lookups at the forecast’s far end asks for the forecast every t
 
 test('a forecast that can’t be updated keeps the last one for up to a day, and says when it’s from', async () => {
   const now = Date.parse('2026-11-02T12:00:00Z'), today = '2026-11-02', soon = 31 * 60e3;
+  // The words go by the phone's own clock, as the page's do: another day says "yesterday, ". So the times picked are
+  // on the same day, or the day before, wherever the test runs (test/zones.mjs runs it in three far-off zones).
   const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const said = at => `Couldn’t update the forecast; this one is from ${new Date(at).toDateString() === new Date(now).toDateString() ? '' : 'yesterday, '}${time(at)}.`;
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
   // The last lookup: the forecast to its edge (17 November), warm, and typical weather after it.
   const last = (at, to = '2026-11-17') => ({
     at, for: placeKey(PLACE),
@@ -682,11 +686,13 @@ test('a forecast that can’t be updated keeps the last one for up to a day, and
     const stub = weatherStub(at, busy);
     try { return { wx: await tripWeather(PLACE, '2026-11-12', '2026-11-22', today, { now: at, prev }), calls: stub.calls }; } finally { stub.restore(); }
   };
-  // From two hours ago: its forecast days stay, and only the days past the forecast are looked up in the archive.
-  const was = now - 2 * 3600e3;
+  // From earlier today (two hours ago, or since midnight where it's not yet two): its forecast days stay, and only
+  // the days past the forecast are looked up in the archive.
+  const was = Math.max(now - 2 * 3600e3, midnight);
   let { wx, calls } = await look(last(was));
   assert.deepEqual(wx.days.map(d => [d.d, d.hi, !!d.typ]), [...range('2026-11-12', '2026-11-17').map(d => [d, 23, false]), ...range('2026-11-18', '2026-11-22').map(d => [d, 15, true])]);
-  assert.equal(wx.err, `Couldn’t update the forecast; this one is from ${time(was)}.`);
+  assert.equal(wx.err, said(was));
+  assert.doesNotMatch(wx.err, /yesterday/);
   assert.equal(wx.fcAt, was);
   assert.ok(!calls.some(c => c.startsWith('archive 2025-11-12')), calls.join(', '));
   assert.equal(summarize(wx).hot, false, 'the kept forecast counts as a forecast');
@@ -696,9 +702,10 @@ test('a forecast that can’t be updated keeps the last one for up to a day, and
   // A day the last forecast didn't reach shows typical weather, and the note says so.
   ({ wx } = await look(last(was, '2026-11-15')));
   assert.deepEqual(wx.days.filter(d => !d.typ).map(d => d.d), range('2026-11-12', '2026-11-15'));
-  assert.equal(wx.err, `Couldn’t update the forecast; this one is from ${time(was)}. Days it didn’t reach show typical weather.`);
-  // From the day before, it says so.
-  ({ wx } = await look(last(now - 13 * 3600e3)));
+  assert.equal(wx.err, `${said(was)} Days it didn’t reach show typical weather.`);
+  // From the day before (a minute before midnight, less than a day ago), it says so.
+  ({ wx } = await look(last(midnight - 60e3)));
+  assert.equal(wx.err, said(midnight - 60e3));
   assert.match(wx.err, /^Couldn’t update the forecast; this one is from yesterday, /);
   // A day old or more, or none at all, or another place's: typical weather, as before.
   for (const prev of [last(now - 25 * 3600e3), null, { ...last(was), for: '1,1' }]) {
@@ -722,7 +729,7 @@ test('a forecast that can’t be updated keeps the last one for up to a day, and
   try {
     wx = await tripWeather(PLACE, '2026-11-12', '2026-11-15', today, { now, prev: last(was) });
     assert.deepEqual(wx.days.map(d => [d.d, d.hi, !!d.typ]), range('2026-11-12', '2026-11-15').map(d => [d, 23, false]));
-    assert.equal(wx.err, `Couldn’t update the forecast; this one is from ${time(was)}.`);
+    assert.equal(wx.err, said(was));
     assert.deepEqual(stub.calls, ['forecast 2026-11-12 2026-11-15']);
   } finally { stub.restore(); }
   // Too many lookups for the archive as well, on a trip that goes past the forecast: what's kept doesn't cover the

@@ -41,7 +41,7 @@ It's a static site: plain HTML, CSS and JavaScript, with no build step.
 
 ```sh
 npx serve .                   # or any static file server, then open the printed address
-npm test                      # unit tests, then the whole app in Chromium (needs Playwright)
+npm test                      # unit tests (here and in three far-off time zones), then the whole app in Chromium (needs Playwright)
 node tools/screenshots.mjs    # redraws docs/*.png and og.png
 node tools/make-icons.mjs     # redraws the PNG icons from icon.svg
 npm install && npm run build  # dist/carry-on.html, the whole app in one file
@@ -64,4 +64,4 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 - `fonts/`: Barlow Condensed and Figtree (SIL Open Font License), served from here so nothing loads from elsewhere.
 - `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.
 - `tools/`: `build.mjs` makes the one-file copies, `dist/carry-on.html` and `dist/artifact.html` (the one published as a Claude Artifact); `screenshots.mjs` redraws `docs/*.png` and `og.png`; `make-icons.mjs` redraws the PNG icons.
-- `test/`: unit tests, the browser test, and stand-ins for Open-Meteo and Google Drive.
+- `test/`: unit tests, `zones.mjs` (the unit tests again in Samoa, India and the Line Islands), the browser test, and stand-ins for Open-Meteo and Google Drive.
