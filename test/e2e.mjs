@@ -297,6 +297,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.locator('.bag', { hasText: 'Leaving the house' }).locator('.bag-head .icon-btn').click();
   await until(() => sheetOpen(page), 'the job list sheet');
   assert.doesNotMatch(await page.locator('.sheet').innerText(), /null|undefined/);
+  assert.deepEqual(await page.locator('.sheet .stack .btn').allInnerTexts(), ['They’re all done already', 'Skip these jobs this trip', 'Change it in My list']);
   await page.click('text=Skip these jobs this trip');
   assert.equal(await page.locator('.bag h2', { hasText: 'Leaving the house' }).count(), 0);
   assert.match(await page.locator('.left-head').innerText(), /Left off this trip/i);
@@ -1690,13 +1691,13 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await wait(8500);
   const m = (await toasts()).length;
   await more(page, 'Sunscreen');
-  await page.click('#sheet >> text=Change it in my list');
+  await page.click('#sheet >> text=Change it in My list');
   await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SUNSCREEN', 'the editor');
   await closeSheet(page);
   await wait(300);
   assert.equal((await toasts()).length, m, 'closed without saving: nothing said');
   await more(page, 'Sunscreen');
-  await page.click('#sheet >> text=Change it in my list');
+  await page.click('#sheet >> text=Change it in My list');
   await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SUNSCREEN', 'the editor');
   for (const c of ['Hot', 'Strong sun']) await page.locator('.sheet .cond-pick .chip', { hasText: new RegExp(` ${c}$`) }).first().click();
   for (const c of ['Swimming']) await page.locator('.sheet .cond-pick .chip[aria-pressed="true"]', { hasText: new RegExp(` ${c}$`) }).first().click();
@@ -1707,7 +1708,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   if ((await page.locator('.left-head').getAttribute('aria-expanded')) !== 'true') await page.click('.left-head');
   assert.match(await page.locator('.left .row', { hasText: 'Sunscreen' }).innerText(), /Only when it’s cold/);
   await page.locator('.bag', { has: page.locator('h2', { hasText: /^Day bag$/i }) }).locator('[data-key^="bagmore:"]').click();
-  await page.click('#sheet >> text=Change it in my list');
+  await page.click('#sheet >> text=Change it in My list');
   await until(async () => /DAY BAG$/.test(await page.locator('#sheetTitle').innerText()), 'the bag’s editor');
   await page.click('.sheet summary:text-is("Bring it only when the trip calls for…")');
   await page.locator('.sheet .cond-pick .chip', { hasText: / Cold$/ }).first().click();
@@ -1917,8 +1918,16 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   const inView = sel => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return r.top >= document.querySelector('.bar').getBoundingClientRect().bottom - 1 && r.top < innerHeight / 2; }, sel);
   const focused = () => page.evaluate(() => [document.activeElement.tagName, document.activeElement.dataset.key]);
   const ord = n => n + (Math.floor(n / 10) % 10 === 1 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-  // A new bag: the page goes to it, with the focus on its name, and says so.
+  // A new bag: the page goes to it, with the focus on its name, and says so. The sheet is called what It holds says.
   await page.click('text=Add a bag or a list of jobs');
+  const titled = async (title, example) => assert.deepEqual([await page.locator('#sheetTitle').innerText(), await page.locator('.sheet input[type="text"] >> nth=0').getAttribute('placeholder')], [title, example]);
+  await titled('ADD A BAG', 'Toiletries bag');
+  await page.selectOption('.sheet select', 'leave');
+  await titled('ADD A LIST OF JOBS', 'Leaving the house');
+  await page.selectOption('.sheet select', 'back');
+  await titled('ADD A LIST OF JOBS', 'Leaving the cabin');
+  await page.selectOption('.sheet select', 'bag');
+  await titled('ADD A BAG', 'Toiletries bag');
   await page.fill('.sheet input[type="text"] >> nth=0', 'Camera bag');
   await page.click('.sheet .btn.primary');
   await said('Camera bag is in.');
@@ -2728,7 +2737,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Close');
   const said = await page.locator('.sheet').innerText();
-  assert.match(said, /It becomes your own copy on this phone\. Change anything; theirs stays as it is\. Their trips don’t come with it\./);
+  assert.match(said, /It becomes your own copy on this device\. Change anything; theirs stays as it is\. Their trips don’t come with it\./);
   assert.match(said, /2 bags and 2 things, and 1 list of jobs/);
   assert.match(said, /With the occasion Wedding/);
   await page.click('text=Use this list');
@@ -3184,7 +3193,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // A third tap, once the words have been read, erases.
   await wait(400);
   await touchTap(page, x, y);
-  await until(async () => (await page.locator('#toast span').innerText()) === 'Erased.', 'the toast');
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Erased. Carry On starts fresh on this device.', 'the toast');
   assert.deepEqual(await count(), { trips: 0, things: 0, saved: false });
   await ctx.close();
 }
@@ -4293,7 +4302,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Ctrl+Z in the item editor's Name box undoes the typing, and leaves the toast and what it would undo alone.
   await leaveOff('Laptop and charger');
   await more(page, 'Watch charger');
-  await page.click('.sheet >> text=Change it in my list');
+  await page.click('.sheet >> text=Change it in My list');
   await until(async () => (await page.locator('#sheetTitle').innerText()) === 'WATCH CHARGER', 'the item editor');
   const name = page.locator('.sheet input[type=text] >> nth=0');
   await name.focus();
@@ -4709,7 +4718,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.goto(base + '#/settings');
   assert.equal(await page.locator('.danger-zone p').count(), 0);
   await confirmTwice(erase, 'Tap again to erase it all');
-  await until(async () => (await page.locator('#toast span').innerText()) === 'Erased.', 'the toast');
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Erased. Carry On starts fresh on this device.', 'the toast');
   await ctx.close();
 }
 
@@ -4950,7 +4959,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 {
   const g = fakeGoogle();
   const { ctx, page } = await phone({ google: g });
-  assert.equal(await page.locator('.welcome p.small').last().innerText(), 'No account. Your list stays on this phone unless you turn on Google Drive.');
+  assert.equal(await page.locator('.welcome p.small').last().innerText(), 'No account. Your list stays on this device unless you turn on Google Drive.');
   await page.click('text=Bring my list from Google Drive');
   await page.waitForSelector('.card.drive [data-a="on"]');
   assert.match(await page.locator('.card.drive p').first().innerText(), /^Sign in with the Google account your Carry On list is saved in\. /);

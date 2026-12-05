@@ -347,10 +347,10 @@ function welcome() {
     startChoices(),
     h('p', { class: 'small muted' }, 'Pasting works with a list copied from Google Keep, Notes or a document. Put each bag’s things under its name.'),
     // Where there's no Google Drive (the one-file copy, say), it isn't mentioned.
-    drive.isOn() ? savingTo() : h('p', { class: 'small muted' }, `No account. Your list stays on this phone${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
+    drive.isOn() ? savingTo() : h('p', { class: 'small muted' }, `No account. Your list stays on this device${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
     h('h2', { class: 'kicker how-head' }, 'How it works'),
     h('ul', { class: 'how' },
-      h('li', {}, h('b', {}, 'Sorted by bag. '), 'Pack the liquids bag, then the day bag, then the clothes.'),
+      h('li', {}, h('b', {}, 'Sorted by bag. '), 'Pack one bag at a time, from the liquids bag to the day bag.'),
       h('li', {}, h('b', {}, 'Knows the weather. '), 'The umbrella comes along when rain is forecast. The coat comes when it’s cold.'),
       h('li', {}, h('b', {}, 'Knows where you’re going. '), 'Abroad, it adds your passport, plus a plug adapter if the sockets there are different.'),
       h('li', {}, h('b', {}, 'Knows your plans. '), 'Pick what’s on, like work or swimming: the work bag comes on work trips.'),
@@ -1331,7 +1331,7 @@ function itemSheet(t, r, mode, jobs) {
             bagsList.map(b => h('option', { value: b.id, selected: b.id === cur }, `${b.icon} ${b.name}`)))),
         jobs ? null : moved,
         r.extra ? (listBag() ? h('button', { type: 'button', class: 'btn', onclick: () => { const bag = listBag(); done(); toList(t, r, bag); } }, 'Add it to my list for every trip') : null)
-          : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id], { trip: t.id }); } }, 'Change it in my list')),
+          : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id], { trip: t.id }); } }, 'Change it in My list')),
       // Where each choice puts it, as the bag's sheet says. Something just for this trip is taken off rather than left off.
       h('p', { class: 'muted small' }, jobs ? 'Left off, it waits under “Left off this trip” and stays on your list for other trips.'
         : `Each is for this trip only. ${cap([r.extra ? '' : 'left off, it waits under “Left off this trip”', 'packed last, it’s with the last things out the door', 'bought there, it’s under “To buy there”'].filter(Boolean).join('; '))}.`),
@@ -1366,7 +1366,7 @@ function bagSheet(t, g, mode) {
         { label: 'Undo', run: () => apply(d => was.reduce((next, [k, v]) => M.mark(next, t.id, k, v), d)) });
         render();
       } },
-        all ? 'Untick everything in it' : b.kind === 'bag' ? (mode === 'go' ? 'It’s all packed already' : 'It’s all back in') : 'All done'),
+        all ? 'Untick everything in it' : b.kind === 'bag' ? (mode === 'go' ? 'It’s all packed already' : 'It’s all back in') : 'They’re all done already'),
       b.kind === 'bag' && mode === 'go' ? h('button', { type: 'button', class: 'btn', onclick: () => { close(); extraSheet(t, b.id); } }, 'Add something to this bag') : null,
       h('button', { type: 'button', class: 'btn', onclick: () => {
         close();
@@ -1374,7 +1374,7 @@ function bagSheet(t, g, mode) {
         apply(d => M.mark(d, t.id, 'x:' + b.id, 'skip'));
         toast(`${b.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'x:' + b.id, was || 0)) });
       } }, b.kind === 'bag' ? 'Leave this bag off this trip' : 'Skip these jobs this trip'),
-      h('button', { type: 'button', class: 'btn', onclick: () => { close(); bagEditor(b, { trip: t.id }); } }, 'Change it in my list')),
+      h('button', { type: 'button', class: 'btn', onclick: () => { close(); bagEditor(b, { trip: t.id }); } }, 'Change it in My list')),
     h('p', { class: 'muted small' }, b.kind === 'bag'
       ? 'Left off, it waits under “Left off this trip” in case you change your mind. Its things stay on your list for other trips.'
       : 'Skipped, they wait under “Left off this trip” and stay on your list for other trips.'),
@@ -2046,7 +2046,9 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
   // A new bag or list of jobs, or one now under another heading, saved in My list: where it went, once the sheet has
   // closed and put the focus back on what opened it.
   let landed = null;
-  sheet(isNew ? 'Add a bag' : `${b.icon} ${b.name}`, close => {
+  // A new one is called what It holds says it is, a bag or a list of jobs, with a name to match for an example.
+  const NEW = { bag: ['Add a bag', 'Toiletries bag'], leave: ['Add a list of jobs', 'Leaving the house'], back: ['Add a list of jobs', 'Leaving the cabin'] };
+  sheet(isNew ? NEW.bag[0] : `${b.icon} ${b.name}`, close => {
     const [moved, nudge] = isNew ? [] : nudger('bags', b.id);
     const icons = h('div', { class: 'icon-pick', role: 'group', 'aria-label': 'Icon' }, BAG_ICONS.map(i => {
       const btn = h('button', { type: 'button', 'aria-pressed': String(i === iconPick), onclick: () => { iconPick = i; icons.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === btn))); } }, i);
@@ -2064,9 +2066,14 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       then?.(id);
     };
     return [
-      h('label', { class: 'field' }, h('span', {}, 'Name'), name = h('input', { type: 'text', value: b?.name || '', maxlength: 60, autofocus: isNew, autocomplete: 'off', placeholder: 'Toiletries bag' })),
+      h('label', { class: 'field' }, h('span', {}, 'Name'), name = h('input', { type: 'text', value: b?.name || '', maxlength: 60, autofocus: isNew, autocomplete: 'off', placeholder: NEW.bag[1] })),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Icon'), icons),
-      h('label', { class: 'field' }, h('span', {}, 'It holds'), kind = h('select', {},
+      h('label', { class: 'field' }, h('span', {}, 'It holds'), kind = h('select', { onchange: () => {
+        if (!isNew) return;
+        const [title, example] = NEW[kind.value];
+        document.getElementById('sheetTitle').textContent = title;
+        name.placeholder = example;
+      } },
         h('option', { value: 'bag', selected: !b || b.kind === 'bag' }, 'Things to pack'),
         h('option', { value: 'leave', selected: b?.kind === 'leave' }, 'Jobs before leaving home'),
         h('option', { value: 'back', selected: b?.kind === 'back' }, 'Jobs before leaving the hotel'))),
@@ -2280,7 +2287,7 @@ function offerList(given, title, { back = null, link = false, code = '' } = {}) 
     const list = sorted ? sort.list : pasted;
     const already = has ? alreadySaid(list) : null;
     return [
-      link ? h('p', { class: 'muted small' }, 'It becomes your own copy on this phone. Change anything; theirs stays as it is. Their trips don’t come with it.') : null,
+      link ? h('p', { class: 'muted small' }, 'It becomes your own copy on this device. Change anything; theirs stays as it is. Their trips don’t come with it.') : null,
       h('p', {}, listSummary(list)),
       already ? h('p', { class: 'muted small already' }, already) : null,
       // Only when the words can place something.
@@ -2460,7 +2467,7 @@ function settingsView() {
         drive.stop();
         store.erase();
         go('#/');
-        toast(kept ? 'Erased from this device. Your Google Drive copy is still there.' : 'Erased.');
+        toast(kept ? 'Erased from this device. Your Google Drive copy is still there.' : 'Erased. Carry On starts fresh on this device.');
       }),
       // A device still saving makes the folder and its file again at its next sync (sync.js folder() and create()).
       on ? h('p', { class: 'muted small' }, 'To remove it from Drive too, stop saving on your other devices first, then delete the Carry On folder there: a device still saving puts it back.') : '');
