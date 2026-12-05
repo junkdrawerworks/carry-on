@@ -1842,6 +1842,35 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Text at 150 to 200 percent on a phone =================
+// A phone's larger text (Safari's aA, Chrome's zoom) lays the page out narrower: 200% on a 390 phone is 195 wide, 150%
+// is 260. Nothing scrolls sideways there, a sheet's Close stays on the screen, and a bag's name keeps room to be read
+// rather than standing a letter or two to a line.
+{
+  const { ctx, page } = await phone({ mobile: true });
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7, on: ['Work'] });
+  const trip = page.url();
+  for (const [width, height] of [[260, 563], [195, 422]]) {
+    await page.setViewportSize({ width, height });
+    for (const [what, url] of [['Trips', base + '#/'], ['a trip', trip], ['Plan a trip', base + '#/new'], ['My list', base + '#/list'], ['Settings', base + '#/settings']]) {
+      await page.goto(url);
+      await page.waitForSelector('main h1');
+      await wait(100);
+      await fits(page, `${what} at ${width}`);
+      const heads = await page.locator('.bag-head h2').evaluateAll(hs => hs.map(h => [h.textContent, Math.round(h.getBoundingClientRect().width)]));
+      for (const [name, w] of heads) assert.ok(w >= 80, `${name} has room on ${what} at ${width} (${w} px)`);
+    }
+    await page.goto(trip);
+    await page.waitForSelector('.pass h1');
+    await more(page, 'Laptop and charger');
+    await fits(page, `a thing's sheet at ${width}`);
+    assert.ok(await page.evaluate(() => { const c = document.querySelector('#sheet .sheet-top .icon-btn').getBoundingClientRect(); return c.right <= document.documentElement.clientWidth && document.getElementById('sheet').scrollWidth <= document.getElementById('sheet').clientWidth; }), `the sheet's Close on the screen at ${width}`);
+    await closeSheet(page);
+  }
+  await ctx.close();
+}
+
 // ================= Empty states =================
 // With nothing coming up, Trips shows a blank luggage tag to plan the next trip from, under the one Plan a trip at
 // the top. Plan a trip's heading stands clear of its form, and a new bag in My list says it's empty. Before there's a

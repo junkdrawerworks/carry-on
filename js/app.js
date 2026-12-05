@@ -980,12 +980,14 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
   const head = h('header', { class: 'bag-head' },
     h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
     h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
-    // A bag that comes only for an occasion shows its picture, said in words: "Work bag, for Work".
-    b.when?.length ? [h('span', { class: 'bag-cond', 'aria-hidden': 'true' }, b.when.map(k => R.condInfo(doc(), k)?.icon).join('')),
-      forWhat.length ? h('span', { class: 'sr-only' }, 'for ' + andList(forWhat)) : null] : null,
-    h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
-      h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, countWords(done, g.rows.length, mode, jobs))),
-    b.id !== '_loose' && b.id !== R.LAST.id ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null);
+    // What follows the name goes to a second line together (css .bag-end), when the name would be squeezed.
+    h('span', { class: 'bag-end' },
+      // A bag that comes only for an occasion shows its picture, said in words: "Work bag, for Work".
+      b.when?.length ? [h('span', { class: 'bag-cond', 'aria-hidden': 'true' }, b.when.map(k => R.condInfo(doc(), k)?.icon).join('')),
+        forWhat.length ? h('span', { class: 'sr-only' }, 'for ' + andList(forWhat)) : null] : null,
+      h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
+        h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, countWords(done, g.rows.length, mode, jobs))),
+      b.id !== '_loose' && b.id !== R.LAST.id ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null));
   return h('section', { class: 'bag' + (all ? ' all' : '') + (jobs ? ' jobs' : ''), 'data-bag': b.id },
     head,
     b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
