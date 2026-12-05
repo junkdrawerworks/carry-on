@@ -161,7 +161,12 @@ export function sheet(title, build, { wide = false, done } = {}) {
   const close = () => { if (dlg.open) { dlg.close(); backToOpener(); } };
   // Drawn again while open, after a tap inside it: the focus stays on what was tapped.
   const again = dlg.open ? pressedKey(dlg) : '';
-  if (!dlg.open) { opener = pressedKey(document.body); openedAt = location.hash; }
+  if (!dlg.open) {
+    // Opened as another one closes (Next on Paste a list, say): the dialog says it closed only after this one is
+    // open, and that word is for the one gone, whose own done runs now (the 'close' listener lets it pass).
+    if (onClose) { const f = onClose; onClose = null; f(); }
+    opener = pressedKey(document.body); openedAt = location.hash;
+  }
   onClose = done || null;
   dlg.classList.toggle('wide', wide);
   body.replaceChildren(
@@ -198,7 +203,8 @@ export function setupSheet() {
     const f = document.activeElement;
     if (dlg.open && dlg.contains(f) && f.matches('input, textarea, select')) f.scrollIntoView({ block: 'nearest' });
   });
-  dlg.addEventListener('close', () => { placeToast(); backToOpener(); const f = onClose; onClose = null; if (f) f(); });
+  // Open again by the time it says it closed: that was the sheet before, and this one's done waits for its own close.
+  dlg.addEventListener('close', () => { placeToast(); if (dlg.open) return; backToOpener(); const f = onClose; onClose = null; if (f) f(); });
   // Enter in a text box inside a sheet presses its main button rather than closing it.
   dlg.addEventListener('submit', e => { e.preventDefault(); dlg.querySelector('.sheet-body .btn.primary:not([disabled])')?.click(); });
   // A sheet with more than one text box and no submit button isn't submitted by Enter at all (HTML Living Standard,

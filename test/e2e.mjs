@@ -1575,6 +1575,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.fill('.sheet textarea', `Here's my list: ${link}`);
   await page.click('.sheet .btn.primary');
   await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SOMEONE SENT YOU A PACKING LIST', 'the list offer');
+  await wait(300);
+  assert.equal(await page.locator('#toast').isHidden(), true, 'nothing said yet: it hasn’t been closed');
   assert.match(await page.locator('.sheet').innerText(), /2 bags and 3 things/);
   assert.deepEqual(await page.locator('.sheet .preview b').allInnerTexts(), ['Wash bag', 'Dog bag']);
   await page.click('text=Use this list');
