@@ -116,7 +116,8 @@ const day = (page, n) => page.evaluate(n => window.carryOn.D.add(window.carryOn.
 const rowsText = page => page.locator('main .bag .name').allInnerTexts();
 const row = (page, name) => page.locator('main .bag li.row', { has: page.locator('.name', { hasText: new RegExp(`^${name}( ×\\d+)?$`) }) });
 const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').open);
-const closeSheet = async page => { await page.keyboard.press('Escape'); await until(async () => !(await sheetOpen(page)), 'the sheet to close'); };
+// Closed, and the page drawn after it: a sheet's switches show at once and the page is drawn just after (drawn, below).
+const closeSheet = async page => { await page.keyboard.press('Escape'); await until(async () => !(await sheetOpen(page)), 'the sheet to close'); await drawn(page); };
 const more = async (page, name) => { await row(page, name).locator('.more').click(); await until(() => sheetOpen(page), 'the sheet'); };
 const toastUndo = async page => { await page.locator('#toast button').waitFor(); await wait(500); await page.click('#toast button'); };
 // A button that asks for a second tap (Erase, Delete this trip, a bag's or an occasion's Delete) takes it only once its
