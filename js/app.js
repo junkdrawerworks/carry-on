@@ -146,7 +146,8 @@ function focusFirst(keys) {
 }
 
 function view(page, id) {
-  // With no list there's nothing to plan, but trips already made can still be opened.
+  // With no list there's nothing to plan, but trips already made can still be opened, and My list says how to start.
+  if (!M.hasList(doc()) && page === 'list') return noListView();
   if (!M.hasList(doc()) && !['settings', 'trip', 'edit'].includes(page)) return welcome();
   if (page === 'trip') { const t = doc().trips[id]; return t && !M.gone(t) ? tripView(t) : missing(id); }
   if (page === 'new') return tripForm(null);
@@ -227,10 +228,7 @@ function welcome() {
     h('p', { class: 'kicker' }, 'Packing list'),
     h('h1', {}, 'Pack for the trip you’re actually taking.'),
     h('p', { class: 'lede' }, 'Keep everything you might pack in one list, sorted by bag. Each trip gets its own fresh copy, matched to the forecast, where you’re going and what you’ll be doing. There’s nothing to uncheck afterwards.'),
-    h('div', { class: 'choices' },
-      h('button', { type: 'button', class: 'btn primary big', onclick: () => { store.apply(d => M.startWith(d, starterList())); toast('Starter list in. Change anything in My list.', { label: 'See it', run: () => go('#/list') }); go('#/'); } }, 'Start with a starter list'),
-      h('button', { type: 'button', class: 'btn big', onclick: () => pasteSheet() }, 'Paste my own list'),
-      drive.ready ? h('a', { class: 'btn big', href: '#/settings', onclick: () => { toDrive = true; } }, 'Bring my list from Google Drive') : null),
+    startChoices(),
     h('p', { class: 'small muted' }, 'Pasting works with a list copied from Google Keep, Notes or a document. Put each bag’s things under its name.'),
     // Where there's no Google Drive (the one-file copy, say), it isn't mentioned.
     h('p', { class: 'small muted' }, `No account. Your list stays on this phone${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
@@ -242,6 +240,35 @@ function welcome() {
       h('li', {}, h('b', {}, 'Knows your plans. '), 'Pick what’s on, like work or swimming: the work bag comes on work trips.'),
       h('li', {}, h('b', {}, 'Coming home too. '), 'A second pass makes sure nothing stays behind at the hotel.')),
     yourTrips());
+}
+
+// The ways to start a list: on the first screen, and on My list before there is one (here), where starting one
+// stays, showing it. A pasted list or one from Google Drive goes to My list either way.
+function startChoices({ here = false } = {}) {
+  return h('div', { class: 'choices' },
+    h('button', { type: 'button', class: 'btn primary big', onclick: () => {
+      store.apply(d => M.startWith(d, starterList()));
+      if (here) {
+        render();
+        main.querySelector('h1')?.focus({ preventScroll: true });
+        toast('Starter list in. Change anything here.');
+        return;
+      }
+      toast('Starter list in. Change anything in My list.', { label: 'See it', run: () => go('#/list') });
+      go('#/');
+    } }, 'Start with a starter list'),
+    h('button', { type: 'button', class: 'btn big', onclick: () => pasteSheet() }, 'Paste my own list'),
+    drive.ready ? h('a', { class: 'btn big', href: '#/settings', onclick: () => { toDrive = true; } }, 'Bring my list from Google Drive') : null);
+}
+
+// My list before there's a list (the top bar's My list on a new phone): what it is, and the ways to start it.
+function noListView() {
+  return [
+    h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
+    h('div', { class: 'page-head' }, h('h1', {}, 'My list')),
+    h('p', { class: 'lede muted' }, 'Nothing in it yet.'),
+    startChoices({ here: true }),
+  ];
 }
 
 // Trips made before the list went: still here, and they fill in again once there's a list.

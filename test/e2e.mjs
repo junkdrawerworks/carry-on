@@ -1527,10 +1527,21 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
 
 // ================= Empty states =================
 // With nothing coming up, Trips shows a blank luggage tag to plan the next trip from, under the one Plan a trip at
-// the top. Plan a trip's heading stands clear of its form, and a new bag in My list says it's empty.
+// the top. Plan a trip's heading stands clear of its form, and a new bag in My list says it's empty. Before there's a
+// list, the top bar's My list says so and offers the ways to start one, and starting one there stays there.
 {
   const { ctx, page } = await phone();
+  await page.click('.bar-link');
+  await until(async () => (await page.locator('main h1').innerText()) === 'MY LIST', 'My list');
+  assert.equal(await page.title(), 'My list · Carry On');
+  assert.equal((await page.locator('main').innerText()).replace(/\n+/g, '\n'), 'Trips\nMY LIST\nNothing in it yet.\nStart with a starter list\nPaste my own list');
+  await fits(page, 'My list before there is one');
   await page.click('text=Start with a starter list');
+  await page.waitForSelector('.bag.edit');
+  assert.equal(await page.evaluate(() => location.hash), '#/list');
+  assert.equal(await page.locator('#toast span').innerText(), 'Starter list in. Change anything here.');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'My list');
+  await page.click('.crumb');
   const blank = page.locator('.tag-card.blank');
   await blank.waitFor();
   assert.equal(await blank.getAttribute('href'), '#/new');
