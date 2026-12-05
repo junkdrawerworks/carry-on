@@ -1195,6 +1195,8 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await page.locator('#sheetTitle').innerText(), 'PASTE A LIST');
   assert.equal(await page.locator('.sheet textarea').inputValue(), 'Camping:\n- Tent');
   await closeSheet(page);
+  // The dialog says it closed a moment after it shuts (its close event), and that lets go of what was kept.
+  await until(() => page.evaluate(() => !sessionStorage.getItem('carry-on.paste')), 'the paste let go');
   await page.reload();
   await page.waitForSelector('.bag.edit');
   await wait(300);
