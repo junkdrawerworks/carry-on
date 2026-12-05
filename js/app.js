@@ -468,6 +468,17 @@ const goingGroups = p => [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks];
 const packedWords = (p, mode) => (p.total && p.done === p.total ? [mode === 'go' ? 'All packed' : 'All back in the bags', '']
   : p.morning ? ['All packed', ` but ${p.morning} for the morning`] : [`${p.done} of ${p.total}`, mode === 'go' ? ' packed' : ' back in the bags']);
 
+// What's left for the morning, once the bags are packed: the last things out the door by name, then the jobs.
+// "Glasses or contacts, Phone charger and 6 jobs in Leaving the house"; with more than one list of jobs, "6 house jobs".
+function morningWords(p) {
+  const last = (p.last?.rows || []).filter(r => !r.done).map(r => r.name);
+  const lists = p.tasks.map(g => [g.bag, g.rows.filter(r => !r.done).length]).filter(([, n]) => n);
+  const jobs = lists.reduce((n, [, k]) => n + k, 0);
+  const names = last.length > 3 ? [...last.slice(0, 3), jobs ? plural(last.length - 3, 'more thing', 'more things') : `${last.length - 3} more`] : last;
+  if (jobs) names.push(lists.length === 1 ? `${plural(jobs, 'job')} in ${lists[0][0].name}` : plural(jobs, 'house job'));
+  return andList(names);
+}
+
 // When a trip is, in a few words, on its luggage tag and its boarding pass: "In 3 days", "Tomorrow", "Now · back
 // Wed", "Past trip". Back more than six days on, it's a date, as a weekday alone could be either of two.
 function whenText(t) {
@@ -727,7 +738,7 @@ function weatherStrip(t, c) {
 
 // ---------- one trip ----------
 
-let packedSeen = null; // the trip and way of packing last drawn, and whether it was all packed
+let packedSeen = null; // the trip and way of packing last drawn, whether it was all packed, and all but the morning's
 // The moment the packing is finished, played where it's seen. The last tick is often a house job at the foot of the
 // list, with the boarding pass far above the screen, and a second later the bags fold into their one line. So the
 // check by "All packed" pops (and the one line's with it) on the first drawing with nothing held for the moment after
@@ -752,7 +763,11 @@ function tripView(t) {
     cheer = { key: t.id + mode, check: true, stamp: true, at: Date.now() };
     tagThumps.add(t.id + mode);
   }
-  packedSeen = { key: t.id + mode, complete };
+  // The night before: every bag packed, with the last things out the door or the house jobs still to do, is said too,
+  // as it happens, with what's left, since the words on the trip are far up the list from the last bag packed.
+  const evening = packedSeen?.key === t.id + mode && !packedSeen.evening && p.morning > 0;
+  if (evening) toastKeep(`All packed but ${p.morning} for the morning: ${morningWords(p)}.`);
+  packedSeen = { key: t.id + mode, complete, evening: p.morning > 0 };
   if (!complete) tagThumps.delete(t.id + mode);
   if (cheer && (cheer.key !== t.id + mode || !complete)) cheer = null;
   // Everything packed: once the moment after the last tick has passed, the bags fold into one line until it's
@@ -1033,10 +1048,11 @@ const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'd
 // bag", "4 of 7 back in the Liquids bag", "Leaving the house: 2 of 6 done"; finishing it, "The Liquids bag is all
 // packed.", "Everything's back in the Liquids bag.", "Leaving the house is done." The last things out the door, and
 // what's in no bag, by their names: "Last thing out the door: 2 of 3 packed". From the trip as it is now, as the
-// count shown is. Nothing when the tick finished the whole trip, which says so (tripView).
+// count shown is. Nothing when the tick finished the whole trip, or packed the last bag with things left for the
+// morning, which tripView says.
 function tickWords(t, bagId, mode, jobs, ticked) {
   const trip = doc().trips[t.id], p = trip && R.plan(doc(), trip, mode);
-  if (!p || (ticked && p.total && p.done === p.total)) return '';
+  if (!p || (ticked && p.total && p.done === p.total) || (ticked && p.morning && !jobs && bagId !== R.LAST.id)) return '';
   const g = (mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).find(x => x.bag.id === bagId);
   if (!g) return '';
   const b = g.bag, n = g.rows.filter(r => r.done).length, of = g.rows.length, going = mode === 'go';

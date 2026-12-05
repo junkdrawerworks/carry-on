@@ -3779,6 +3779,55 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= The night before is said =================
+// Packing top to bottom, the bags are done before the last things out the door and the house jobs, and "All packed but
+// 8 for the morning" is far up the list from the last bag. Packing that bag says it, with what's left, once; opening a
+// trip that's like that already says nothing.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  await page.evaluate(() => {
+    window.toasts = [];
+    const el = document.getElementById('toast');
+    new MutationObserver(() => { if (!el.hidden) window.toasts.push(el.firstChild?.textContent); }).observe(el, { childList: true, attributes: true });
+  });
+  const toasts = () => page.evaluate(() => window.toasts.splice(0));
+  // Glasses and the phone charger wait for the morning, and every thing in the bags but the toothbrush is packed.
+  await page.evaluate(() => {
+    const { store, M, R, render } = window.carryOn, t = Object.values(store.doc.trips)[0], id = n => Object.values(store.doc.items).find(x => x.name === n).id;
+    store.apply(d => M.mark(M.mark(d, t.id, 'l:' + id('Glasses or contacts'), true), t.id, 'l:' + id('Phone charger'), true));
+    const p = R.plan(store.doc, store.doc.trips[t.id], 'go');
+    store.apply(d => M.markAll(d, t.id, p.groups.flatMap(g => g.rows).filter(r => r.name !== 'Toothbrush').map(r => r.key), 1));
+    render();
+  });
+  assert.deepEqual(await toasts(), [], 'nothing said yet');
+  await tickRow(page, 'Toothbrush');
+  const said = await toasts();
+  assert.equal(said.length, 1, `said once (${said})`);
+  assert.equal(said[0], 'All packed but 8 for the morning: Glasses or contacts, Phone charger and 6 jobs in Leaving the house.');
+  assert.equal(await page.locator('.progress p').innerText(), 'All packed but 8 for the morning');
+  // A last thing or a job ticked after that says nothing more.
+  await tickRow(page, 'Take out the trash');
+  assert.deepEqual(await toasts(), [], 'only as the bags are done');
+  // Opened again, like that already: nothing.
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  await wait(300);
+  assert.deepEqual(await toasts(), [], 'not on opening the trip');
+  // Unticked and ticked again: said again, with one job fewer. (Its bag, all packed, is folded: shown first.)
+  await page.locator('main .bag[data-bag="s-toiletries"] .bag-done').click();
+  await drawn(page);
+  await tickRow(page, 'Toothbrush');
+  assert.deepEqual(await toasts(), []);
+  await tickRow(page, 'Toothbrush');
+  assert.deepEqual(await toasts(), ['All packed but 7 for the morning: Glasses or contacts, Phone charger and 5 jobs in Leaving the house.']);
+  await ctx.close();
+}
+
 // ================= Buy it there, and what a trip used up =================
 // From a thing's ⋯, Buy it there moves it to a short list at the foot of the trip that isn't packing; Pack it puts it
 // back. A trip that's over lists what it used up, coming home, to buy before next time.
