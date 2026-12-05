@@ -3310,6 +3310,30 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await electronics.textContent(), '🔌6/6');
   assert.equal(await electronics.locator('svg').count(), 1, 'with a check');
   await fits(page, 'the trip with its bag chips');
+  // Scrolled sideways, the row stays where it was when the trip is drawn again (a forecast landing, a sync, Hide done),
+  // and another trip's row starts at its first chip.
+  const jumpRow = page.locator('main .jump ul'), x = () => jumpRow.evaluate(el => el.scrollLeft);
+  await jumpRow.evaluate(el => { el.scrollLeft = 150; });
+  await drawn(page);
+  await page.evaluate(() => window.carryOn.render());
+  assert.equal(await x(), 150, 'the row where it was, drawn again');
+  await page.locator('main .switch input').check();
+  await drawn(page);
+  assert.equal(await x(), 150, 'and after Hide done');
+  await page.locator('main .switch input').uncheck();
+  await drawn(page);
+  const chicago = page.url();
+  const tokyo = await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, id = M.newId('t');
+    store.apply(d => M.putTrip(d, { id, name: 'Tokyo', place: null, start: D.add(D.today(), 9), end: D.add(D.today(), 12), travel: 'fly' }));
+    return id;
+  });
+  await page.goto(base + '#/trip/' + tokyo);
+  await page.waitForSelector('.pass h1:has-text("Tokyo")');
+  assert.equal(await x(), 0, 'another trip’s row starts at its first chip');
+  await page.goto(chicago);
+  await page.waitForSelector('.pass h1:has-text("Chicago")');
+  assert.equal(await x(), 150, 'back to the first trip, its row where it was');
   // Coming home, in the order the bags come: the hotel checklist first.
   await page.click('text=Coming home');
   await drawn(page);
@@ -3321,6 +3345,14 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await chips.last().click();
   await atTop('Leaving the hotel');
   await fits(page, 'My list with its bag chips');
+  // Adding a thing in My list leaves the row where it was too.
+  const listX = await jumpRow.evaluate(el => { el.scrollLeft = 60; return el.scrollLeft; });
+  assert.ok(listX > 0, 'My list’s row scrolls sideways');
+  await drawn(page);
+  await page.locator('.bag.edit[data-bag="s-liquids"] .add-row input').fill('Hand cream');
+  await page.keyboard.press('Enter');
+  await page.locator('.bag.edit[data-bag="s-liquids"] .name', { hasText: 'Hand cream' }).waitFor();
+  assert.equal(await x(), listX, 'My list’s row where it was after Add');
   await ctx.close();
 }
 

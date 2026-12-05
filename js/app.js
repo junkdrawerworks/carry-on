@@ -829,7 +829,7 @@ function tripView(t) {
     oneLine ? null : jumpRow((mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).map(g => {
       const done = g.rows.filter(r => r.done).length, jobs = g.bag.kind !== 'bag';
       return { bag: g.bag, count: `${done}/${g.rows.length}`, all: done === g.rows.length, said: `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}` };
-    })),
+    }), shownTrip),
     // Coming home: with nothing ticked going, everything is on it; before the trip, what it is.
     mode === 'back' && !Object.keys(t.marks || {}).some(k => k.startsWith('p:') && t.marks[k].v === 1)
       ? h('p', { class: 'muted small hint' }, 'Nothing was ticked going, so this is everything that was on the list.')
@@ -1021,13 +1021,18 @@ const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 
 // A row of chips, one for each bag and list of jobs on the screen, that goes straight to it: on a trip, each with its
 // icon and how much of it is done, ticked when it's all done; on My list, icons alone. With one bag, there's nowhere
-// to go. Each is { bag, count ('3/8'), all (all done), said (in words: '3 of 8 packed') }.
-function jumpRow(list) {
+// to go. Each is { bag, count ('3/8'), all (all done), said (in words: '3 of 8 packed') }. Scrolled sideways on a
+// phone, the row stays where it was through a redraw (a tick, a forecast landing, a sync, an Add), as the weather
+// does: how far, for each screen this visit (key: the trip and way it's showing, or 'list').
+const jumpX = new Map();
+function jumpRow(list, key) {
   if (list.length < 2) return null;
-  return h('nav', { class: 'jump', 'aria-label': 'Go to a bag' }, h('ul', {}, list.map(({ bag: b, count, all, said }) => h('li', {},
+  const row = h('ul', { onscroll: () => jumpX.set(key, row.scrollLeft) }, list.map(({ bag: b, count, all, said }) => h('li', {},
     h('button', { type: 'button', class: 'chip' + (all ? ' all' : ''), 'data-key': 'jump:' + b.id, 'aria-label': said ? `${b.name}, ${said}` : b.name, onclick: () => jumpTo(b.id) },
       h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, b.icon),
-      count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null)))));
+      count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null))));
+  if (jumpX.get(key)) queueMicrotask(() => { if (row.isConnected && row.scrollWidth > row.clientWidth) row.scrollLeft = jumpX.get(key); });
+  return h('nav', { class: 'jump', 'aria-label': 'Go to a bag' }, row);
 }
 // The bag's top just under the top bar, gliding there unless less motion is asked for, and the focus on its name, so
 // a screen reader carries on from there.
@@ -1793,7 +1798,7 @@ function listView() {
     M.trips(doc()).length ? null : h('section', { class: 'card ready' },
       h('p', {}, 'Your list is ready. Plan a trip and it picks what this one calls for.'),
       h('a', { class: 'btn primary', href: '#/new' }, h('span', { html: ICONS.plus }), 'Plan a trip')),
-    jumpRow(kinds.flatMap(([kind]) => all.filter(b => b.kind === kind)).map(b => ({ bag: b }))),
+    jumpRow(kinds.flatMap(([kind]) => all.filter(b => b.kind === kind)).map(b => ({ bag: b })), 'list'),
     kinds.map(([kind, label]) => {
       const bs = all.filter(b => b.kind === kind), none = kind !== 'bag' && !bs.length;
       // No list of jobs of this kind: the starter's to add, unless one was taken off on purpose.
