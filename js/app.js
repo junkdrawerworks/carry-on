@@ -932,14 +932,17 @@ function copyOut(text, { heading = 'Your list as text', where = 'Messages, Keep 
 }
 
 // Where something put back on the list landed, said since it's usually off screen: "Sunscreen is on the list, in the
-// Liquids bag.", or what still keeps it off. Undo puts back how it was.
+// Liquids bag.", or what still keeps it off, or that My list's Buy it there when… buys it there on this trip. Undo puts
+// back how it was.
 function saidWhere(t, id, name, mode, undo) {
   const p = R.plan(doc(), doc().trips[t.id], mode);
   const g = goingGroups(p).find(x => x.bag.id === id || x.rows.some(r => r.id === id));
   const still = !g && (p.left.find(l => l.item.id === id) || p.leftBags.find(l => l.bag.id === id));
+  const bought = !g && !still && p.buy.some(x => x.id === id);
   // Packed last, it's with the last things out the door rather than in a bag.
   const where = g?.bag.id === R.LAST.id ? 'with the last things out the door' : g && `in ${theBag(g.bag)}`;
-  toast(still ? `${name} is still off: ${still.why.charAt(0).toLowerCase() + still.why.slice(1)}.` : g && g.bag.id !== id ? `${name} is on the list, ${where}.` : `${name} is on the list.`,
+  toast(still ? `${name} is still off: ${still.why.charAt(0).toLowerCase() + still.why.slice(1)}.` : bought ? `${name} is under To buy there, at the foot of the list.`
+    : g && g.bag.id !== id ? `${name} is on the list, ${where}.` : `${name} is on the list.`,
     { label: 'Undo', run: undo });
 }
 

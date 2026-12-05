@@ -4408,6 +4408,15 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await buy.count(), 0);
   await toastUndo(page);
   assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Shampoo and conditioner'], 'Undo: to buy there again');
+  // Packed, then left off: put back, it's to buy there again, and says so.
+  await buy.getByRole('button', { name: 'Pack it after all, Shampoo and conditioner' }).click();
+  await more(page, 'Shampoo and conditioner');
+  await page.click('#sheet >> text=Leave it off this trip');
+  await drawn(page);
+  if ((await page.locator('.left-head').getAttribute('aria-expanded')) !== 'true') await page.click('.left-head');
+  await page.locator('.left .row', { hasText: 'Shampoo and conditioner' }).locator('button', { hasText: 'Put back' }).click();
+  assert.equal(await page.locator('#toast span').innerText(), 'Shampoo and conditioner is under To buy there, at the foot of the list.');
+  assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Shampoo and conditioner']);
   // Got it: ticked as it's bought there, kept through a reload, and unticked by a second tap.
   const gotIt = buy.getByRole('checkbox', { name: 'Got it, Shampoo and conditioner' });
   assert.equal(await gotIt.getAttribute('aria-checked'), 'false');
