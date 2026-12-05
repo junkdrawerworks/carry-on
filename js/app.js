@@ -575,8 +575,18 @@ const ago = t => {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-// How far each trip's weather was scrolled sideways this visit, so a redraw (a tick, say) leaves it where it was.
-const stripX = new Map();
+// How far each trip's weather was scrolled sideways this visit, so a redraw (a tick, say) leaves it where it was, and
+// whether it was wider than its room (stripOver), so a redraw makes it one Tab can reach from the start.
+const stripX = new Map(), stripOver = new Map();
+// Wider than its room, the strip is one Tab reaches, to scroll it with the arrow keys: its days hold nothing to focus,
+// and Safari doesn't make a scroller focusable itself, as Chrome and Firefox do. Its ring goes inside (css).
+function stripFocus(strip, key) {
+  const over = strip.scrollWidth > strip.clientWidth;
+  stripOver.set(key, over);
+  if (over) strip.tabIndex = 0; else strip.removeAttribute('tabindex');
+  return over;
+}
+addEventListener('resize', () => { const s = document.getElementById('wxDays'); if (s) stripFocus(s, s.dataset.trip); });
 function weatherStrip(t, c) {
   const ls = R.legDays(t), multi = ls.length > 1, t0 = today();
   const keys = ls.map(l => wxKey(t, l)), busy = keys.some(k => wxBusy[k]);
@@ -642,7 +652,8 @@ function weatherStrip(t, c) {
   // after it, say, which cleared its weather), and one still to come will be once there's a connection.
   const empty = !days.length && !busy && !err, over = t.end < t0;
   // On a trip with stops, each place's name over its first day.
-  const strip = !days.length ? null : h('ol', { class: 'wx-days' + (multi ? ' legs' : ''), 'aria-labelledby': 'wxHead', onscroll: () => stripX.set(t.id + t.start, strip.scrollLeft) }, days.map((d, i) => h('li', { class: [dayClass(d.d, d.typ), multi && firsts.has(d) ? 'leg' : ''].filter(Boolean).join(' ') || null },
+  const sk = t.id + t.start;
+  const strip = !days.length ? null : h('ol', { id: 'wxDays', class: 'wx-days' + (multi ? ' legs' : ''), 'data-trip': sk, tabindex: stripOver.get(sk) ? '0' : null, 'aria-labelledby': 'wxHead', onscroll: () => stripX.set(sk, strip.scrollLeft) }, days.map((d, i) => h('li', { class: [dayClass(d.d, d.typ), multi && firsts.has(d) ? 'leg' : ''].filter(Boolean).join(' ') || null },
     multi && firsts.has(d) ? h('span', { class: 'at', 'aria-hidden': 'true', style: { maxWidth: `${legOf.get(d).days.length * 60 - 8}px` } }, legOf.get(d).place.name) : null,
     h('span', { class: 'sr-only' }, said(d)),
     dayHead(d.d, i),
@@ -654,9 +665,9 @@ function weatherStrip(t, c) {
   // fits.
   if (strip) {
     queueMicrotask(() => {
-      if (!strip.isConnected || strip.scrollWidth <= strip.clientWidth) return;
+      if (!strip.isConnected || !stripFocus(strip, sk)) return;
       const now = strip.querySelector('li.today');
-      strip.scrollLeft = stripX.has(t.id + t.start) ? stripX.get(t.id + t.start) : now ? now.offsetLeft - strip.firstElementChild.offsetLeft : 0;
+      strip.scrollLeft = stripX.has(sk) ? stripX.get(sk) : now ? now.offsetLeft - strip.firstElementChild.offsetLeft : 0;
     });
   }
   return h('section', { class: 'wx' },

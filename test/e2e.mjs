@@ -3651,6 +3651,38 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= A weather strip the keyboard can scroll =================
+// On a computer a long trip's days are wider than the page: Tab reaches the strip and the arrow keys scroll it, as
+// Safari wouldn't by itself, and it stays reachable when the page is drawn again. One that fits isn't a stop for Tab.
+{
+  const { ctx, page } = await phone({ desk: true });
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, t0 = D.today(), lis = { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 };
+    store.apply(d => M.putTrip(d, { id: 'long', place: lis, start: D.add(t0, 1), end: D.add(t0, 16), travel: 'fly', name: '' }));
+    store.apply(d => M.putTrip(d, { id: 'short', place: lis, start: D.add(t0, 1), end: D.add(t0, 5), travel: 'fly', name: '' }));
+    render();
+  });
+  const strip = page.locator('.wx-days:not(.wait)');
+  await page.goto(base + '#/trip/long');
+  await strip.locator('li').first().waitFor();
+  await until(() => strip.evaluate(el => el.getAttribute('tabindex') === '0'), 'the long strip to take the focus');
+  assert.ok(await strip.evaluate(el => el.scrollWidth > el.clientWidth), 'wider than its room');
+  await page.locator('.wx-at .icon-btn').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'wxDays', 'Tab reaches the strip');
+  assert.equal(await strip.evaluate(el => getComputedStyle(el).outlineOffset), '-3px', 'its ring inside it');
+  await page.keyboard.press('ArrowRight');
+  await until(() => strip.evaluate(el => el.scrollLeft > 0), 'the arrow key to scroll it');
+  await page.evaluate(() => window.carryOn.render());
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'wxDays', 'still there after the page is drawn again');
+  await page.goto(base + '#/trip/short');
+  await strip.locator('li').first().waitFor();
+  await wait(100);
+  assert.equal(await strip.evaluate(el => [el.scrollWidth > el.clientWidth, el.getAttribute('tabindex')].join()), 'false,', 'a strip that fits is no stop for Tab');
+  await ctx.close();
+}
+
 // ================= On a phone: sheets hold still =================
 {
   const { ctx, page } = await phone({ mobile: true });

@@ -333,6 +333,8 @@ main > h1 + .card { margin-top: 14px; }
 .wx-head h2 { font-size: 18px; margin-right: auto; }
 /* A sideways swipe that reaches either end stays in the strip, rather than moving the page (or going back). */
 .wx-days { display: flex; gap: 6px; margin: 0 -16px 6px; padding: 0 16px 4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+/* Reached by Tab when it scrolls (app.js stripFocus): the ring inside it, as it runs to the screen's edges on a phone. */
+.wx-days:focus-visible { outline-offset: -3px; }
 /* Positioned, so each day's words for a screen reader stay inside the row that scrolls and can't widen the page. */
 .wx-days li { position: relative; flex: 0 0 auto; display: grid; justify-items: center; gap: 1px; min-width: 54px; padding: 8px 4px; border-radius: 12px; background: var(--paper); border: 1px solid var(--line); }
 .wx-days li.typ { border-style: dashed; background: none; }
