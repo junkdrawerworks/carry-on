@@ -1593,6 +1593,10 @@ test('a thing packed last waits with the last things out the door, and its bag c
 });
 
 test('a whole bag packed last comes after the others and counts toward the morning, and an older copy keeps it', () => {
+  // A bag saved before reads back, and saves, exactly as it was; junk reads as nothing.
+  const saved = { id: 'b1', name: 'Dog bag', icon: '🐶', kind: 'bag', order: 0, when: [], unless: [], note: '', t: 5 };
+  assert.equal(M.canon(M.cleanBag(saved)), M.canon(saved));
+  for (const junk of ['yes', 1, { v: 'yes' }, null, []]) assert.equal('last' in M.cleanBag({ ...saved, last: junk }), false);
   let doc = M.setPref(starter(), 'home', 'US');
   doc = M.putBag(doc, { id: 'dog', name: 'Dog bag', icon: '🐶', last: true });
   doc = M.putItem(M.putItem(doc, { id: 'bowls', name: 'Food and water bowls', bag: 'dog' }), { id: 'leash', name: 'Leash', bag: 'dog', last: true });
@@ -1704,13 +1708,22 @@ test('an older copy keeps what it doesn’t know', () => {
   d = M.mark(M.mark(d, 't1', 'l:s-electronics-phone-charger', true), 't1', 'x:s-liquids-sunscreen', 'buy');
   d = M.putItem(d, { id: 's-electronics-power-bank', last: true });
   d = M.putStop(d, 't1', { id: 's1', place: { name: 'Porto', country: 'Portugal', cc: 'PT', lat: 41.1, lon: -8.6 }, from: add(T, 2) });
+  // And since: every day, Buy it there when…, a whole bag packed last, Laundry there, got it, and 'pack' and a count.
+  d = M.putItem(d, { id: 's-clothes-socks', every: true });
+  d = M.putItem(d, { id: 's-liquids-toothpaste', buy: ['abroad'] });
+  d = M.putBag(d, { id: 's-daybag', last: true });
+  d = M.setCond(d, 't1', 'laundry', false);
+  d = M.mark(M.mark(d, 't1', 'g:s-liquids-toothpaste', 1), 't1', 'x:s-liquids-shampoo-and-conditioner', 'pack');
+  d = M.pack(d, 't1', 's-clothes-underwear', 5);
   // A copy of Carry On from before them reads the Drive file, dropping what it doesn't know as its cleanDoc did (it
-  // keeps 'buy', a mark it doesn't act on), ticks one thing, and writes the whole file back.
+  // keeps 'buy' and 'pack', marks it doesn't act on, and Laundry there, a condition nothing names), ticks one thing,
+  // and writes the whole file back.
   const old = JSON.parse(M.canon(d));
-  for (const x of Object.values(old.items)) delete x.last;
+  for (const x of Object.values(old.items)) { delete x.last; delete x.every; delete x.buy; }
+  for (const x of Object.values(old.bags)) delete x.last;
   for (const t of Object.values(old.trips)) {
     delete t.stops; delete t.wx.for; delete t.wx.fcAt;
-    for (const k of Object.keys(t.marks)) if (k.startsWith('l:')) delete t.marks[k];
+    for (const k of Object.keys(t.marks)) if (/^[lqg]:/.test(k)) delete t.marks[k];
   }
   later();
   old.trips.t1.marks['p:s-documents-passport'] = { v: 1, t: Date.now() };
@@ -1721,6 +1734,11 @@ test('an older copy keeps what it doesn’t know', () => {
     assert.equal(t.marks['x:s-liquids-sunscreen'].v, 'buy');
     assert.equal(m.items['s-electronics-power-bank'].last.v, true);
     assert.equal(t.stops.s1.place.name, 'Porto');
+    assert.equal(m.items['s-clothes-socks'].every.v, true);
+    assert.deepEqual(m.items['s-liquids-toothpaste'].buy.v, ['abroad']);
+    assert.equal(m.bags['s-daybag'].last.v, true);
+    assert.equal(t.set.laundry.v, false);
+    assert.deepEqual([t.marks['g:s-liquids-toothpaste'].v, t.marks['x:s-liquids-shampoo-and-conditioner'].v, t.marks['q:s-clothes-underwear'].v], [1, 'pack', 5]);
     assert.equal(t.marks['p:s-documents-passport'].v, 1, 'and the older copy’s tick');
   }
   assert.equal(M.canon(M.mergeDocs(d, old)), M.canon(M.mergeDocs(old, d)), 'the same in either order');
@@ -1803,7 +1821,8 @@ test('no change alters the doc it’s given, so each object’s text can be kept
     : x && typeof x === 'object' ? '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + afresh(x[k])).join(',') + '}'
       : JSON.stringify(x ?? null) ?? 'null');
   let d = fullTrip();
-  d = M.putItem(d, { id: 's-electronics-power-bank', last: true });
+  d = M.putItem(d, { id: 's-electronics-power-bank', last: true, every: true, buy: ['abroad'] });
+  d = M.putBag(d, { id: 's-electronics', last: true });
   d = M.removeExtra(M.putExtra(d, 't1', { id: 'e2', name: 'Kite', bag: 's-daybag' }), 't1', 'e2');
   d = M.removeTrip(M.removeTag(M.removeBag(M.removeItem(d, 's-daybag-snacks'), 's-leave'), 'gym'), 't2');
   const replaced = M.replaceList(d, starterList());
@@ -1825,6 +1844,8 @@ test('no change alters the doc it’s given, so each object’s text can be kept
     startWith: x => M.startWith(x, starterList()), addList: x => M.addList(x, list), replaceList: x => M.replaceList(x, list), undoReplace: x => M.undoReplace(x, x, replaced),
     merge: x => M.mergeDocs(x, replaced), mergeFirst: x => M.mergeDocs(replaced, x, { first: true }), mergeAll: x => M.mergeDocs(x, starter(), { first: true, keepAll: true }),
     slim: x => daysOn(31 * DAY, () => M.slim(x)), toList: x => toListDoc(x, 't1', 'e1', { nid: 'i-gift', bag: 's-daybag' }),
+    every: x => M.putItem(x, { id: 's-clothes-socks', every: true }), buyWhen: x => M.putItem(x, { id: 's-liquids-toothpaste', buy: ['abroad', 'work'] }),
+    lastBag: x => M.putBag(x, { id: 's-daybag', last: true }), wash: x => M.setCond(x, 't1', 'laundry', false), got: x => M.mark(x, 't1', 'g:s-clothes-shoes', 1),
   };
   for (const [name, change] of Object.entries(changes)) {
     let out;
