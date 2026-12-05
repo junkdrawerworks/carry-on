@@ -216,13 +216,17 @@ async function run(tries, g) {
   }
 }
 
-function sync() {
+// quiet: a look at Drive while the page is on the screen (below), which leaves the cloud and the card as they are
+// unless it brings something, or something goes wrong, so they don't flicker every 20 seconds.
+let tried = 0; // when the last sync started
+function sync(quiet = false) {
   if (!CLIENT_ID || !st.on) return Promise.resolve(false);
   if (!live()) { setStatus('tap'); return Promise.resolve(false); }
   if (busy) { again = true; return busy; }
   // This sync takes whatever was waiting to be sent.
   clearTimeout(pushT); pushT = null;
-  setStatus('busy');
+  tried = Date.now();
+  if (quiet !== true) setStatus('busy');
   const g = gen;
   busy = patiently(() => run(0, g), g).then(changed => {
     if (g !== gen) return false;
@@ -235,7 +239,7 @@ function sync() {
     if (e?.auth) setStatus('tap');
     else if (e?.unreadable) setStatus('error', 'The file in your Drive isn’t readable, so it was left alone. Save a backup here, then delete that file from the Carry On folder to start it fresh.');
     // With no connection at all it isn't a problem to fix: it syncs by itself when the connection comes back. Nor is a
-    // busy Drive: the next try is at most five minutes off.
+    // busy Drive: the next try is five minutes off.
     else if (!navigator.onLine) setStatus('offline', OFFLINE);
     else if (e === BUSY) setStatus('wait', 'Google Drive is busy right now. It tries again in a few minutes.');
     else setStatus('error', e === RETRY ? 'Another device kept saving. Try again in a moment.' : trouble(e));
@@ -438,9 +442,18 @@ if (CLIENT_ID) {
     else if (Date.now() - st.last > 30000) sync();
   });
   window.addEventListener('pagehide', flush);
-  // The connection back: what waited goes to Drive now, not at the next five-minute try.
+  // The connection back: what waited goes to Drive now, not at the next look.
   window.addEventListener('online', () => { if (st.on) { if (live()) sync(); else setStatus('tap'); } });
-  setInterval(() => { if (!document.hidden && st.on) { if (live()) sync(); else setStatus('tap'); } }, 5 * 60000);
+  // While the page is on the screen, a look at Drive every 20 seconds, so two phones packing one trip see each other's
+  // ticks within about that, though packing keeps the screen on and the page never comes back to look. With nothing new
+  // a look is one small request (run). A busy Drive, or one that said no, is looked at again only after five minutes,
+  // waiting longer as Google's guide asks; one still answering the last look isn't asked again meanwhile.
+  setInterval(() => {
+    if (document.hidden || !st.on || busy) return;
+    if (!live()) { setStatus('tap'); return; }
+    if ((status === 'wait' || status === 'error') && Date.now() - tried < 5 * 60000) return;
+    sync(true);
+  }, 20000);
   // "Synced just now" is worked out when a sync ends, so once a minute what shows how long ago is worked out again.
   setInterval(() => {
     if (document.hidden || !st.on || status !== 'ok') return;

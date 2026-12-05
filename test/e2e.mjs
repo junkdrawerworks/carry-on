@@ -4880,28 +4880,86 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
-// ================= Google Drive's "Last synced" keeps up with the clock =================
-// How long ago the last sync was, on the cloud and the card, is worked out again each minute, not only when a sync
-// ends, so it doesn't say "just now" for minutes; and the card drawn again keeps the focus where it was.
+// ================= Google Drive is looked at every 20 seconds while Carry On is on the screen =================
+// Two phones packing one trip: a tick on one shows on the other within about 20 seconds, with nothing tapped, though
+// packing keeps the screen on and the page never comes back to look. Each look with nothing new is one small request,
+// and leaves the cloud green and the card as it was, focus and all. Hidden, nothing is looked at. A look slow to come
+// back isn't piled on, and meanwhile how long ago the last sync was is worked out again each minute, on the cloud and
+// the card. A busy Drive is looked at again after five minutes, not every 20 seconds.
 {
   const g = fakeGoogle();
   const { ctx, page } = await phone({ google: g });
   await page.clock.install();
   await page.reload();
+  const file = () => g.files().find(f => f.appProperties?.carryon === 'sync');
+  const inDrive = () => JSON.parse(file()?.body || 'null');
+  const asked = from => g.calls.slice(from).map(c => c.replace(/\?.*/, ''));
   await page.click('text=Start with a starter list');
   await page.goto(base + '#/settings');
   await page.click('text=Save to Google Drive');
   await until(async () => /Last synced just now\./.test(await page.locator('.drive p').first().innerText()), 'synced just now');
   assert.equal(await page.locator('#cloud').getAttribute('title'), 'Synced with Google Drive just now. Tap to sync now.');
   await page.locator('.drive [data-a="now"]').focus();
-  const asked = g.calls.length;
+  await page.evaluate(() => {
+    const c = document.getElementById('cloud');
+    let was = c.dataset.s;
+    window.__states = [];
+    new MutationObserver(() => { if (c.dataset.s !== was) window.__states.push(was = c.dataset.s); }).observe(c, { attributes: true, attributeFilter: ['data-s'] });
+  });
+  // Nothing new: a look every 20 seconds, each only the list of files, with the cloud green throughout.
+  let from = g.calls.length;
+  for (let i = 0; i < 3; i++) { await page.clock.runFor(20000); await until(() => g.calls.length - from > i, `look ${i + 1}`); }
+  await wait(300);
+  assert.deepEqual(asked(from), ['GET /drive/v3/files', 'GET /drive/v3/files', 'GET /drive/v3/files'], 'three looks, each only the list');
+  assert.deepEqual(await page.evaluate(() => window.__states), [], 'the cloud stays green');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'now', 'the focus stays on Sync now');
+  // The other phone ticks: here within 20 seconds, nothing tapped.
+  const theirs = inDrive(), f = g.drive.files[file().id];
+  theirs.items['i-other'] = { id: 'i-other', name: 'From the other phone', bag: 's-daybag', order: 99, when: [], unless: [], qty: 1, per: '', note: '', t: Date.now() };
+  Object.assign(f, { body: JSON.stringify(theirs), version: f.version + 1 });
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.bag.edit');
+  await page.clock.runFor(20000);
+  await until(async () => (await page.locator('.bag.edit .name').allInnerTexts()).includes('From the other phone'), 'the other phone’s thing within 20 seconds');
+  // Hidden: two minutes without a look.
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+  from = g.calls.length;
+  await page.clock.runFor(120000);
+  await wait(300);
+  assert.deepEqual(g.calls.slice(from), [], 'nothing looked at while hidden');
+  await page.evaluate(() => { delete document.hidden; });
+  // A look that's slow to come back: no more looks meanwhile, and "Last synced" keeps up with the clock.
+  await page.goto(base + '#/settings');
+  await page.locator('.drive [data-a="now"]').focus();
+  await page.click('#cloud');
+  await until(async () => /Last synced just now\./.test(await page.locator('.drive p').first().innerText()), 'synced just now');
+  await page.locator('.drive [data-a="now"]').focus();
+  const held = [], list = /\/drive\/v3\/files\?spaces=drive/;
+  await ctx.route(list, r => { held.push(r); });
+  await page.clock.runFor(20000);
+  await until(() => held.length === 1, 'a look under way');
   await page.clock.fastForward('03:00');
   const said = 'Synced with Google Drive 3 min ago. Tap to sync now.';
   await until(async () => (await page.locator('#cloud').getAttribute('title')) === said, 'the cloud’s 3 min ago');
   assert.equal(await page.locator('#cloud').getAttribute('aria-label'), said);
   assert.match(await page.locator('.drive p').first().innerText(), /Last synced 3 min ago\.$/, 'and the card’s');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'now', 'the focus stays on Sync now');
-  assert.equal(g.calls.length, asked, 'with nothing asked of Drive');
+  assert.equal(held.length, 1, 'no looks piled on the slow one');
+  await ctx.unroute(list);
+  for (const r of held) await r.fallback();
+  await until(async () => (await page.locator('#cloud').getAttribute('title')) === 'Synced with Google Drive just now. Tap to sync now.', 'synced just now once it answers');
+  // A busy Drive: said in amber, and looked at again only after five minutes.
+  g.refuse({ path: /^\/drive\/v3\/files$/, status: 503, reason: 'backendError', times: 3 });
+  await page.click('#cloud');
+  await page.clock.runFor(2500);
+  await page.clock.runFor(4500);
+  await until(() => page.evaluate(() => document.getElementById('cloud').dataset.s === 'wait'), 'the busy words');
+  from = g.calls.length;
+  await page.clock.runFor(120000);
+  await wait(300);
+  assert.deepEqual(g.calls.slice(from), [], 'no looks for the next two minutes');
+  await page.clock.runFor(200000);
+  await until(() => page.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'looked at again after five minutes, and synced');
   await ctx.close();
 }
 
@@ -4965,7 +5023,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
 // ================= Google Drive while this browser can't save =================
 // Storage full here, with Drive on: a tick still reaches Drive within a few seconds, a change from another phone
-// still shows, and the line under the top bar says changes still go to Drive. Left alone, nothing is asked of Drive.
+// still shows, and the line under the top bar says changes still go to Drive. Left alone, Drive is only looked at.
 {
   const g = fakeGoogle();
   const { ctx, page } = await phone({ google: g });
@@ -5004,11 +5062,11 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await row(page, 'Passport').locator('.tick').getAttribute('aria-checked'), 'true', 'the tick stays');
   assert.equal(await line.isVisible(), true, 'and saving still fails');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('carry-on')).items['i-other']), undefined, 'nothing more saved here');
-  // Left alone for 30 seconds: nothing asked of Drive at all.
+  // Left alone for 30 seconds: Drive's list of files looked at, and nothing written or read.
   await until(async () => (await cloud()) === 'ok', 'synced');
   const asked = g.calls.length;
   await wait(30000);
-  assert.deepEqual(g.calls.slice(asked), [], 'no writes, and no downloads');
+  assert.ok(g.calls.slice(asked).every(c => c.startsWith('GET /drive/v3/files?')), `no writes, and no downloads: ${g.calls.slice(asked)}`);
   await ctx.close();
 }
 
