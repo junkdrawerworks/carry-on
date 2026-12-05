@@ -3025,6 +3025,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
   const said = () => page.locator('#toast span').innerText();
+  // Counted once the forecast is in, which brings what the weather calls for.
+  await page.waitForSelector('.wx-days:not(.wait) li');
   const total = +(await page.locator('.progress p').innerText()).match(/of (\d+)/)[1];
   await more(page, 'Sunscreen');
   await page.click('#sheet >> text=Buy it there');
