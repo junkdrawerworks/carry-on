@@ -4433,7 +4433,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
 // ================= Copy a trip as text =================
 // A plain checklist by bag, copied for Messages, Keep or Notes; where the browser won't copy, it shows in a box to
-// copy. Pasted back, it's the same bags and things.
+// copy. Pasted back, it's the same bags and things. What's packed last says so, and what's to buy there comes last.
 {
   const { ctx, page } = await phone();
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
@@ -4463,6 +4463,40 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Added to the list it came from: nothing new, not a second plug adapter.
   await page.click('#sheet >> text=Add it to my list');
   assert.equal(await page.locator('#toast span').innerText(), 'Nothing new: it’s all on your list already.');
+  // Packed last, a whole bag packed last and To buy there, for this trip: the text says so.
+  await page.goto(base + '#/');
+  await page.locator('.tag-card').first().click();
+  await page.waitForSelector('.pass h1');
+  await more(page, 'Phone charger');
+  await page.click('#sheet >> text=Pack it last');
+  await drawn(page);
+  await more(page, 'Shampoo and conditioner');
+  await page.click('#sheet >> text=Buy it there');
+  await drawn(page);
+  await page.locator('.bag', { has: page.locator('h2', { hasText: /^Day bag$/i }) }).locator('.bag-head .icon-btn').click();
+  await page.click('#sheet >> text=Pack it last this trip');
+  await drawn(page);
+  await page.evaluate(() => { navigator.clipboard.writeText = Clipboard.prototype.writeText.bind(navigator.clipboard); });
+  await page.click('main >> text=Copy as text');
+  await until(async () => (await page.locator('#toast span').innerText().catch(() => '')) === 'Copied. Paste it into Messages, Keep or Notes.', 'the toast');
+  const more2 = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(more2, /\nELECTRONICS\n☐ Phone charger \(pack it last\)\n/);
+  assert.match(more2, /\n\nDAY BAG \(PACK IT LAST\)\n/);
+  assert.ok(more2.endsWith('\n\nTO BUY THERE\n☐ Shampoo and conditioner\n'), more2.slice(-80));
+  // Pasted back and used instead: packed last on My list now, and what was to buy there sorted back into its bag.
+  await page.goto(base + '#/list');
+  await page.click('text=Paste a list');
+  await page.fill('#sheet textarea', more2);
+  await page.click('#sheet >> text=Next');
+  assert.ok(!(await page.locator('#sheet .preview').innerText()).includes('To buy there'), 'no bag called To buy there');
+  assert.match(await page.locator('#sheet .preview').innerText(), /Not in a bag Shampoo and conditioner/);
+  await page.check('#sheet [data-key="sort-loose"]');
+  await page.click('#sheet >> text=Use it instead of my list');
+  await until(async () => (await page.locator('#toast span').innerText().catch(() => '')) === 'Your list is in.', 'the toast');
+  await drawn(page);
+  assert.match(await page.locator('.edit-row', { hasText: 'Phone charger' }).innerText(), /Packed last/);
+  assert.equal(await page.locator('.bag.edit', { has: page.locator('h2', { hasText: /^Day bag$/i }) }).locator('.bag-note').last().innerText(), '🚪 Packed last, after the other bags');
+  assert.equal(await page.locator('.bag.edit', { has: page.locator('h2', { hasText: /^Liquids bag$/i }) }).locator('.edit-row', { hasText: 'Shampoo and conditioner' }).count(), 1);
   await ctx.close();
 }
 

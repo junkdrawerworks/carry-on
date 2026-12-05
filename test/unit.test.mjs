@@ -2924,9 +2924,9 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   d = M.mark(d, 't1', 'p:s-liquids-toothpaste', 1);
   const groups = textGroups(d, d.trips.t1), text = listText('Lisbon · Nov 2 – 6', groups);
   assert.match(text, /^Lisbon · Nov 2 – 6\n\nLIQUIDS BAG\n☑ Toothpaste\n☐ Shampoo and conditioner\n/);
-  // The last thing out the door in its own bag, in its place there; a count, and one by the day says so; the plug
-  // adapter's sockets; something just for this trip.
-  assert.match(text, /\nELECTRONICS\n☐ Phone charger\n☐ Headphones\n/);
+  // The last thing out the door in its own bag, in its place there, saying so; a count, and one by the day says so;
+  // the plug adapter's sockets; something just for this trip.
+  assert.match(text, /\nELECTRONICS\n☐ Phone charger \(pack it last\)\n☐ Headphones\n/);
   assert.match(text, /\n☐ Socks ×5 \(one a day\)\n/);
   assert.match(text, /\n☐ Plug adapter \(Type C\/F, 230 V\)\n/);
   assert.match(text, /\n☐ Flowers for the hosts\n/);
@@ -2987,6 +2987,50 @@ test('a trip copied as text: a checklist by bag, which Paste a list reads back a
   assert.equal(shape('Weekend\n\nTOILETRIES\n☐ Toothbrush'), 'Toiletries: Toothbrush', 'the title goes');
   // Words like the notes, typed by hand, are just words: a thing one a day only with the trip's count before it.
   assert.equal(shape('Vitamins (one a day)\nSocks (Type C)'), 'Not in a bag: Vitamins (one a day), Socks (Type C)');
+});
+
+test('a trip copied as text keeps To buy there and what’s packed last, and Paste a list reads them back', () => {
+  let d = M.setPref(starter(), 'home', 'US');
+  d = M.putItem(d, { id: 's-electronics-phone-charger', last: true });
+  d = M.putBag(d, { id: 'dog', name: 'Dog bag', icon: '🐶', last: true });
+  d = M.putItem(M.putItem(d, { id: 'leash', name: 'Leash', bag: 'dog' }), { id: 'bowls', name: 'Bowls', bag: 'dog' });
+  d = M.putTrip(d, { id: 't1', start: T, end: add(T, 4), travel: 'fly', place: LISBON });
+  d = M.mark(d, 't1', 'l:s-clothes-belt', true);
+  d = M.mark(M.mark(d, 't1', 'x:s-liquids-shampoo-and-conditioner', 'buy'), 't1', 'x:s-liquids-toothpaste', 'buy');
+  later();
+  d = M.mark(d, 't1', 'g:s-liquids-toothpaste', 1);
+  d = M.mark(d, 't1', 'p:s-electronics-phone-charger', 1);
+  const groups = textGroups(d, d.trips.t1), text = listText('Lisbon', groups);
+  // Packed last, in its own bag and saying so, ticked or not; a whole bag packed last in its place, saying so.
+  assert.match(text, /\nELECTRONICS\n☑ Phone charger \(pack it last\)\n☐ Headphones\n/);
+  assert.match(text, /\n☐ Belt \(pack it last\)\n/);
+  assert.match(text, /\n\nDOG BAG \(PACK IT LAST\)\n☐ Leash\n☐ Bowls\n\nLEAVING THE HOUSE\n/);
+  // To buy there at the end, after the jobs, ticked as got; not in its bag.
+  assert.ok(text.endsWith('☐ Lock the windows and doors\n\nTO BUY THERE\n☑ Toothpaste\n☐ Shampoo and conditioner\n'), text.slice(-120));
+  assert.doesNotMatch(text.split('TO BUY THERE')[0], /Shampoo and conditioner/);
+  // Coming home: no last things, nothing to buy there.
+  const home = listText('Lisbon', textGroups(M.mark(d, 't1', 'p:s-clothes-belt', 1), d.trips.t1, 'back'));
+  assert.doesNotMatch(home, /pack it last|TO BUY THERE/i);
+  // Read back: packed last as it was, the dog bag packed last, and what's to buy there things on their own, not a bag.
+  const back = parsePaste(text), item = n => back.items.find(x => x.name === n), bag = n => back.bags.find(b => b.name === n);
+  assert.equal(item('Phone charger').last, true);
+  assert.equal(item('Belt').last, true);
+  assert.equal('last' in item('Headphones'), false);
+  assert.equal(bag('Dog bag').last, true);
+  assert.equal('last' in bag('Electronics'), false);
+  assert.equal(bag('To buy there'), undefined, 'no bag called To buy there');
+  assert.deepEqual(back.items.filter(x => x.bag === bag('Not in a bag').id).map(x => x.name), ['Toothpaste', 'Shampoo and conditioner']);
+  assert.deepEqual(back.bags.map(b => b.name).slice(-3), ['Dog bag', 'Not in a bag', 'Leaving the house']);
+  // Sorted into bags, they're the Liquids bag's again; used instead, packed last is on My list.
+  const sorted = sortLoose(back).list;
+  assert.deepEqual(sorted.items.filter(x => /Toothpaste|Shampoo/.test(x.name)).map(x => sorted.bags.find(b => b.id === x.bag).name), ['Liquids bag', 'Liquids bag']);
+  const used = M.replaceList(M.setPref(starter(), 'home', 'US'), sorted);
+  assert.equal(M.items(used).find(x => x.name === 'Belt').last.v, true);
+  assert.equal(M.bags(used).find(b => b.name === 'Dog bag').last.v, true);
+  // Added to the list it came from: nothing new.
+  assert.deepEqual(M.items(M.addList(d, back)).length, M.items(d).length);
+  // A note typed by hand in a list of jobs is just words.
+  assert.equal(parsePaste('Leaving the house:\n- Chargers out (pack it last)').items[0].name, 'Chargers out (pack it last)');
 });
 
 test('a plug adapter turned on by hand copies as text with its sockets, or with nothing, and reads back as itself', () => {

@@ -483,10 +483,11 @@ export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = 
 }
 
 // A trip's list by bag, for a copy as text (share.js listText): going, the bags, the last things out the door back in
-// theirs, then the jobs before leaving the house; coming home, the hotel checklist, then the bags. A plug adapter says
-// which sockets it's for (nothing where there are none to name, though Different plugs was turned on by hand), and
-// coming home, a thing not coming back says so. A thing by the day says how many a day, and every day where it is.
-// [{ name, rows: [{ name, qty, daily, every, done, note }] }]
+// theirs, saying so, a whole bag packed last saying so, then the jobs before leaving the house, and what's to buy there
+// (ticked as got); coming home, the hotel checklist, then the bags. A plug adapter says which sockets it's for (nothing
+// where there are none to name, though Different plugs was turned on by hand), and coming home, a thing not coming back
+// says so. A thing by the day says how many a day, and every day where it is.
+// [{ name, last? (packed last), buy? (To buy there), rows: [{ name, qty, daily, every, done, note, last? }] }]
 export function textGroups(doc, trip, mode = 'go') {
   const p = plan(doc, trip, mode), plugs = p.cond.plugs.split(' · ')[0].replace(/\u00a0/g, ' ');
   const bags = p.groups.map(g => ({ bag: g.bag, rows: [...g.rows], last: !!g.last }));
@@ -500,8 +501,10 @@ export function textGroups(doc, trip, mode = 'go') {
   }
   bags.sort((a, b) => a.bag.order - b.bag.order);
   const note = r => (r.gone ? 'not coming back' : mode === 'go' && r.hits.includes('plug') ? plugs : '');
-  return (mode === 'back' ? [...p.tasks, ...bags] : [...bags, ...p.tasks])
-    .map(g => ({ name: g.bag.name, rows: g.rows.map(r => ({ name: r.name, qty: r.qty, daily: r.daily || 0, every: !!r.every, done: r.done, note: note(r) })) }));
+  const out = (mode === 'back' ? [...p.tasks, ...bags] : [...bags, ...p.tasks])
+    .map(g => ({ name: g.bag.name, ...(g.last ? { last: true } : {}), rows: g.rows.map(r => ({ name: r.name, qty: r.qty, daily: r.daily || 0, every: !!r.every, done: r.done, note: note(r), ...(r.last ? { last: true } : {}) })) }));
+  if (mode === 'go' && p.buy.length) out.push({ name: 'To buy there', buy: true, rows: p.buy.map(x => ({ name: x.name, qty: 1, daily: 0, every: false, done: !!x.got, note: '' })) });
+  return out;
 }
 
 // What a trip used up: the things on My list marked Not bringing it back coming home, in My list's order, to buy
