@@ -325,7 +325,9 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.click('.crumb');
   const card = page.locator('.tag-card').first();
   await until(async () => (await page.title()) === 'Carry On', 'Trips to be plain Carry On');
-  assert.match(await card.innerText(), /IN 3 DAYS[\s\S]*Lisbon[\s\S]*4 nights[\s\S]*packed/i);
+  // Its name first in the page (when shows above it), so a screen reader reads the tag by its name.
+  assert.match(await card.innerText(), /Lisbon[\s\S]*IN 3 DAYS[\s\S]*4 nights[\s\S]*packed/i);
+  assert.ok((await card.locator('.when').boundingBox()).y < (await card.locator('h2').boundingBox()).y, 'when shows above the name');
   await fits(page, 'the trips screen');
 
   // ---------- a trip too far off for a forecast: typical weather ----------
