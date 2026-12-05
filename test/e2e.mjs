@@ -2992,7 +2992,17 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     assert.equal(url.origin + url.pathname, 'https://calendar.google.com/calendar/render');
     assert.deepEqual(Object.fromEntries(url.searchParams), { action: 'TEMPLATE', text: 'Lisbon', dates: `${s}/${e}`, details: `Your packing list: ${base}#/trip/${aid}`, crm: 'AVAILABLE' });
     await fits(android.page, 'the trip with Open in Google Calendar');
+    // Settings' About says so, as Open in Google Calendar sends Google the trip.
+    const about = async p => { await p.goto(base + '#/settings'); return (await p.locator('.card', { has: p.locator('h2', { hasText: 'About' }) }).locator('p').first().innerText()).match(/nothing else leaves this browser[^.]*\./)[0]; };
+    assert.equal(await about(android.page), 'nothing else leaves this browser unless you tap Open in Google Calendar.');
     await android.ctx.close();
+    const both = await phone({ google: fakeGoogle(), userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36' });
+    assert.equal(await about(both.page), 'nothing else leaves this browser unless you turn on Google Drive or tap Open in Google Calendar.');
+    await both.ctx.close();
+    assert.equal(await about(page), 'nothing else leaves this browser.', 'not an Android phone');
+    const driveOnly = await phone({ google: fakeGoogle() });
+    assert.equal(await about(driveOnly.page), 'nothing else leaves this browser unless you turn on Google Drive.');
+    await driveOnly.ctx.close();
   }
   // The event's link, opened in a browser that never had the trip (an iPhone's Safari, while Carry On is on its Home
   // Screen with storage of its own): it says so, rather than that the trip was deleted.
