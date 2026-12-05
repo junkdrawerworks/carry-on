@@ -747,6 +747,46 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await ctx.close();
 }
 
+// ================= Go again keeps the trip's length =================
+// Going again, Back follows Leave by as many nights as last time, so a month away stays a month and a stop lands
+// inside the trip as it did, until Back is picked by hand. A new trip's Back starts as Leave, as before.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today();
+    const london = { name: 'London', admin: 'England', country: 'United Kingdom', cc: 'GB', lat: 51.5085, lon: -0.1257 };
+    const paris = { name: 'Paris', admin: 'Île-de-France', country: 'France', cc: 'FR', lat: 48.8534, lon: 2.3488 };
+    store.apply(d => M.putStop(M.putTrip(d, { id: 'eu', place: london, start: D.add(t0, -20), end: D.add(t0, -16), travel: 'train', name: '' }), 'eu', { id: 'p1', place: paris, from: D.add(t0, -18) }));
+    store.apply(d => M.putTrip(d, { id: 'month', place: london, start: D.add(t0, -60), end: D.add(t0, -30), travel: 'fly', name: 'The long stay' }));
+  });
+  await page.goto(base + '#/again/eu');
+  await page.waitForSelector('h1:text-is("London again")');
+  await page.fill('#start', await day(page, 30));
+  assert.equal(await page.inputValue('#end'), await day(page, 34), 'four nights, as last time');
+  assert.equal(await page.inputValue('.stop input[type=date]'), await day(page, 32), 'Paris two nights in, inside the trip');
+  await page.fill('#start', await day(page, 31));
+  assert.equal(await page.inputValue('#end'), await day(page, 35), 'Back follows Leave');
+  await page.click('text=Make my list');
+  await page.waitForSelector('.pass h1');
+  const id = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  assert.deepEqual(await page.evaluate(id => { const t = window.carryOn.store.doc.trips[id]; return [t.start, t.end, ...Object.values(t.stops).map(s => s.from)]; }, id), [await day(page, 31), await day(page, 35), await day(page, 33)]);
+  // A month away stays a month; Back picked by hand stays as picked.
+  await page.goto(base + '#/again/month');
+  await page.waitForSelector('h1:text-is("The long stay again")');
+  await page.fill('#start', await day(page, 40));
+  assert.equal(await page.inputValue('#end'), await day(page, 70), 'thirty nights');
+  await page.fill('#end', await day(page, 50));
+  await page.fill('#start', await day(page, 41));
+  assert.equal(await page.inputValue('#end'), await day(page, 50), 'picked by hand, it stays');
+  // A new trip: Back starts as Leave.
+  await page.goto(base + '#/new');
+  await page.waitForSelector('#where');
+  await page.fill('#start', await day(page, 12));
+  assert.equal(await page.inputValue('#end'), await day(page, 12));
+  await ctx.close();
+}
+
 // ================= Back after planning, saving and deleting =================
 // The browser's Back (a phone's back gesture) never lands on a form that's done with.
 {

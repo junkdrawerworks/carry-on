@@ -44,7 +44,7 @@ let draft = null;
 // Without what only works while the page is open: a place search's timer, its abort controller and its draw function.
 // keepDraft() after a change; readDraft(key) gives the kept one for the form with that key, or null; dropDraft().
 const DRAFT = 'carry-on.draft';
-const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless'];
+const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless', 'len', 'endAuto'];
 function keepDraft() {
   if (!draft) return;
   const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
@@ -1287,7 +1287,8 @@ function tripForm(t, again = false) {
       : { key: 'n' + i, id: '', place: s.place, from: '', after: D.nights(t.start, s.from), auto: true }));
     // stops0: what they were, so Save changes only what the form did, and a stop added on another device meanwhile stays.
     // dates0: the trip's days as the form opened, which the stops move from.
-    draft = { key, main: {}, err: '', stops, stops0: editing ? stops.map(s => ({ ...s })) : [], n: stops.length, dates0: editing ? [t.start, t.end] : null };
+    // Going again, Back follows Leave by as many nights as last time (len), till it's picked by hand (endAuto).
+    draft = { key, main: {}, err: '', stops, stops0: editing ? stops.map(s => ({ ...s })) : [], n: stops.length, dates0: editing ? [t.start, t.end] : null, ...(again ? { len: D.nights(t.start, t.end), endAuto: true } : {}) };
   }
   const dr = draft;
   const st = {
@@ -1358,8 +1359,14 @@ function tripForm(t, again = false) {
   } }, h('span', { html: ICONS.plus }), 'Add a stop');
   const drawStops = () => stopsBox.replaceChildren(...dr.stops.map(stopRow), addStop);
   drawStops();
-  const startIn = h('input', { type: 'date', id: 'start', value: st.start, min: editing ? null : D.add(today(), -30), required: true, oninput: e => { set('start', e.target.value); nights(); }, onchange: e => { set('start', e.target.value); if (!st.end || st.end < st.start) { set('end', st.start); endIn.value = st.end; } nights(); } });
-  const endIn = h('input', { type: 'date', id: 'end', value: st.end, required: true, oninput: e => { set('end', e.target.value); nights(); }, onchange: e => { set('end', e.target.value); nights(); } });
+  // A new trip's Back starts as Leave; going again, Back is as many nights after Leave as last time, so a month away
+  // stays a month and the stops land inside it, till Back is picked by hand.
+  const backFollows = () => {
+    if (dr.endAuto && D.isDay(st.start)) { set('end', D.add(st.start, dr.len)); endIn.value = st.end; } else if (!dr.endAuto && (!st.end || st.end < st.start)) { set('end', st.start); endIn.value = st.end; }
+  };
+  const startIn = h('input', { type: 'date', id: 'start', value: st.start, min: editing ? null : D.add(today(), -30), required: true, oninput: e => { set('start', e.target.value); if (dr.endAuto) backFollows(); nights(); }, onchange: e => { set('start', e.target.value); backFollows(); nights(); } });
+  const pickEnd = e => { dr.endAuto = false; set('end', e.target.value); nights(); };
+  const endIn = h('input', { type: 'date', id: 'end', value: st.end, required: true, oninput: pickEnd, onchange: pickEnd });
   const nameIn = h('input', { type: 'text', id: 'name', value: st.name, maxlength: 60, placeholder: 'Sam’s wedding', autocomplete: 'off', oninput: e => set('name', e.target.value) });
   // Going again, what was added just for the old trip, to bring again: none picked till tapped.
   const extras = again ? R.lastAdded(doc(), t) : [];
