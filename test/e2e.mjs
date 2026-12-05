@@ -1360,12 +1360,36 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
     store.apply(d => M.putStop(d, 'llan', { place: at('Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch', 'GB'), from: D.add(t0, 31) }));
     render();
   });
-  // How many lines a heading takes, and its size.
-  const lines = loc => loc.evaluate(el => { const cs = getComputedStyle(el); return [Math.round(el.getBoundingClientRect().height / parseFloat(cs.lineHeight)), parseFloat(cs.fontSize)]; });
+  // How many lines a heading takes, and its size. The screen is drawn again as each forecast comes in, so the heading
+  // found can be one just replaced, which has no size: then it's found again, the one on the page now.
+  const lines = async loc => {
+    for (let i = 0; i < 50; i++) {
+      const got = await loc.evaluate(el => { if (!el.isConnected) return null; const cs = getComputedStyle(el); return [Math.round(el.getBoundingClientRect().height / parseFloat(cs.lineHeight)), parseFloat(cs.fontSize)]; });
+      if (got) return got;
+      await wait(20);
+    }
+    throw new Error('the heading kept being replaced');
+  };
+  // Trips has settled: every luggage tag shows its weather, and two looks 100 ms apart find the same headings, the
+  // very same ones (marked on the first look), saying the same.
+  const settled = async () => {
+    let was = '';
+    for (const t0 = Date.now(); Date.now() - t0 < 8000; await wait(100)) {
+      const now = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('.tag-card')];
+        if (!cards.length || cards.some(c => !c.querySelector('.glance'))) return '';
+        return JSON.stringify(cards.map(c => { const h2 = c.querySelector('h2'); h2.seen ??= Math.random(); return [h2.seen, c.textContent]; }));
+      });
+      if (now && now === was) return;
+      was = now;
+    }
+    throw new Error('timed out waiting for Trips to settle');
+  };
   for (const width of [390, 375]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(base + '#/');
     await page.waitForSelector('.tag-card');
+    await settled();
     for (const name of ['Llanfairpwllgwyngyll', 'Mönchengladbach', 'Charlottesville']) {
       assert.equal((await lines(page.locator('.tag-card h2', { hasText: name })))[0], 1, `${name} on one line on its tag at ${width}`);
     }
