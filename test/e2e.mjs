@@ -1711,6 +1711,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.locator('.sheet .cond-pick .chip', { hasText: / Cold$/ }).first().click();
   await page.click('.sheet button:text-is("Save")');
   await until(async () => (await toasts()).at(-1) === 'Lisbon: Sunscreen is off.', 'what changing it did to the trip');
+  await drawn(page); // said at once, and the trip drawn just after
   assert.equal(await row(page, 'Sunscreen').count(), 0);
   if ((await page.locator('.left-head').getAttribute('aria-expanded')) !== 'true') await page.click('.left-head');
   assert.match(await page.locator('.left .row', { hasText: 'Sunscreen' }).innerText(), /Only when it’s cold/);
@@ -3359,7 +3360,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await tickRow(page, 'Toothpaste');
   assert.deepEqual(await heard(), ['0 of 7 in the Liquids bag'], 'unticked');
   const liquids = await page.locator('main .bag[data-bag="s-liquids"] .row .name').allInnerTexts();
-  for (const n of liquids.slice(0, -1)) await tickRow(page, n);
+  // A tenth of a second apart, as no one ticks faster: words said within 50 ms of the next tick give way to its own.
+  for (const n of liquids.slice(0, -1)) { await tickRow(page, n); await wait(100); }
   assert.deepEqual(await heard(), liquids.slice(0, -1).map((_, i) => `${i + 1} of 7 in the Liquids bag`), 'one count a tick');
   await tickRow(page, liquids.at(-1));
   assert.deepEqual(await heard(), ['The Liquids bag is all packed.']);
