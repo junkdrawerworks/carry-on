@@ -2158,6 +2158,39 @@ test('a backup brings back starter things deleted since it was saved, and says w
   store.erase();
 });
 
+test('restoring a backup can be undone: what it brought, brought back or changed goes back, and stays so after a sync', () => {
+  const saved = store.doc;
+  try {
+    // A backup from another browser: a trip this one never had, a tick on a trip both have, and °C.
+    const base = fullTrip();
+    later();
+    let other = M.putTrip(base, { id: 't4', place: PARIS, start: '2027-01-10', end: '2027-01-12', travel: 'train' });
+    other = M.mark(M.mark(other, 't4', 'p:s-clothes-belt', 1), 't1', 'p:s-clothes-shoes', 1);
+    other = M.setPref(other, 'units', 'C');
+    const backup = JSON.stringify({ ...M.cleanDoc(other), saved: 'x' });
+    // Here, since: London deleted, Snacks deleted, a new name for Lisbon and a tick on it.
+    later();
+    let here = M.removeItem(M.removeTrip(base, 't2'), 's-daybag-snacks');
+    here = M.mark(M.putTrip(here, { id: 't1', name: 'Lisbon and Porto' }), 't1', 'p:s-clothes-socks', 1);
+    store.apply(() => here);
+    const n = store.restoreBackup(backup), after = store.doc;
+    assert.deepEqual([n.trips, n.things], [3, 1], 'London back, Paris new and Lisbon’s tick, and Snacks back');
+    assert.deepEqual([M.gone(after.trips.t2), !!after.trips.t4, M.gone(after.items['s-daybag-snacks']), after.trips.t1.marks['p:s-clothes-shoes'].v, M.pref(after, 'units')], [false, true, false, 1, 'C']);
+    later();
+    const undone = M.undoReplace(after, here, after);
+    for (const [what, d] of [['undone', undone], ['and after a sync with a copy that has the restore', M.mergeDocs(undone, after)], ['either way round', M.mergeDocs(after, undone)]]) {
+      assert.ok(M.gone(d.trips.t2) && M.gone(d.trips.t4), `${what}: London deleted again, Paris gone`);
+      assert.ok(M.gone(d.items['s-daybag-snacks']), `${what}: Snacks deleted again`);
+      assert.equal(plan(d, d.trips.t1, 'go').groups.flatMap(g => g.rows).find(r => r.id === 's-clothes-shoes').done, false, `${what}: the backup’s tick undone`);
+      assert.deepEqual([d.trips.t1.name, d.trips.t1.marks['p:s-clothes-socks'].v, M.stops(d.trips.t1).length], ['Lisbon and Porto', 1, 1], `${what}: what was here stays`);
+      assert.equal(M.pref(d, 'units', 'F'), 'F', `${what}: °C undone, back to none`);
+    }
+    assert.equal(M.cleanDoc(JSON.parse(M.canon(undone))).prefs.units.v, null, 'a setting put back to none reads back as none');
+    // Restoring changes nothing it can undo when it brings nothing: the same backup again, after the undo, brings it all again.
+    assert.equal(M.canon(M.undoReplace(here, here, here)), M.canon(here));
+  } finally { store.apply(() => saved); }
+});
+
 test('Google Drive syncs what’s on screen, saved or not, and what it merged takes its place', () => {
   // In Node nothing can be saved (no localStorage), as in a browser whose storage is full.
   const heard = [];
@@ -3194,7 +3227,7 @@ const FUZZ_PASTES = ['Weekend\n\nCLOTHES\n☐ Socks ×3 (one a day)\n☐ Compres
   'Dog bag:\n- Dog leash\n- Kibble\nHouse jobs:\n- Trash out', 'Socks\nPassport\nPhone charger\nSunscreen\n'];
 const FUZZ_OPS = Object.entries({ start: 1, bag: 4, delBag: 2, undo: 2, thing: 10, editThing: 5, delThing: 2, nudge: 2, tag: 1.5, delTag: 0.5, trip: 3, dates: 2, rename: 2,
   delTrip: 1, tick: 16, cond: 2, extra: 3, delExtra: 1, stop: 2, delStop: 1, pref: 2, wx: 2, list: 2, undoList: 1, again: 2, cycle: 1, row: 3, sync: 10,
-  newFile: 0.5, backup: 1, restore: 1 });
+  newFile: 0.5, backup: 1, restore: 1, undoRestore: 0.5 });
 // The ticks a doc holds, by trip and key, each with its time and value; the newest of two sets; a known tick a doc
 // doesn't have (changed: one it has changed since is fine).
 const ticksOf = doc => new Map(Object.values(doc.trips).flatMap(t => Object.entries(t.marks || {}).map(([k, m]) => [`${t.id} ${k}`, { t: m.t, c: M.canon(m) }])));
@@ -3342,7 +3375,10 @@ function fuzz(seed, steps) {
         store.restoreBackup(pick(ph.backups));
         next = store.doc;
         ph.K = kept(ph.K, next);
+        ph.restored = { before: doc, after: next };
       } break;
+      // Its message's Undo (app.js), right away or after other steps and syncs.
+      case 'undoRestore': if (ph.restored) { next = M.undoReplace(doc, ph.restored.before, ph.restored.after); ph.restored = null; } break;
     }
     // A change made on this phone only adds to what it knows.
     if (local) { const lost = older(ph.K, next, true); if (lost) fail(`${op} lost a tick: ${lost}`); ph.K = newest(ph.K, ticksOf(next)); }

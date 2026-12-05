@@ -13,6 +13,8 @@
 //           from before it drops it when it reads a thing, so it merges on its own, as stops do: that copy saving the
 //           thing doesn't take it away.
 //   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
+// Settings: prefs { home, units, laundry } → { v, t }, v null for one put back to none (a backup's, undone). A copy of
+// Carry On from before null reads it as none, as it reads one it never had.
 // A trip:
 //   { id, name, place, start, end, dt?, travel, t, del?, set, marks, extras, wx, stops? }
 //   dt      when its dates last changed, where that isn't t (a new name since, say). Its dates merge by it, apart from
@@ -218,8 +220,9 @@ export function cleanDoc(raw) {
   if (!raw || typeof raw !== 'object') return doc;
   const take = (name, clean) => { if (raw[name] && typeof raw[name] === 'object') doc[name] = { ...(name === 'tags' ? doc.tags : {}), ...cleanMap(raw[name], clean) }; };
   take('bags', cleanBag); take('items', cleanItem); take('tags', cleanTag); take('trips', cleanTrip);
+  // A setting put back to none (undoReplace) is null, newer than the one it took away, so that goes everywhere.
   for (const [k, ok] of Object.entries(PREFS)) {
-    const p = raw.prefs?.[k], v = p && typeof p === 'object' ? ok(p.v) : undefined;
+    const p = raw.prefs?.[k], v = p && typeof p === 'object' ? (p.v === null ? null : ok(p.v)) : undefined;
     if (v !== undefined) doc.prefs[k] = { v, t: tOk(p.t) };
   }
   return doc;
@@ -782,10 +785,14 @@ export function replaceList(doc, list) {
   return { ...next, bags: take('bags', fresh.bags), items: take('items', fresh.items), tags: take('tags', fresh.tags, sameTag) };
 }
 
-// Undoes replaceList: before and after are the doc either side of it. Every bag, thing and occasion it changed
-// goes back to how it was, newer than the replace so the undo reaches other devices too: what it deleted or
-// overwrote comes back, what it added is deleted, and what was deleted before stays deleted. So does an untouched
-// starter thing that was out of sight in a deleted bag: brought back as a change, it would bring the bag back.
+// Undoes replaceList, or restoring a backup (store.restoreBackup): before and after are the doc either side of it.
+// Every bag, thing and occasion it changed goes back to how it was, newer than the replace so the undo reaches other
+// devices too: what it deleted or overwrote comes back, what it added is deleted, and what was deleted before stays
+// deleted. So does an untouched starter thing that was out of sight in a deleted bag: brought back as a change, it
+// would bring the bag back. A backup can bring trips and settings too: a trip it brought, or brought back, is deleted
+// again, and one it changed has its details, ticks, occasions, one-trip things and stops put back as they were, each
+// newer than the restore (a tick it added unticked, a one-trip thing or stop it added taken off); a setting goes back
+// to what it was. A trip deleted since stays deleted.
 export function undoReplace(doc, before, after) {
   const out = { ...doc };
   const shown = (coll, x) => there(before, coll, x) && (coll !== 'items' || bagThere(before, own(before.bags, x.bag)));
@@ -802,6 +809,37 @@ export function undoReplace(doc, before, after) {
         if (was.last || cur.last) out[coll][id].last = { v: !!was.last?.v, t };
       } else out[coll][id] = { ...(was || cur), del: t };
     }
+  }
+  out.trips = { ...doc.trips };
+  for (const id of new Set([...Object.keys(before.trips), ...Object.keys(after.trips)])) {
+    const was = own(before.trips, id), now = own(after.trips, id), cur = own(doc.trips, id);
+    if (canon(was) === canon(now) || !cur || gone(cur)) continue;
+    if (!was || gone(was)) { out.trips[id] = { ...cur, del: Math.max(stamp(cur), touched(cur) + 1) }; continue; }
+    let x = cur;
+    if (canon(details(was)) !== canon(details(now))) {
+      x = { ...x, ...details(was), t: stamp(cur) };
+      delete x.dt;
+      if (was.start === cur.start && was.end === cur.end && datesT(cur) < x.t) x.dt = datesT(cur);
+    }
+    for (const n of NESTED) {
+      for (const k of Object.keys(now?.[n] || {})) {
+        const a = own(was[n], k), b = now[n][k];
+        if (canon(a) === canon(b)) continue;
+        const c = own(x[n], k) || b, t = stamp(c), rec = n === 'extras' || n === 'stops';
+        let back;
+        if (a && rec) { back = { ...a, t }; if (gone(a)) back.del = t; else delete back.del; }
+        else if (a) back = { ...a, t };
+        else back = rec ? { ...c, del: Math.max(t, c.t) } : { v: n === 'set' || k[0] === 'l' ? null : 0, t };
+        x = { ...x, [n]: { ...x[n], [k]: back } };
+      }
+    }
+    out.trips[id] = x;
+  }
+  out.prefs = { ...doc.prefs };
+  for (const k of new Set([...Object.keys(before.prefs || {}), ...Object.keys(after.prefs || {})])) {
+    const was = own(before.prefs, k);
+    if (canon(was) === canon(own(after.prefs, k))) continue;
+    out.prefs[k] = { v: was ? was.v : null, t: stamp(own(doc.prefs, k)) };
   }
   return out;
 }

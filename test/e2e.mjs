@@ -466,7 +466,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await other.ctx.close();
 
   // Save a backup saves a file and says so; brought back after a deletion, that very file brings back what was deleted
-  // since, starter things included, and says what came back.
+  // since, starter things included, and says what came back, with an Undo that deletes it all again.
   await page.goto(base + '#/settings');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Save a backup')]);
   const file = `carry-on-${await page.evaluate(() => window.carryOn.D.today())}.json`;
@@ -474,11 +474,18 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await until(async () => (await page.locator('#toast').innerText()) === `Saved ${file}. Restore from a backup brings it back, here or in another browser.`, 'the saved toast');
   const saved = await download.path();
   await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.removeItem(M.removeBag(d, 's-leave'), 's-clothes-socks')); render(); });
+  const restoredHere = () => page.evaluate(() => { const { store, M } = window.carryOn; return [!M.gone(store.doc.bags['s-leave']), !M.gone(store.doc.items['s-clothes-socks'])]; });
   await page.locator('input[type=file]').setInputFiles(saved);
-  await until(async () => (await page.locator('#toast').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast');
-  assert.ok(await page.evaluate(() => { const { store, M } = window.carryOn; return !M.gone(store.doc.bags['s-leave']) && !M.gone(store.doc.items['s-clothes-socks']); }), 'they’re back');
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast');
+  assert.deepEqual(await restoredHere(), [true, true], 'they’re back');
+  await toastUndo(page);
+  assert.deepEqual(await restoredHere(), [false, false], 'Undo deletes them again');
   await page.locator('input[type=file]').setInputFiles(saved);
-  await until(async () => (await page.locator('#toast').innerText()) === 'Nothing in it that isn’t here already.', 'nothing new');
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast again');
+  assert.deepEqual(await restoredHere(), [true, true], 'back again');
+  await page.locator('input[type=file]').setInputFiles(saved);
+  await until(async () => (await page.locator('#toast span').innerText()) === 'Nothing in it that isn’t here already.', 'nothing new');
+  assert.equal(await page.locator('#toast button').isVisible(), false, 'and nothing to undo');
 
   // With every bag deleted, the first screen comes back, and the trips can still be opened from it.
   await page.evaluate(() => { const { store, M } = window.carryOn; for (const b of M.bags(store.doc)) store.apply(d => M.removeBag(d, b.id)); });

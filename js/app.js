@@ -2570,7 +2570,12 @@ function settingsView() {
         h('label', { class: 'btn file' }, 'Restore from a backup', file = h('input', { type: 'file', accept: '.json,application/json', onchange: async () => {
           const f = file.files[0];
           if (!f) return;
-          try { const n = store.restoreBackup(await f.text()); render(); drive.changed(); toast(restored(n)); } catch (e) { toast(e.message); }
+          // Undo puts back everything it brought or changed (model.js undoReplace), here and, with Drive on, everywhere.
+          try {
+            const was = store.current(), n = store.restoreBackup(await f.text()), now = store.doc;
+            render(); drive.changed();
+            toast(restored(n), Object.values(n).some(Boolean) ? { label: 'Undo', run: () => apply(d => M.undoReplace(d, was, now)) } : undefined);
+          } catch (e) { toast(e.message); }
           file.value = '';
         } })))),
     h('section', { class: 'card' },
