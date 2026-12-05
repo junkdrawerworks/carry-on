@@ -1532,6 +1532,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await howMany.evaluate(s => s.options[s.selectedIndex].text), '10');
   await page.fill('.sheet input[type="text"] >> nth=0', 'Travel hangers');
   await page.click('.sheet .btn.primary');
+  await drawn(page);
   assert.equal(await page.locator('.edit-row', { hasText: 'Travel hangers' }).locator('.name').innerText(), 'Travel hangers ×10');
   await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.removeItem(d, 'i-hangers')); render(); });
   await page.goto(trip);
@@ -4243,6 +4244,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.fill('.sheet input[type=text] >> nth=0', 'Toothpaste, travel size');
   await page.press('.sheet input[type=text] >> nth=0', 'Enter');
   await until(async () => !(await sheetOpen(page)), 'Enter to save and close the item editor', 2000);
+  await drawn(page);
   assert.equal(await page.locator('.edit-row', { hasText: 'Toothpaste, travel size' }).count(), 1, 'the new name saved');
   await page.click('[aria-label="Change Day bag"]');
   await until(() => sheetOpen(page), 'the bag editor');
