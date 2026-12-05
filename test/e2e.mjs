@@ -946,6 +946,57 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await ctx.close();
 }
 
+// ================= Back to Trips or My list goes back to where it was =================
+// Back (a phone's swipe or button) to Trips or My list puts it back where it was scrolled to; opening Trips from the
+// logo, or My list from the top bar, starts at the top.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.waitForSelector('text=No trips yet.');
+  // Eight trips to places typed in, so no forecast comes to change the tags' height.
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, t0 = D.today();
+    store.apply(d => [...Array(8).keys()].reduce((n, i) => M.putTrip(n, { id: 'back' + i, name: `Trip ${i + 1}`, place: { name: `Town ${i + 1}`, admin: '', country: '', cc: '' }, start: D.add(t0, 3 + 10 * i), end: D.add(t0, 6 + 10 * i), travel: 'fly' }), d));
+    render();
+  });
+  const y = () => page.evaluate(() => Math.round(scrollY));
+  // A tag tapped where it is, without scrolling to it first: the first one wholly on screen.
+  const tapTag = () => page.evaluate(() => [...document.querySelectorAll('.tag-card')].find(e => e.getBoundingClientRect().top > 70 && e.getBoundingClientRect().bottom < innerHeight).click());
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await wait(100);
+  const onTrips = await y();
+  assert.ok(onTrips > 600, `Trips scrolled down (${onTrips})`);
+  await tapTag();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await y(), 0, 'a trip opens at its top');
+  await page.goBack();
+  await page.waitForSelector('.tags');
+  assert.ok(Math.abs((await y()) - onTrips) <= 2, `Back to Trips: where it was (${onTrips} → ${await y()})`);
+  // The logo opens Trips afresh, at the top.
+  await tapTag();
+  await page.waitForSelector('.pass h1');
+  await page.click('.brand');
+  await page.waitForSelector('.tags');
+  assert.equal(await y(), 0, 'the logo opens Trips at the top');
+  // My list, through Settings and back; My list from the top bar starts at the top.
+  await page.click('.bar-link');
+  await page.waitForSelector('.bag.edit');
+  await page.evaluate(() => window.scrollTo(0, 2000));
+  await wait(100);
+  const onList = await y();
+  await page.click('.bar a[href="#/settings"]');
+  await page.waitForSelector('main h1:text("Settings")');
+  await page.goBack();
+  await page.waitForSelector('.bag.edit');
+  assert.ok(Math.abs((await y()) - onList) <= 2, `Back to My list: where it was (${onList} → ${await y()})`);
+  await page.goForward();
+  await page.waitForSelector('main h1:text("Settings")');
+  await page.click('.bar-link');
+  await page.waitForSelector('.bag.edit');
+  assert.equal(await y(), 0, 'My list from the top bar starts at the top');
+  await ctx.close();
+}
+
 // ================= A reload keeps what's half done =================
 // A phone reloads a page left in the background (a look at Messages for the dates): a trip half planned, a list half
 // pasted and a list someone sent are still there, in this tab, till they're saved, closed or left.

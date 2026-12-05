@@ -73,8 +73,15 @@ let lastHash = '', lastFrom = '', thenGo = null;
 // scrolls because by the time a move away is drawn, Back may already have scrolled the page.
 const scrolls = new Map();
 let shownTrip = '', tripY = 0;
+// Where Trips and My list were scrolled to, by their place in the history (n in history.state, given to each place
+// the first time it's drawn), so Back or Forward to one goes back there, while one opened afresh (the logo, My list
+// in the top bar) is a new place and starts at the top. shownAt is the place of the Trips or My list on screen, and
+// pageY how far down it is, kept as tripY is.
+const placeYs = new Map();
+let shownAt = '', pageY = 0;
+const newPlace = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 try { history.scrollRestoration = 'manual'; } catch { /* the browser keeps its own */ }
-addEventListener('scroll', () => { if (shownTrip) tripY = scrollY; }, { passive: true });
+addEventListener('scroll', () => { if (shownTrip) tripY = scrollY; if (shownAt) pageY = scrollY; }, { passive: true });
 function render() {
   drawn++;
   drawPending = false;
@@ -90,12 +97,18 @@ function render() {
     closeSheet();
     if (awake.trip && !(page === 'trip' && decodeURIComponent(id) === awake.trip)) letSleep();
     if (shownTrip) scrolls.set(shownTrip, tripY);
-    shownTrip = '';
+    if (shownAt) placeYs.set(shownAt, pageY);
+    shownTrip = shownAt = '';
     // The first drawing after the page loads counts as a move too, but a draft kept through a reload is for it.
     if (current) dropDraft();
     draft = null; packedSeen = null; linger.clear(); clearTimeout(lingerT); lingerT = null;
-    if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom });
+    if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom, n: history.state?.n || newPlace() });
+    else if (!history.state.n) remember({ ...history.state, n: newPlace() });
     lastHash = hash; lastFrom = history.state?.from ?? '';
+  } else if (!history.state?.n) {
+    // A new place in the history for the same screen (Trips' link while on Trips): its own from here on.
+    remember({ ...history.state, n: newPlace() });
+    if (shownAt) shownAt = history.state?.n || '';
   }
   // Focus, where the cursor was in a text box, and anything half-typed in an add box come through the redraw. The
   // focus goes back to the control with the same key (the one tapped, in Safari), and if that's gone (left off,
@@ -113,7 +126,14 @@ function render() {
   const h1 = main.querySelector('h1');
   if (h1) h1.tabIndex = -1;
   document.title = page && h1 && !main.querySelector('.welcome') ? `${h1.textContent} · Carry On` : 'Carry On';
-  if (moved) { current = screen; window.scrollTo(0, scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : 0); tripY = scrollY; (h1 || main).focus({ preventScroll: true }); }
+  if (moved) {
+    current = screen;
+    const at = page === '' || page === 'list' ? history.state?.n || '' : '';
+    window.scrollTo(0, scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : placeYs.get(at) ?? 0);
+    tripY = pageY = scrollY;
+    shownAt = at;
+    (h1 || main).focus({ preventScroll: true });
+  }
   else if (onTitle) h1?.focus({ preventScroll: true });
   const back = key ? byKey(main, key) : fid ? main.querySelector('#' + CSS.escape(fid)) : null;
   if (back) {
