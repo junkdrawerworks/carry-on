@@ -2738,6 +2738,41 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Fold it up keeps the bag on screen =================
+// At the foot of a long packed bag, Fold it up folds the bag at once into its one line where the button was, with the
+// bag's name just above it, rather than leaving it up past the top of the screen.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  // A Clothes bag taller than the screen.
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => [...Array(10).keys()].reduce((n, i) => M.putItem(n, { name: `Shirt ${i + 1}`, bag: 's-clothes' }), d)); });
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  const clothes = page.locator('main .bag[data-bag="s-clothes"]');
+  await clothes.locator('.bag-head .icon-btn').click();
+  await page.click('#sheet >> text=It’s all packed already');
+  await until(async () => /^All \d+ packed · show$/.test(await clothes.locator('.bag-done').innerText()), 'the bag to fold');
+  await clothes.locator('.bag-done').click();
+  await clothes.locator('.bag-done', { hasText: 'Fold it up' }).evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
+  const where = () => page.evaluate(() => {
+    const b = document.querySelector('main .bag[data-bag="s-clothes"]'), line = b.querySelector('.bag-done');
+    return { line: line.getBoundingClientRect().top, head: b.getBoundingClientRect().top, bar: document.querySelector('.bar').getBoundingClientRect().bottom, h: innerHeight, text: line.textContent, rows: b.querySelectorAll('li.row').length, focus: document.activeElement === line };
+  });
+  const before = await where();
+  // At once: the rows go and the line says what's folded, where Fold it up was.
+  const atOnce = await page.evaluate(() => { const line = document.querySelector('main .bag[data-bag="s-clothes"] .bag-done'); line.focus(); line.click(); const b = line.closest('.bag'); return { line: line.getBoundingClientRect().top, text: line.textContent, rows: b.querySelectorAll('li.row').length }; });
+  assert.ok(before.rows >= 8 && atOnce.rows === 0, `folded at once (${before.rows} rows → ${atOnce.rows})`);
+  assert.match(atOnce.text, /^All \d+ packed · show$/);
+  assert.ok(Math.abs(atOnce.line - before.line) <= 1, `where Fold it up was (${before.line} → ${atOnce.line})`);
+  await drawn(page);
+  const after = await where();
+  assert.match(after.text, /^All \d+ packed · show$/);
+  assert.ok(after.line > after.bar && after.line < after.h, `the folded line on screen (${after.line}, bar ${after.bar}, ${after.h} tall)`);
+  assert.ok(after.head >= after.bar, `the bag's name on screen too (${after.head})`);
+  assert.ok(Math.abs(after.line - before.line) <= 1, 'the line stays where Fold it up was');
+  assert.equal(after.focus, true, 'the focus on the folded line');
+  await ctx.close();
+}
+
 // ================= Pack it last =================
 // A thing marked Pack it last in My list waits with the last things out the door on a trip, saying where it goes,
 // and its bag counts without it; with the bags done, the trip and its tag say what's left for the morning.

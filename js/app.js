@@ -158,11 +158,13 @@ function drawAfterPaint(redraw = render) {
 
 // The tick with the focus stays the same button through a redraw, taking on the new one's state, words and tap, so
 // a screen reader says a tick once ("checked") rather than the whole thing again as the focus lands on a new button,
-// and a redraw that comes on its own (a forecast, a sync) says nothing. Only it and the elements it's in are kept
-// (none of which listens for anything), each with the new one's attributes; everything around them is the new
-// drawing. False, and nothing touched, when the new drawing has no such tick in the same place.
+// and a redraw that comes on its own (a forecast, a sync) says nothing. A bag's folding line too. Only it and the
+// elements it's in are kept (none of which listens for anything), each with the new one's attributes; everything
+// around them is the new drawing. Its tap is a property (onTap), which is handed over. False, and nothing touched,
+// when the new drawing has no such button in the same place.
+const onTap = (el, fn) => { el.onclick = fn; return el; };
 function keepTick(was, nodes) {
-  if (!was?.matches?.('.tick[data-key]') || !main.contains(was)) return false;
+  if (!was?.matches?.('.tick[data-key], .bag-done[data-key]') || !main.contains(was)) return false;
   const sel = `[data-key="${CSS.escape(was.dataset.key)}"]`;
   let fresh = null;
   for (const n of nodes) if ((fresh = n.matches?.(sel) ? n : n.querySelector?.(sel))) break;
@@ -925,9 +927,24 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
     head,
     b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
     all && !open
-      ? h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id, onclick: () => { store.setOpen(t.id + ':' + b.id, true); render(); } }, jobs ? `All ${plural(g.rows.length, 'job')} done` : mode === 'go' ? `All ${g.rows.length} packed` : `All ${g.rows.length} back in`, h('span', { class: 'muted' }, ' · show'))
+      ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { store.setOpen(t.id + ':' + b.id, true); render(); })
       : rows.length ? h('ul', { class: 'rows' }, rows.map(r => itemRow(t, g, r, mode, why, jobs, hide))) : h('p', { class: 'muted small pad' }, 'All done here.'),
-    all && open && !held && !printing ? h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id, onclick: () => { store.setOpen(t.id + ':' + b.id, false); render(); } }, 'Fold it up') : null);
+    all && open && !held && !printing ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, 'Fold it up'), e => foldUp(e.currentTarget, t, g, mode, jobs)) : null);
+}
+
+// A packed bag folded into one line: "All 8 packed · show".
+const foldedWords = (g, mode, jobs) => [jobs ? `All ${plural(g.rows.length, 'job')} done` : mode === 'go' ? `All ${g.rows.length} packed` : `All ${g.rows.length} back in`, h('span', { class: 'muted' }, ' · show')];
+
+// Fold it up, at the foot of a long packed bag: the bag folds into its one line where the button was, with its name
+// just above, rather than leaving the page scrolled where it was with the bag gone up past the top of the screen. It
+// folds at once, and the trip is drawn again after, as a tick is.
+function foldUp(btn, t, g, mode, jobs) {
+  store.setOpen(t.id + ':' + g.bag.id, false);
+  const y = btn.getBoundingClientRect().top;
+  btn.closest('.bag')?.querySelector(':scope > .rows, :scope > .pad')?.remove();
+  btn.replaceChildren(...foldedWords(g, mode, jobs));
+  window.scrollBy(0, btn.getBoundingClientRect().top - y);
+  drawAfterPaint(() => holdStill(y, render));
 }
 
 function itemRow(t, g, r, mode, whyMap, jobs, hide) {
@@ -992,9 +1009,7 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
     h('span', { class: 'what' },
       h('span', { class: 'name' }, r.name, r.qty > 1 ? h('span', { class: 'qty' }, ' ×' + r.qty) : null),
       under));
-  // A property rather than a listener, so a redraw can hand the tick with the focus its new tap (keepTick).
-  tick.onclick = toggle;
-  return h('li', { class: 'row' + (r.done ? ' done' : '') + (pop ? ' just' : '') + (r.gone ? ' gone' : '') }, tick,
+  return h('li', { class: 'row' + (r.done ? ' done' : '') + (pop ? ' just' : '') + (r.gone ? ' gone' : '') }, onTap(tick, toggle),
     jobs && mode === 'back' ? null : h('button', { type: 'button', class: 'icon-btn more', 'data-key': 'more:' + r.key, 'aria-label': `More for ${r.name}`, html: ICONS.more, onclick: () => itemSheet(t, r, mode, jobs) }));
 }
 
