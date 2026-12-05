@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
@@ -1347,6 +1347,20 @@ test('a trip’s dates have their own change time: a new name on one phone and n
   assert.equal(M.cleanTrip({ ...t, dt: 60 }).dt, undefined, 'newer than t');
   assert.equal(M.cleanTrip({ ...t, dt: 'x' }).dt, undefined);
   assert.equal(M.cleanTrip(t).dt, undefined);
+});
+
+test('a stop whose first night is outside the trip’s dates is left out, and said', () => {
+  let d = M.putTrip(starter(), { id: 't1', place: LISBON, start: '2026-12-10', end: '2026-12-16', travel: 'fly' });
+  d = M.putStop(d, 't1', { id: 's1', place: PORTO, from: '2026-12-13' });
+  // One phone adds Paris on the 15th while the other makes the trip end on the 14th, before they sync.
+  const a = M.putStop(d, 't1', { id: 's2', place: PARIS, from: '2026-12-15' });
+  later();
+  const b = M.putTrip(d, { id: 't1', end: '2026-12-14' });
+  const t = M.mergeDocs(a, b).trips.t1;
+  assert.deepEqual(legs(t).map(l => l.place.name), ['Lisbon', 'Porto']);
+  assert.deepEqual(outside(t).map(s => s.place.name), ['Paris']);
+  assert.deepEqual(outside({ ...t, start: '2026-12-13' }).map(s => s.place.name), ['Porto', 'Paris'], 'on the first day too, in night order');
+  assert.deepEqual(outside(M.removeStop(M.mergeDocs(a, b), 't1', 's2').trips.t1), [], 'taken off');
 });
 
 test('stops merge one by one, and each one’s newest weather lookup wins', () => {

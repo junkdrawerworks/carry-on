@@ -809,6 +809,9 @@ function tripView(t) {
         h('div', {}, h('dt', {}, 'Nights'), h('dd', {}, String(n))),
         h('div', {}, h('dt', {}, 'By'), h('dd', {}, R.CONDITIONS.find(x => x.k === t.travel).name))),
       complete ? stamp(mode) : null)),
+    // A stop whose first night is outside the trip's dates isn't on it (two phones changed the trip before they synced,
+    // say), which is said here, with the way to put it right.
+    R.outside(t).map(s => h('p', { class: 'stop-out' }, `${s.place.name} isn’t on this trip: its first night, ${D.long(s.from)}, is outside the dates. `, h('a', { href: `#/edit/${t.id}` }, 'Edit trip'))),
     weatherStrip(t, c),
     h('section', { class: 'needs' },
       h('div', { class: 'needs-head' },

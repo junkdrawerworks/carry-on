@@ -5422,6 +5422,81 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await a.ctx.close(); await b.ctx.close();
 }
 
+// ================= Two phones change one trip before they sync: a new name and new dates both stay =================
+// One phone moves Lisbon then Porto a week later, Porto with it; the other, before they sync, names the trip. Both
+// stay, with Porto on it. A stop that does end up outside the trip's dates (one phone adds it while the other makes the
+// trip shorter) is said under the boarding pass, with the way to Edit trip, where it can be taken off.
+{
+  const g = fakeGoogle();
+  const a = await phone({ google: g }), b = await phone({ google: g });
+  const synced = p => until(() => p.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'the sync', 15000);
+  await a.page.click('text=Start with a starter list');
+  await planTrip(a.page, { where: 'Lisb', from: 10, to: 16 });
+  const trip = a.page.url(), edit = trip.replace('#/trip/', '#/edit/');
+  await a.page.goto(edit);
+  await a.page.click('.add-stop');
+  await a.page.keyboard.type('Port');
+  await a.page.locator('.stop .results button', { hasText: 'Portugal' }).click();
+  await a.page.fill('.stop input[type=date]', await day(a.page, 13));
+  await a.page.click('button:text-is("Save")');
+  await a.page.waitForSelector('.pass h1');
+  await a.page.goto(base + '#/settings');
+  await a.page.click('text=Save to Google Drive');
+  await synced(a.page);
+  await b.page.click('text=Bring my list from Google Drive');
+  await b.page.click('text=Save to Google Drive');
+  await until(() => b.page.evaluate(() => Object.keys(window.carryOn.store.doc.trips).length === 1), 'the trip on the second phone');
+  // The first phone, with no connection, moves the trip a week later: Porto moves with it.
+  let down = false;
+  await a.ctx.route('https://www.googleapis.com/**', r => (down ? r.abort('internetdisconnected') : r.fallback()));
+  down = true;
+  await a.ctx.setOffline(true);
+  await a.page.goto(edit);
+  await a.page.fill('#start', await day(a.page, 17));
+  await a.page.fill('#end', await day(a.page, 23));
+  assert.equal(await a.page.inputValue('.stop input[type=date]'), await day(a.page, 20), 'Porto moves with it');
+  await a.page.click('button:text-is("Save")');
+  await a.page.waitForSelector('.pass h1');
+  // The second names it, and syncs.
+  await b.page.goto(edit);
+  await b.page.fill('#name', 'Portugal');
+  await b.page.click('button:text-is("Save")');
+  await b.page.waitForSelector('.pass h1');
+  await b.page.click('#cloud');
+  await synced(b.page);
+  // Back online, the first syncs, and so does the second again: the name, the dates and Porto on both.
+  down = false;
+  await a.ctx.setOffline(false);
+  await until(async () => (await a.page.locator('.pass h1').innerText()) === 'PORTUGAL', 'the name on the first phone');
+  await synced(a.page);
+  await b.page.click('#cloud');
+  await until(async () => (await b.page.locator('.pass-row dd').first().innerText()) === await b.page.evaluate(n => window.carryOn.D.long(n), await day(b.page, 17)), 'the new dates on the second phone');
+  for (const p of [a.page, b.page]) {
+    assert.equal(await p.locator('.pass h1').innerText(), 'PORTUGAL');
+    assert.equal(await p.locator('.pass-row dd').nth(1).innerText(), await p.evaluate(n => window.carryOn.D.long(n), await day(p, 23)), 'back on the new day');
+    assert.match(await p.locator('.pass .sub').innerText(), /^Lisbon → Porto, Portugal$/, 'Porto on it');
+    assert.equal(await p.locator('.stop-out').count(), 0, 'nothing outside the dates');
+  }
+  // A stop outside the dates, as when one phone adds it while the other makes the trip shorter: said, with Edit trip.
+  await a.page.evaluate(n => {
+    const { store, M } = window.carryOn, id = Object.keys(store.doc.trips)[0];
+    store.apply(d => M.putStop(d, id, { id: 's-faro', place: { name: 'Faro', admin: 'Faro', country: 'Portugal', cc: 'PT', lat: 37.0194, lon: -7.9322 }, from: n }));
+    window.carryOn.render();
+  }, await day(a.page, 25));
+  const line = a.page.locator('.stop-out');
+  assert.equal(await line.innerText(), `Faro isn’t on this trip: its first night, ${await a.page.evaluate(n => window.carryOn.D.long(n), await day(a.page, 25))}, is outside the dates. Edit trip`);
+  assert.match(await a.page.locator('.pass .sub').innerText(), /^Lisbon → Porto,/, 'and not in the route');
+  await fits(a.page, 'the trip with a stop outside its dates');
+  await line.locator('a').click();
+  await a.page.waitForSelector('.form');
+  await a.page.click('[aria-label="Take Faro off"]');
+  await a.page.click('button:text-is("Save")');
+  await a.page.waitForSelector('.pass h1');
+  assert.equal(await a.page.locator('.stop-out').count(), 0, 'taken off in Edit trip, it’s gone');
+  assert.match(await a.page.locator('.pass .sub').innerText(), /^Lisbon → Porto, Portugal$/);
+  await a.ctx.close(); await b.ctx.close();
+}
+
 // ================= A change while a phone's first sync is under way =================
 // A phone turning Google Drive on makes its things with the same names as the Drive copy's into one (model.js
 // mergeDocs, first). Something changed on it while that first sync runs makes the sync go round again, still as its

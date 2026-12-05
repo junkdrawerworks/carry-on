@@ -122,6 +122,9 @@ export function legs(trip) {
   for (const s of list) if (s.from !== out.at(-1).from) out.push({ id: s.id, place: s.place, from: s.from, wx: s.wx });
   return out.map((l, i) => ({ ...l, to: i + 1 < out.length ? add(out[i + 1].from, -1) : trip.end }));
 }
+// The stops a trip leaves out because their first night is outside its dates (legs() skips them), in night order: one
+// phone added a stop while the other made the trip shorter before they synced, say.
+export const outside = trip => M.stops(trip).filter(s => s.from <= trip.start || s.from >= trip.end).sort((a, b) => a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
 // The places of the latest trips, the latest first, each once: a trip's own place, then its stops. Plan a trip offers
 // them to pick with one tap.
 export function recentPlaces(doc, n = 4) {

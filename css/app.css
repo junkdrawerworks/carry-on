@@ -293,6 +293,9 @@ main > h1 + .card { margin-top: 14px; }
 .past .again { font-size: 14px; font-weight: 650; color: var(--accent-text); text-decoration: none; padding: 12px 8px; white-space: nowrap; }
 
 /* ---------- one trip: the boarding pass ---------- */
+/* Under it, a stop outside the trip's dates. */
+.stop-out { margin: -4px 2px 14px; font-size: 14px; font-weight: 600; color: var(--accent-text); }
+.stop-out a { color: inherit; text-underline-offset: 2px; }
 .pass { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
 .pass-top { display: flex; align-items: flex-start; gap: 8px; padding: 16px 10px 14px 18px; border-bottom: 2px dashed var(--line); }
 /* When it is shows above the name, though it comes after it (app.js tripView), where the focus lands on opening it. */
