@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import * as M from '../js/model.js';
 import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
@@ -2429,20 +2431,51 @@ test('qty', () => {
 });
 
 // The service worker keeps what's needed to open offline: on a first visit the page's own files load before it takes
-// over, so only what sw.js lists is kept. A file left off the list would be missing offline.
+// over, so only what sw.js lists is kept. A file left off the list would be missing offline, and one on it that the
+// page doesn't load would be kept for nothing.
+const readRepo = (p, enc = 'utf8') => readFileSync(new URL('../' + p, import.meta.url), enc);
+const swShell = () => [...readRepo('sw.js').match(/const SHELL = \[([\s\S]*?)\];/)[1].replace(/\/\/.*/g, '').matchAll(/'([^']+)'/g)].map(m => m[1]);
+// An address on this site, from a file at `from`: a link to another site, or data in the address, isn't one.
+const local = (url, from) => (/^([a-z][\w+.-]*:|\/\/|#)/i.test(url) ? null : posix.normalize(posix.join(posix.dirname(from), url.split(/[?#]/)[0])));
 test('sw.js keeps every file the page needs offline, and nothing else', () => {
-  const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-  const shell = [...read('sw.js').match(/const SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-  const fonts = [...read('css/app.css').matchAll(/url\(\.\.\/(fonts\/[^)]+)\)/g)].map(m => m[1]);
-  // Every module js/app.js reaches through its imports.
-  const js = new Set(), todo = ['js/app.js'];
+  const shell = swShell();
+  // What index.html loads: its stylesheets, icons, manifest and preloaded fonts, its scripts and its images.
+  const page = [];
+  for (const [tag] of readRepo('index.html').matchAll(/<(?:link|script|img)\b[^>]*>/g)) {
+    const rel = (/\brel="([^"]*)"/.exec(tag)?.[1] || '').split(/\s+/);
+    if (tag.startsWith('<link') && !rel.some(r => ['stylesheet', 'icon', 'apple-touch-icon', 'manifest', 'preload', 'modulepreload'].includes(r))) continue;
+    const url = /\b(?:src|href)="([^"]+)"/.exec(tag)?.[1], f = url && local(url, 'index.html');
+    if (f) page.push(f);
+  }
+  // Everything the stylesheets point at (fonts, images), from where each stylesheet is.
+  const css = [];
+  for (const sheet of page.filter(f => f.endsWith('.css'))) {
+    for (const [, , url] of readRepo(sheet).matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) { const f = local(url, sheet); if (f) css.push(f); }
+  }
+  // Every module the page's scripts reach through their imports, in either kind of quotes, from any folder.
+  const js = new Set(), todo = page.filter(f => f.endsWith('.js'));
   while (todo.length) {
     const f = todo.pop();
     if (js.has(f)) continue;
     js.add(f);
-    for (const [, rel] of read(f).matchAll(/\bimport\s*(?:[\w*{}\s,]+from\s*)?\(?\s*'(\.\/[\w-]+\.js)'/g)) todo.push('js/' + rel.slice(2));
+    for (const [, , spec] of readRepo(f).matchAll(/\b(?:import|export)\s*(?:[\w*{}\s,$]+\bfrom\s*)?\(?\s*(['"])([^'"]+)\1/g)) {
+      if (/^\.\.?\//.test(spec)) todo.push(local(spec, f));
+    }
   }
-  const want = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'css/app.css', ...fonts, ...js];
-  assert.deepEqual([...shell].sort(), [...new Set(want)].sort());
-  assert.ok(js.size >= 10 && fonts.length === 2, `found ${js.size} modules and ${fonts.length} fonts`);
+  // The page itself goes under both its addresses: the site's own, and index.html, which offline falls back to.
+  const want = new Set(['./', 'index.html', ...page, ...css, ...js]);
+  assert.equal(shell.length, new Set(shell).size, 'a file is in SHELL twice');
+  assert.deepEqual([...shell].sort(), [...want].sort(),
+    `sw.js's SHELL isn't what the page loads: add ${JSON.stringify([...want].filter(f => !shell.includes(f)))}, take out ${JSON.stringify(shell.filter(f => !want.has(f)))}`);
+  assert.ok(js.size >= 10 && css.filter(f => f.endsWith('.woff2')).length === 2 && page.includes('css/app.css'), `found ${js.size} modules, ${css.length} files in the css and ${page.length} in index.html`);
+});
+
+// sw.js changes whenever a file it keeps does, so a release replaces the whole offline copy at once: FILES in sw.js is
+// a fingerprint of every file in SHELL (sha1 of each, in the list's order, an address like './' read as its
+// index.html; the first 8 hex of the sha1 of those). A file changed without it would leave an installed copy half old.
+test('FILES in sw.js matches the files it keeps', () => {
+  const all = createHash('sha1');
+  for (const f of swShell()) all.update(createHash('sha1').update(readRepo(f.endsWith('/') ? f + 'index.html' : f, null)).digest());
+  const files = all.digest('hex').slice(0, 8);
+  assert.equal(readRepo('sw.js').match(/const FILES = '([0-9a-f]*)'/)?.[1], files, `a file sw.js keeps for offline has changed: set FILES in sw.js to '${files}'`);
 });
