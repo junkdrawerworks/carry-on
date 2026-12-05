@@ -2353,9 +2353,18 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     const sw = navigator.serviceWorker;
     if (sw) { const register = sw.register.bind(sw); sw.register = (...a) => { window.swAsked = a[0]; return register(...a); }; }
   });
-  const page = await ctx.newPage();
-  page.on('pageerror', e => problems.push('one-file copy: ' + e.message));
-  await page.goto('file://' + join(root, 'dist', 'carry-on.html'));
+  // Its problems, as phone() collects them: an error in the page or its console, a request that fails, and any
+  // request leaving the file, but for the weather service's, which this copy makes and which are cut off on purpose.
+  const meteo = u => /^https:\/\/[\w-]+\.open-meteo\.com\//.test(u);
+  const watch = (p, own) => {
+    p.on('pageerror', e => problems.push('one-file copy: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !meteo(m.location()?.url || '')) problems.push(`one-file copy: ${m.text()} (${m.location()?.url})`); });
+    p.on('request', r => { const u = r.url(); if (u.split('#')[0] !== own && !/^(data|blob):/.test(u) && !meteo(u)) problems.push('one-file copy left the file: ' + u); });
+    p.on('requestfailed', r => { if (!meteo(r.url()) || !/ERR_INTERNET_DISCONNECTED/.test(r.failure()?.errorText || '')) problems.push(`one-file copy: failed: ${r.url()} (${r.failure()?.errorText})`); });
+  };
+  const file = 'file://' + join(root, 'dist', 'carry-on.html'), page = await ctx.newPage();
+  watch(page, file);
+  await page.goto(file);
   await page.waitForSelector('.welcome');
   assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-single')), true);
   // It has no Google Drive, so it doesn't mention it.
@@ -2399,6 +2408,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.keyboard.press('Escape');
   // Served from an address where the site itself would start its service worker, this copy doesn't ask for one.
   const served = await ctx.newPage();
+  watch(served, base + 'dist/carry-on.html');
   await served.goto(base + 'dist/carry-on.html');
   await served.waitForSelector('.welcome');
   await wait(300);
