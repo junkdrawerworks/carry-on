@@ -1612,6 +1612,21 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await tickRow(page, 'Toothbrush');
   assert.equal(await row(page, 'Toothbrush').locator('.tick').getAttribute('aria-checked'), 'true');
   assert.equal(await strip.evaluate(el => el.scrollLeft), 0, 'still at its start after a tick');
+  // A month away, twenty days in: its luggage tag goes by today's weather and the days still to come, not by the
+  // first day's or those gone by (hot and wet here, today snow, then cold and grey).
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today(), lis = { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 };
+    store.apply(d => M.putTrip(d, { id: 'month', place: lis, start: D.add(t0, -20), end: D.add(t0, 11), travel: 'fly', name: 'A month away' }));
+  });
+  await page.goto(base + '#/');
+  await tag('A month away').locator('.glance').waitFor();
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, t0 = D.today(), wx = store.doc.trips.month.wx;
+    const day = x => (x.d < t0 ? { ...x, hi: 40, lo: 30, code: 0, pop: 80, mm: 6, snow: 0 } : x.d === t0 ? { ...x, hi: 5, lo: -2, code: 71, pop: 20, mm: 0, snow: 2 } : { ...x, hi: 8, lo: 0, code: 3, pop: 10, mm: 0, snow: 0 });
+    store.apply(d => M.setWx(d, 'month', { ...wx, days: wx.days.map(day) }));
+    render();
+  });
+  assert.equal(await tag('A month away').locator('.glance').innerText(), '🌨️ 28°–46° · snow', 'today’s picture, and the temperatures and snow from today on');
   await ctx.close();
 }
 

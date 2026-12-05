@@ -445,7 +445,11 @@ function tagCard(t) {
   const t0 = today(), n = D.nights(t.start, t.end);
   const mode = tripMode(t), p = R.plan(doc(), t, mode), c = p.cond;
   const now = t.start <= t0;
-  const w = c.weather, pl = t.place;
+  // Its weather at a glance: for a trip under way, today's picture, and the temperatures, rain and snow from today on,
+  // in every place it goes; for one still to come, the first day's picture and the whole trip's.
+  const days = R.legDays(t).flatMap(l => l.days), ahead = now ? days.filter(d => d.d >= t0) : [];
+  const w = ahead.length ? W.summarize({ days: ahead }) : c.weather, pl = t.place;
+  const pic = ahead.length ? ahead.find(d => d.d === t0) || ahead[0] : days[0];
   // Under the name: the place and, abroad, its country. A trip named after its place has just the country, or at
   // home the state or region, as the pass has.
   // A trip with stops has its route.
@@ -457,7 +461,7 @@ function tagCard(t) {
     fitted('h2', t),
     where ? h('span', { class: 'where' }, where) : null,
     h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · ${R.CONDITIONS.find(x => x.k === t.travel).icon}`),
-    w ? h('span', { class: 'glance' }, `${W.dayIcon(R.legDays(t).flatMap(l => l.days)[0])} ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
+    w ? h('span', { class: 'glance' }, `${W.dayIcon(pic)} ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
     h('span', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':tag', p.done, p.total)),
     p.done === p.total && p.total ? stamp(mode) : null,
     h('span', { class: 'packed' }, packedWords(p, mode).join('')));
