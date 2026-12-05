@@ -3141,9 +3141,14 @@ test('a tick says how many it was for, so one for fewer, merged from another pho
   // A trip made longer here still unticks a tick with a count, with its toast (app.js applyCounting).
   assert.deepEqual(grown(a, M.putTrip(a, { id: 't1', end: add(start, 6) }), 't1'), ['p:s-clothes-socks']);
   assert.deepEqual(grown(m, M.putItem(m, { id: 's-clothes-socks', qty: 2, per: 'day' }), 't1'), ['p:s-clothes-socks'], 'one for fewer already, too');
-  // A count is a whole number up to 90, or 0 for none.
-  const junk = M.cleanTrip({ ...a.trips.t1, marks: { 'q:a': { v: 400, t: 1 }, 'q:b': { v: 'x', t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 2.6, t: 1 } } });
-  assert.deepEqual(junk.marks, { 'q:a': { v: 90, t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 3, t: 1 } });
+  // A count is a whole number up to 600, or 0 for none.
+  const junk = M.cleanTrip({ ...a.trips.t1, marks: { 'q:a': { v: 4000, t: 1 }, 'q:b': { v: 'x', t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 2.6, t: 1 } } });
+  assert.deepEqual(junk.marks, { 'q:a': { v: 600, t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 3, t: 1 } });
+  // The most a thing can come (twenty a day, from a pasted list, at the longest laundry limit) stays ticked once saved
+  // and read back, as from Google Drive or after a reload.
+  const most = M.setPref(M.putItem(M.putTrip(base, { id: 't1', end: add(start, 40) }), { id: 's-clothes-socks', qty: 20, per: 'day' }), 'laundry', 30);
+  const ticked = tick(most, 't1', row(most)), read = M.cleanDoc(JSON.parse(M.canon(ticked)));
+  assert.deepEqual([row(read).qty, row(read).done, row(read).short], [600, true, undefined], 'ticked for 600, read back');
 });
 
 test('Undo puts a bag’s ticks back as they were, a tick for fewer still for fewer', () => {

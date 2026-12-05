@@ -166,10 +166,12 @@ export function cleanWx(w) {
   return { at: tOk(w.at), ...(where ? { for: where } : {}), days, ...(w.err ? { err: str(w.err, 140) } : {}), ...(tOk(w.fcAt) ? { fcAt: tOk(w.fcAt) } : {}) };
 }
 
-// A tick's count ('q:ID') is a whole number up to 90 (three a day for the longest laundry limit), 0 for none.
+// A tick's count ('q:ID') is a whole number up to 600, 0 for none: as many as a thing can come, twenty a day (a list
+// from a link or a paste can have more than three) for the longest laundry limit, 30 days. Any lower and a tick for as
+// many as that would read back as one for fewer, and never stay ticked.
 const cleanMark = (m, k = '') => {
   if (!m || typeof m !== 'object') return null;
-  const v = k[0] === 'q' ? (typeof m.v === 'number' ? Math.round(numOk(m.v, 0, 90)) : undefined)
+  const v = k[0] === 'q' ? (typeof m.v === 'number' ? Math.round(numOk(m.v, 0, 600)) : undefined)
     : m.v === null ? null : typeof m.v === 'boolean' ? m.v : typeof m.v === 'number' ? numOk(m.v, 0, 9) : idOk(m.v) ? m.v : undefined;
   return v === undefined ? null : { v, t: tOk(m.t) };
 };
