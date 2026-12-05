@@ -105,7 +105,7 @@ function render() {
     shownTrip = shownAt = '';
     // The first drawing after the page loads counts as a move too, but a draft kept through a reload is for it.
     if (current) dropDraft();
-    draft = null; packedSeen = null; cheer = null; linger.clear(); clearTimeout(lingerT); lingerT = null;
+    draft = null; packedSeen = null; cheer = null; peek = ''; linger.clear(); clearTimeout(lingerT); lingerT = null;
     if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom, n: history.state?.n || newPlace() });
     else if (!history.state.n) remember({ ...history.state, n: newPlace() });
     lastHash = hash; lastFrom = history.state?.from ?? '';
@@ -463,12 +463,15 @@ const theBag = b => (/\b(bag|case|pack|backpack|suitcase|pouch|kit|box|tote|purs
 
 // Which way a trip opens: the way it was picked on this device today, or else Going, and from its last day on,
 // Coming home. A pick lasts the day, so a trip switched back to Going while packing opens on Coming home the morning
-// you leave the hotel. Its luggage tag counts the same way.
-const tripMode = t => store.mode(t.id, today()) || (today() >= t.end ? 'back' : 'go');
+// you leave the hotel. Its luggage tag counts the same way. Before the trip's first day, Coming home is only a look
+// (peek: the trip's id), which lasts until the trip is left, so its tag and its next opening are Going again.
+let peek = '';
+const tripMode = t => (today() < t.start ? (peek === t.id ? 'back' : 'go') : store.mode(t.id, today()) || (today() >= t.end ? 'back' : 'go'));
 // Going or Coming home, tapped: the switch shows it at once, and the trip is drawn the other way just after.
 function pickMode(e, t, to) {
   for (const b of e.currentTarget.parentNode.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
-  store.setMode(t.id, to, today());
+  if (today() < t.start) peek = to === 'back' ? t.id : '';
+  else store.setMode(t.id, to, today());
   drawAfterPaint();
 }
 

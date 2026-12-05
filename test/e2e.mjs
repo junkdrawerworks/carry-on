@@ -2097,6 +2097,59 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= A look at Coming home before the trip =================
+// Before a trip's first day, Coming home is only a look: once the trip is left, its luggage tag and its next opening are
+// Going again, and nothing is kept for the day. From the first day on, a pick lasts the day.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 6 });
+  const id = page.url().split('/').at(-1);
+  await tickRow(page, 'Toothpaste');
+  const opened = () => page.locator('.seg.mode [aria-pressed="true"]').innerText();
+  const tag = name => page.locator('.tag-card', { has: page.locator('h2', { hasText: name }) });
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  assert.equal(await opened(), 'Coming home');
+  assert.deepEqual(await page.locator('main .bag:not(.jobs) .name').allInnerTexts(), ['Toothpaste'], 'what was ticked going');
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.match(await tag('Lisbon').locator('.packed').innerText(), /^1 of \d+ packed$/, 'the tag counts going');
+  await tag('Lisbon').click();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await opened(), 'Going', 'and the trip opens on Going');
+  assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem('carry-on.device') || '{}').mode?.[id], id), undefined, 'nothing kept for the day');
+  // Looked at, then Going again by hand, then left: Going.
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  await page.click('.seg.mode >> text=Going');
+  await drawn(page);
+  await page.click('.crumb');
+  await tag('Lisbon').click();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await opened(), 'Going');
+  // Under way, Coming home picked lasts the day: on the tag, on opening it again, and through a reload.
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn, t0 = D.today(), chi = { name: 'Chicago', admin: 'Illinois', country: 'United States', cc: 'US', lat: 41.85, lon: -87.65 };
+    store.apply(d => M.putTrip(d, { id: 'away', place: chi, start: D.add(t0, -1), end: D.add(t0, 2), travel: 'drive', name: '' }));
+  });
+  await page.goto(base + '#/trip/away');
+  await page.waitForSelector('.pass h1:has-text("Chicago")');
+  assert.equal(await opened(), 'Going');
+  await page.click('.seg.mode >> text=Coming home');
+  await drawn(page);
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.match(await tag('Chicago').locator('.packed').innerText(), /back in the bags$/);
+  await tag('Chicago').click();
+  await page.waitForSelector('.pass h1:has-text("Chicago")');
+  assert.equal(await opened(), 'Coming home');
+  await page.reload();
+  await page.waitForSelector('.pass h1:has-text("Chicago")');
+  assert.equal(await opened(), 'Coming home', 'kept for the day');
+  await ctx.close();
+}
+
 // ================= A trip under way =================
 // On its last day a trip opens on Coming home, and its luggage tag counts the same way. Its weather shows today,
 // with the days gone by faint, and a strip that scrolls sideways starts at today and stays where it's put.
