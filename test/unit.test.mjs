@@ -6,14 +6,14 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
 import { starterList } from '../js/starter.js';
 import { tripCalendar, googleCalendarLink } from '../js/calendar.js';
 import { store } from '../js/store.js'; // in Node there's no localStorage, so it keeps the doc in memory only
-import { add, span, yearsBack, range, weekday, short, long, dayLong } from '../js/days.js';
+import { add, span, yearsBack, range, weekday, short, long, dayLong, nights, today as dayOf } from '../js/days.js';
 
 const T = '2026-11-02';
 const starter = () => M.startWith(M.blankDoc(), starterList());
@@ -2867,6 +2867,223 @@ test('qty', () => {
   assert.equal(qtyOf(doc, doc.trips.t1, { per: 'day' }), 3);
   assert.equal(qtyOf(doc, doc.trips.t1, { per: '', qty: 2 }), 2);
   assert.ok(conditions(doc, doc.trips.t1).on.fly);
+});
+
+// ================= Random sequences on two phones =================
+// What two phones do over a few weeks, picked at random from a seed and run through the functions the page uses:
+// bags, things, occasions, trips and their dates (unticking what a longer trip needs more of), ticks, stops,
+// settings, a list added or used instead and its Undo, Go again, a trip packed and brought home, Add it to my list,
+// Buy it there and Pack it, Google Drive syncs (a first one when a phone joins or the file is new) and a backup
+// restored. After every step: the doc reads back as itself, merging the two phones' copies is commutative and
+// idempotent, every trip's list is drawn without throwing and from bags that are there, Coming home has everything
+// ticked going, and a new trip carries nothing. Every 50 steps both phones sync till they agree, and every newest
+// tick either made is on both. A failure names the seed and the step.
+function mulberry32(a) {
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const FUZZ_PLACES = [LISBON, LONDON, PARIS, { name: 'Chicago', admin: 'Illinois', country: 'United States', cc: 'US', lat: 41.85, lon: -87.65 },
+  { name: 'San Juan', admin: 'San Juan', country: 'Puerto Rico', cc: 'PR', lat: 18.4663, lon: -66.1057 }, { name: 'Tokyo', admin: 'Tokyo', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.6917 }, { name: 'Somewhere' }];
+const FUZZ_THINGS = ['Socks', 'socks', 'Underwear', 'Phone charger', 'Passport', 'Plug adapter', 'Sunscreen', 'Umbrella', 'Warm coat', 'Dog leash',
+  'Kibble', 'Drill', 'Kona’s bed', "Kona's bed", 'Swimsuit', 'Ski goggles x2', '3 pairs of socks', 'Pills (2)', 'Trash out', 'Lock up'];
+const FUZZ_BAGS = [['Clothes', 'bag'], ['Toiletries bag', 'bag'], ['Electronics', 'bag'], ['Dog bag', 'bag'], ['Build kit', 'bag'], ['Day bag', 'bag'],
+  ['Leaving the house', 'leave'], ['House jobs', 'leave'], ['Leaving the hotel', 'back'], ['Rental jobs', 'back']];
+const FUZZ_PASTES = ['Weekend\n\nCLOTHES\n☐ Socks ×3 (one a day)\n☐ Compression socks\n\nTOILETRIES\n☐ Toothbrush\n',
+  'Dog bag:\n- Dog leash\n- Kibble\nHouse jobs:\n- Trash out', 'Socks\nPassport\nPhone charger\nSunscreen\n'];
+const FUZZ_OPS = Object.entries({ start: 1, bag: 4, delBag: 2, undo: 2, thing: 10, editThing: 5, delThing: 2, nudge: 2, tag: 1.5, delTag: 0.5, trip: 3, dates: 2,
+  delTrip: 1, tick: 16, cond: 2, extra: 3, delExtra: 1, stop: 2, delStop: 1, pref: 2, wx: 2, list: 2, undoList: 1, again: 2, cycle: 1, row: 3, sync: 10,
+  newFile: 0.5, backup: 1, restore: 1 });
+// The ticks a doc holds, by trip and key, each with its time and value; the newest of two sets; a known tick a doc
+// doesn't have (changed: one it has changed since is fine).
+const ticksOf = doc => new Map(Object.values(doc.trips).flatMap(t => Object.entries(t.marks || {}).map(([k, m]) => [`${t.id} ${k}`, { t: m.t, c: M.canon(m) }])));
+const newest = (a, b) => { const out = new Map(a); for (const [k, y] of b) { const x = out.get(k); if (!x || y.t > x.t || (y.t === x.t && y.c > x.c)) out.set(k, y); } return out; };
+const older = (K, doc, changed = false) => {
+  const T = ticksOf(doc);
+  for (const [k, want] of K) { const got = T.get(k); if (changed ? !got || got.t < want.t : got?.c !== want.c) return `${k} is ${got?.c}, the newest was ${want.c}`; }
+  return '';
+};
+// Whether two docs hold the same, as M.canon would say (keys in any order, undefined as missing), without the text.
+const same = (x, y) => {
+  if (x === y || !x || !y || typeof x !== 'object' || typeof y !== 'object') return x === y;
+  const kx = Object.keys(x).filter(k => x[k] !== undefined), ky = Object.keys(y).filter(k => y[k] !== undefined);
+  return Array.isArray(x) === Array.isArray(y) && kx.length === ky.length && kx.every(k => y[k] !== undefined && Object.hasOwn(y, k) && same(x[k], y[k]));
+};
+// After a first merge a thing can take the other phone's id, and its ticks follow it: what's known is what's left.
+const kept = (K, doc) => { const T = ticksOf(doc); return newest(new Map([...K].filter(([k]) => T.has(k))), T); };
+
+function fuzz(seed, steps) {
+  const rng = mulberry32(seed), pick = a => a[Math.floor(rng() * a.length)], chance = p => rng() < p, int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+  let now = Date.parse('2026-11-01T12:00:00Z'), n = 0, step = 0;
+  Date.now = () => now;
+  const id = p => `${p}${seed}x${(n++).toString(36)}`, today = () => dayOf(new Date(now));
+  const phones = [0, 1].map(() => ({ doc: M.blankDoc(), K: new Map(), file: 0, undo: [], backups: [], replaced: null }));
+  const drive = { doc: null, file: 1, K: new Map() };
+  const fail = what => assert.fail(`seed ${seed}, step ${step}: ${what}`);
+  const sync = ph => {
+    if (!drive.doc) { [drive.doc, drive.K, ph.file] = [ph.doc, new Map(ph.K), drive.file]; return; }
+    const first = ph.file !== drive.file, merged = M.mergeDocs(ph.doc, M.cleanDoc(JSON.parse(M.canon(drive.doc))), { first });
+    ph.K = first ? kept(newest(ph.K, drive.K), merged) : newest(ph.K, drive.K);
+    const lost = older(ph.K, merged);
+    if (lost) fail(`a sync lost a tick: ${lost}`);
+    [drive.doc, drive.K, ph.file, ph.doc] = [merged, new Map(ph.K), drive.file, M.cleanDoc(JSON.parse(M.canon(merged)))];
+  };
+  // app.js applyCounting: a trip still to come unticks what it now needs more of.
+  const counting = (d, fn) => {
+    let next = fn(d);
+    for (const t of M.trips(next)) { const keys = t.start >= today() ? grown(d, next, t.id) : []; if (keys.length) next = M.markAll(next, t.id, keys, 0); }
+    return next;
+  };
+  const packable = (d, t) => { const p = plan(d, t, 'go'); return [...p.groups, ...(p.last ? [p.last] : [])].flatMap(g => g.rows); };
+  // app.js tripForm for Go again: the name, place, getting there, occasions and stops, as many nights, and what was
+  // added last time if picked. A trip whose stops share a night isn't offered.
+  const again = (d, t, start, picked) => {
+    const fid = id('t'), stops = M.stops(t).map(s => ({ place: s.place, from: add(start, nights(t.start, s.from)) }));
+    if (new Set(stops.map(s => s.from)).size !== stops.length) return [d, null];
+    let next = M.putTrip(d, { id: fid, place: t.place || null, start, end: add(start, nights(t.start, t.end)), travel: t.travel, name: t.name });
+    for (const g of M.tags(d)) if (t.set?.[g.id]?.v === true) next = M.setCond(next, fid, g.id, true);
+    for (const s of stops) next = M.putStop(next, fid, { id: id('s'), ...s });
+    for (const x of picked) next = M.putExtra(next, fid, { id: id('e'), name: x.name, bag: x.bag });
+    return [next, [fid, picked]];
+  };
+  const total = FUZZ_OPS.reduce((s, [, w]) => s + w, 0);
+  for (step = 1; step <= steps; step++) {
+    const ph = pick(phones), doc = ph.doc;
+    now += chance(0.05) ? int(60e3, 3 * 86400e3) : int(1, 4000);
+    const bagsL = M.bags(doc), packing = bagsL.filter(b => b.kind === 'bag'), itemsL = M.items(doc), tagsL = M.tags(doc), tripsL = M.trips(doc);
+    const t = tripsL.length ? pick(tripsL) : null, rule = () => ({ when: chance(0.3) ? [pick(['fly', 'drive', 'abroad', 'plug', 'hot', 'cold', 'rain', 'sun', ...tagsL.map(g => g.id)])] : [], unless: chance(0.1) ? [pick(['drive', 'cold'])] : [] });
+    let r = rng() * total, op = 'start', next = doc, fresh = null, local = true;
+    for (const [k, w] of FUZZ_OPS) if ((r -= w) < 0) { op = k; break; }
+    if (!bagsL.length && chance(0.5)) op = 'start';
+    switch (op) {
+      case 'start': if (!bagsL.length) next = M.startWith(doc, starterList()); break;
+      case 'bag': { const [name, kind] = pick(FUZZ_BAGS); next = M.putBag(doc, { id: id('b'), name, kind, icon: '🧳', ...(kind === 'bag' ? rule() : {}) }); break; }
+      case 'delBag': if (bagsL.length) { const b = pick(bagsL); ph.undo.push(['bag', b.id, M.items(doc, b.id).map(x => x.id)]); next = M.removeBag(doc, b.id); } break;
+      case 'delThing': if (itemsL.length) { const x = pick(itemsL); ph.undo.push(['item', x.id]); next = M.removeItem(doc, x.id); } break;
+      case 'delTag': if (tagsL.length) { const g = pick(tagsL); ph.undo.push(['tag', g.id]); next = M.removeTag(doc, g.id); } break;
+      case 'delTrip': if (t) { ph.undo.push(['trip', t.id]); next = M.removeTrip(doc, t.id); } break;
+      case 'undo': if (ph.undo.length) { const [k, x, ids] = ph.undo.pop(); next = k === 'bag' ? M.restoreBag(doc, x, ids) : k === 'item' ? M.restoreItem(doc, x) : k === 'tag' ? M.restoreTag(doc, x) : M.restoreTrip(doc, x); } break;
+      case 'thing': if (bagsL.length) { const b = chance(0.85) && packing.length ? pick(packing) : pick(bagsL); next = counting(doc, d => M.putItem(d, { id: id('i'), name: pick(FUZZ_THINGS), bag: b.id, qty: chance(0.2) ? int(1, 3) : 1, per: chance(0.15) ? 'day' : '', ...(chance(0.08) ? { last: true } : {}), ...rule() })); } break;
+      case 'editThing': if (itemsL.length) { const x = pick(itemsL); next = counting(doc, d => M.putItem(d, { id: x.id, ...(chance(0.3) ? { name: pick(FUZZ_THINGS) } : {}), ...(chance(0.25) ? { bag: pick(bagsL).id } : {}), ...(chance(0.3) ? { qty: int(1, 4), per: chance(0.5) ? 'day' : '' } : {}), ...(chance(0.3) ? rule() : {}) })); } break;
+      case 'nudge': if (itemsL.length && bagsL.length) next = M.nudge(doc, ...(chance(0.3) ? ['bags', pick(bagsL).id] : ['items', pick(itemsL).id]), chance(0.5) ? 1 : -1); break;
+      case 'tag': next = M.putTag(doc, { id: id('o'), name: pick(['Long stay', 'Dogs', 'Wedding', 'Work']), icon: '🏷️' }); break;
+      case 'trip': { const s = add('2026-11-01', int(-20, 60)), tid = id('t'); next = M.putTrip(doc, { id: tid, place: pick(FUZZ_PLACES), start: s, end: add(s, int(0, 12)), travel: pick(M.TRAVEL), name: chance(0.3) ? 'Trip' : '' }); if (tagsL.length && chance(0.4)) next = M.setCond(next, tid, pick(tagsL).id, true); break; }
+      case 'dates': if (t) {
+        // app.js tripForm's save: the weather goes, and when Leave and Back both move the same way, the stops move with Leave.
+        const by = int(-5, 5), back = chance(0.6) ? int(-4, 6) : by, s = add(t.start, by), e = add(t.end, back) < s ? s : add(t.end, back), mv = Math.sign(by) === Math.sign(back) ? by : 0;
+        if (M.stops(t).every(x => add(x.from, mv) > s && add(x.from, mv) < e)) next = counting(doc, d => M.stops(t).reduce((n2, x) => M.clearWx(M.putStop(n2, t.id, { id: x.id, place: x.place, from: add(x.from, mv) }), t.id, x.id), M.clearWx(M.putTrip(d, { id: t.id, start: s, end: e }), t.id)));
+      } break;
+      case 'tick': if (t) {
+        const mode = chance(0.7) ? 'go' : 'back', p = plan(doc, t, mode), rows = [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows), what = rng();
+        if (!rows.length) break;
+        if (what < 0.15) next = M.markAll(doc, t.id, rows.filter(() => chance(0.5)).map(x => x.key), chance(0.8) ? 1 : 0);
+        else if (what < 0.65) { const x = pick(rows); next = M.mark(doc, t.id, x.key, mode === 'back' && chance(0.15) ? 2 : x.done ? 0 : 1); }
+        else if (what < 0.8 && bagsL.length) next = M.mark(doc, t.id, 'x:' + (chance(0.7) && itemsL.length ? pick(itemsL) : pick(bagsL)).id, pick(['skip', 'add', 0]));
+        else if (what < 0.9 && packing.length) next = M.mark(doc, t.id, 'b:' + pick(rows).id, pick(packing).id);
+        else next = M.mark(doc, t.id, 'l:' + pick(rows).id, pick([true, false, null]));
+      } break;
+      case 'cond': if (t) next = M.setCond(doc, t.id, pick(['abroad', 'plug', 'hot', 'cold', 'rain', ...tagsL.map(g => g.id)]), pick([true, false, null])); break;
+      case 'extra': if (t && packing.length) { const eid = id('e'); next = M.putExtra(doc, t.id, { id: eid, name: pick(FUZZ_THINGS), bag: pick(packing).id }); if (chance(0.3)) next = M.mark(next, t.id, 'p:' + eid, 1); } break;
+      case 'delExtra': if (t && M.extras(t).length) next = M.removeExtra(doc, t.id, pick(M.extras(t)).id); break;
+      case 'stop': if (t && nights(t.start, t.end) >= 2) { const from = add(t.start, int(1, nights(t.start, t.end) - 1)); if (!M.stops(t).some(s => s.from === from)) next = M.putStop(doc, t.id, { id: id('s'), place: pick(FUZZ_PLACES.slice(0, 6)), from }); } break;
+      case 'delStop': if (t && M.stops(t).length) next = M.removeStop(doc, t.id, pick(M.stops(t)).id); break;
+      case 'pref': { const k = pick(['home', 'units', 'laundry']), v = k === 'home' ? pick(['US', 'PT', 'GB']) : k === 'units' ? pick(['C', 'F']) : int(2, 10); next = k === 'laundry' ? counting(doc, d => M.setPref(d, k, v)) : M.setPref(doc, k, v); break; }
+      case 'wx': if (t?.place?.lat !== undefined) next = M.setWx(doc, t.id, { at: now, for: placeKey(t.place), days: range(t.start, t.end).map(d => day(d, int(5, 35), int(-10, 5), { mm: int(0, 9), pop: int(0, 100), uv: int(0, 10) })) }); break;
+      case 'list': {
+        const list = pick([() => starterList(), () => parsePaste(pick(FUZZ_PASTES)), () => JSON.parse(JSON.stringify(M.listOf(pick(phones).doc)))])();
+        if (chance(0.5)) next = M.addList(doc, list);
+        else { next = M.replaceList(doc, list); ph.replaced = { before: doc, after: next }; }
+        break;
+      }
+      case 'undoList': if (ph.replaced) { next = M.undoReplace(doc, ph.replaced.before, ph.replaced.after); ph.replaced = null; } break;
+      case 'again': if (t) [next, fresh] = again(doc, t, add(t.start, int(3, 60)), chance(0.5) ? lastAdded(doc, t) : []); break;
+      case 'cycle': if (t) {
+        // Packed and brought home, everything ticked both ways and one thing not coming back, then planned again.
+        const p0 = plan(doc, t, 'go');
+        next = M.markAll(doc, t.id, [...p0.groups, ...(p0.last ? [p0.last] : []), ...p0.tasks].flatMap(g => g.rows.map(x => x.key)), 1);
+        const p = plan(next, next.trips[t.id], 'back');
+        next = M.markAll(next, t.id, [...p.groups, ...p.tasks].flatMap(g => g.rows.map(x => x.key)), 1);
+        if (p.groups.length) next = M.mark(next, t.id, p.groups[0].rows[0].key, 2);
+        [next, fresh] = again(next, next.trips[t.id], add(t.end, 7), lastAdded(next, next.trips[t.id]));
+      } break;
+      case 'row': if (t) {
+        // A row's ⋯ on a trip: Add it to my list for a thing just for this trip, or Buy it there; and To buy there's Pack it.
+        const rows = packable(doc, t), extra = rows.filter(x => x.extra), buy = plan(doc, t, 'go').buy, what = rng();
+        if (what < 0.4 && extra.length && packing.length) {
+          const x = pick(extra), nid = id('i'), bag = t.marks?.['b:' + x.id]?.v || t.extras[x.id].bag, g = guess(x.name);
+          next = toListDoc(doc, t.id, x.id, { nid, bag: packing.some(b => b.id === bag) ? bag : packing[0].id, guess: { ...g, when: g.when.filter(k => condInfo(doc, k)) }, under: t.start < today() });
+          if (!onGoing(next, next.trips[t.id], nid)) fail(`${x.name}, added to My list, went off the trip`);
+        } else if (what < 0.75 && rows.length) {
+          const x = pick(rows), ticked = t.marks?.['p:' + x.id]?.v === 1;
+          next = M.mark(doc, t.id, 'x:' + x.id, 'buy');
+          if (ticked) next = M.mark(next, t.id, 'p:' + x.id, 0);
+          if (!plan(next, next.trips[t.id], 'go').buy.some(b => b.id === x.id) || onGoing(next, next.trips[t.id], x.id)) fail(`${x.name} isn’t only under To buy there`);
+        } else if (buy.length) {
+          const x = pick(buy), stale = t.marks?.['p:' + x.id]?.v === 1 && !packedSince(t, x.id);
+          const d0 = stale ? M.mark(doc, t.id, 'p:' + x.id, 0) : doc, n2 = M.mark(d0, t.id, 'x:' + x.id, 0);
+          next = onGoing(n2, n2.trips[t.id], x.id) ? n2 : M.mark(d0, t.id, 'x:' + x.id, 'add');
+          if (!onGoing(next, next.trips[t.id], x.id) || plan(next, next.trips[t.id], 'go').buy.some(b => b.id === x.id)) fail(`Pack it didn’t put ${x.name} back`);
+        }
+      } break;
+      case 'sync': sync(ph); next = ph.doc; local = false; break;
+      case 'newFile': [drive.file, drive.doc, drive.K] = [drive.file + 1, null, new Map()]; break;
+      case 'backup': ph.backups.push(JSON.stringify({ ...M.cleanDoc(doc), saved: 'x' })); break;
+      case 'restore': if (ph.backups.length) {
+        // A first merge where nothing counts as removed (keepAll).
+        store.apply(() => doc);
+        store.restoreBackup(pick(ph.backups));
+        next = store.doc;
+        ph.K = kept(ph.K, next);
+      } break;
+    }
+    // A change made on this phone only adds to what it knows.
+    if (local) { const lost = older(ph.K, next, true); if (lost) fail(`${op} lost a tick: ${lost}`); ph.K = newest(ph.K, ticksOf(next)); }
+    ph.doc = next;
+    if (!same(M.cleanDoc(JSON.parse(M.canon(next))), next)) fail(`after ${op}, the doc doesn’t read back as itself`);
+    const [a, b] = phones.map(x => x.doc), ab = M.mergeDocs(a, b);
+    if (!same(M.mergeDocs(b, a), ab)) fail(`after ${op}, merging isn’t commutative`);
+    if (!same(M.mergeDocs(ab, next), ab)) fail(`after ${op}, merging again changes the merge`);
+    const shown = new Set(M.bags(next).map(x => x.id)), there = bag => shown.has(bag.id) || bag.id === '_loose';
+    for (const trip of M.trips(next).sort((x, y) => M.touched(y) - M.touched(x)).slice(0, 3)) {
+      let p;
+      for (const mode of ['go', 'back']) {
+        try { p = plan(next, trip, mode); } catch (e) { fail(`after ${op}, ${trip.id}'s list ${mode} threw ${e.stack}`); }
+        if (![...p.groups, ...p.tasks, ...(p.last?.rows || []).map(x => ({ bag: x.goes })), ...p.buy].every(g => there(g.bag))) fail(`after ${op}, ${trip.id} ${mode} has a row in a bag that isn’t there`);
+      }
+      // Coming home (p, the last drawn) has everything ticked going but what's to buy there (unless packed since), a
+      // job (a thing whose bag is now a list of jobs is one), or a one-trip thing taken off.
+      const home = new Set(p.groups.flatMap(g => g.rows.map(x => x.id)));
+      for (const [k, m] of Object.entries(trip.marks || {})) {
+        const xid = k.slice(2), it = Object.hasOwn(next.items, xid) ? next.items[xid] : null, ex = Object.hasOwn(trip.extras || {}, xid) ? trip.extras[xid] : null;
+        if (k[0] !== 'p' || m.v !== 1 || home.has(xid) || (trip.marks['x:' + xid]?.v === 'buy' && !packedSince(trip, xid))) continue;
+        if ((it && (next.bags[it.bag]?.kind ?? 'bag') === 'bag') || (ex && !M.gone(ex))) fail(`after ${op}, ${(it || ex).name} was packed going but isn’t on Coming home`);
+      }
+    }
+    if (fresh) {
+      const [fid, picked] = fresh, trip = next.trips[fid], [go, back] = ['go', 'back'].map(m => plan(next, trip, m));
+      if (Object.values(trip.marks || {}).some(m => m.v !== 0 && m.v !== null) || go.done || back.done || go.buy.length) fail(`after ${op}, the new trip starts with something ticked, moved or to buy`);
+      if (M.extras(trip).map(x => x.name).sort().join() !== picked.map(x => x.name).sort().join()) fail(`after ${op}, the new trip carries other one-trip things than were picked`);
+    }
+    if (step % 50 === 0) {
+      for (let round = 0; round < 3; round++) phones.forEach(sync);
+      if (!same(phones[0].doc, phones[1].doc)) fail('the phones don’t agree after syncing');
+      const K = newest(phones[0].K, phones[1].K);
+      for (const x of phones) { const lost = older(K, x.doc); if (lost) fail(`a newest tick isn’t on both phones: ${lost}`); }
+    }
+  }
+}
+
+test('random sequences on two phones keep every invariant', () => {
+  const realNow = Date.now, realCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto'), saved = store.doc;
+  try {
+    for (const seed of [1, 2, 3]) {
+      const bytes = mulberry32(seed * 7 + 1);
+      Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues: b => { for (let i = 0; i < b.length; i++) b[i] = bytes() * 256 | 0; return b; } } });
+      fuzz(seed, 150);
+    }
+  } finally {
+    Date.now = realNow;
+    Object.defineProperty(globalThis, 'crypto', realCrypto);
+    store.apply(() => saved);
+  }
 });
 
 // The service worker keeps what's needed to open offline: on a first visit the page's own files load before it takes
