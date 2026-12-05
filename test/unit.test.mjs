@@ -1100,6 +1100,43 @@ test('a trip that’s over keeps the list it had; one still to come or under way
   }
 });
 
+test('a trip that’s over: what it kept going and was unticked since stays on it, unticked, to tick again', () => {
+  const t0 = realToday(), at = clock.today;
+  clock.today = realToday;
+  try {
+    let d = M.setPref(starter(), 'home', 'US');
+    d = M.putTrip(d, { id: 'past', start: add(t0, -10), end: add(t0, -6), travel: 'drive' });
+    let p = plan(d, d.trips.past);
+    d = M.markAll(d, 'past', [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows).map(r => r.key), 1);
+    // Since then: a ticked thing and a ticked job deleted, and the house jobs only for work trips now.
+    later();
+    d = M.putBag(M.removeItem(M.removeItem(d, 's-clothes-belt'), 's-leave-take-out-the-trash'), { id: 's-leave', when: ['work'] });
+    p = plan(d, d.trips.past);
+    const total = p.total;
+    assert.equal(p.done, total);
+    // Each unticked by a tap: still on the trip, unticked, and nothing of it goes under Left off.
+    later();
+    const keys = ['p:s-clothes-belt', 'p:s-leave-take-out-the-trash', 'p:s-leave-set-the-thermostat'];
+    const off = keys.reduce((x, k) => M.mark(x, 'past', k, 0), d);
+    p = plan(off, off.trips.past);
+    const rows = [...p.groups, ...p.tasks].flatMap(g => g.rows);
+    assert.deepEqual([p.done, p.total], [total - 3, total]);
+    assert.deepEqual(keys.map(k => [rows.find(r => r.key === k)?.name, rows.find(r => r.key === k)?.done]), [['Belt', false], ['Take out the trash', false], ['Set the thermostat', false]]);
+    assert.ok(!p.leftBags.some(l => l.bag.id === 's-leave') || p.leftBags.find(l => l.bag.id === 's-leave').count === 0);
+    // And ticked again, it's as it was.
+    const back = keys.reduce((x, k) => M.mark(x, 'past', k, 1), off);
+    assert.deepEqual([plan(back, back.trips.past).done, plan(back, back.trips.past).total], [total, total]);
+    // Unticked before the trip was over, and deleted since: not on it, as it wasn't packed when it ended.
+    let early = M.setPref(starter(), 'home', 'US');
+    early = M.putTrip(early, { id: 'past', start: add(t0, -10), end: add(t0, -6), travel: 'drive' });
+    early = { ...early, trips: { ...early.trips, past: { ...early.trips.past, marks: { 'p:s-clothes-belt': { v: 0, t: Date.parse(add(t0, -8) + 'T12:00:00') } } } } };
+    early = M.removeItem(early, 's-clothes-belt');
+    assert.ok(!plan(early, early.trips.past).groups.flatMap(g => g.rows).some(r => r.name === 'Belt'));
+  } finally {
+    clock.today = at;
+  }
+});
+
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {
   let doc = trip(starter(), { travel: 'drive' });
   const rowsOf = p => p.groups.flatMap(g => g.rows.map(r => `${g.bag.name}: ${r.name}${r.deleted ? ' (deleted)' : ''}`));
