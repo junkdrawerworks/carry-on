@@ -8,7 +8,7 @@
 // fingerprint of every file in SHELL: change any of them and test/unit.test.mjs fails until FILES is changed to match
 // (it says what to), which changes this file, so every copy is made whole again at once.
 const CACHE = 'carry-on-v34'; // bump the number when the file list changes
-const FILES = '172f04ac'; // test/unit.test.mjs checks this
+const FILES = 'e0d283a8'; // test/unit.test.mjs checks this
 const SHELL = [
   './', 'index.html', 'css/app.css', 'icon.svg', 'icon-180.png', 'manifest.webmanifest',
   'fonts/figtree.woff2', 'fonts/barlow-condensed-700.woff2',

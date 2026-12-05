@@ -2089,7 +2089,8 @@ function offerList(given, title, { back = null, link = false, code = '' } = {}) 
       h('div', { class: 'stack' },
         has ? h('button', { type: 'button', class: 'btn primary', onclick: () => add(close, list) }, 'Add it to my list') : null,
         h('button', { type: 'button', class: has ? 'btn' : 'btn primary', onclick: () => replace(close, list) }, has ? 'Use it instead of my list' : 'Use this list'),
-        has ? h('p', { class: 'muted small' }, 'Using it instead keeps your trips. Their ticks still count for things on both lists.') : null,
+        // With Google Drive on, what's done here goes to every device saving there at its next sync.
+        has || drive.isOn() ? h('p', { class: 'muted small' }, [has ? 'Using it instead keeps your trips. Their ticks still count for things on both lists.' : '', drive.isOn() ? 'With Google Drive on, it becomes your list on every device.' : ''].filter(Boolean).join(' ')) : null,
         back ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { chose = true; close(); back(); } }, 'Back') : null),
     ];
   }, { wide: true, done: link ? () => {
@@ -2252,7 +2253,8 @@ function settingsView() {
         go('#/');
         toast(kept ? 'Erased from this device. Your Google Drive copy is still there.' : 'Erased.');
       }),
-      on ? h('p', { class: 'muted small' }, 'To remove it from Drive too, delete the Carry On folder there.') : '');
+      // A device still saving makes the folder and its file again at its next sync (sync.js folder() and create()).
+      on ? h('p', { class: 'muted small' }, 'To remove it from Drive too, stop saving on your other devices first, then delete the Carry On folder there: a device still saving puts it back.') : '');
   };
   drawZone();
   queueMicrotask(() => drive.watch(() => { if (!zone.isConnected) return false; drawZone(); }, () => zone.isConnected));
@@ -2303,7 +2305,7 @@ function settingsView() {
         } })))),
     h('section', { class: 'card' },
       h('h2', {}, 'About'),
-      h('p', { class: 'small' }, 'Forecasts, past weather and place search come from ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo'), `. Looking up a trip sends its places and dates there; nothing else leaves this browser${aboutUnless()}. Plug types are from the IEC’s list of world plugs.`),
+      h('p', { class: 'small' }, 'Forecasts, past weather and place search come from ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo'), `. Looking up a trip sends its places and dates there; nothing else of yours leaves this browser${aboutUnless()}. Plug types are from the IEC’s list of world plugs.`),
       // Every rule in weather.js summarize(), with no break between a number and its unit.
       h('p', { class: 'small muted' }, 'Hot means a high of 28\u00a0°C or more (over 82\u00a0°F); cool, a low of 13\u00a0°C (55\u00a0°F) or less; cold, a low of 4\u00a0°C (39\u00a0°F) or less, or highs that average 10\u00a0°C (50\u00a0°F) or less. Rain means a 50% chance of rain or more, or 3\u00a0mm (0.1\u00a0in) or more, on any day; for typical weather, rain on 3 days in 10. Snow means 0.5\u00a0cm (0.2\u00a0in) or more on any day; for typical weather, snow on 3 days in 20. Strong sun means a UV index of 6 or more; for typical weather, it’s estimated from how high the sun gets there and how sunny those days were.')),
     zone,

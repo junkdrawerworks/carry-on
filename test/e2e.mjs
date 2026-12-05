@@ -2389,6 +2389,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.goto(base + '#list=' + code);
   await until(() => sheetOpen(page), 'the list offer');
   assert.equal(await page.locator('.sheet .btn.primary').innerText(), 'Add it to my list', 'adding is the main button');
+  assert.equal(await page.locator('.sheet .stack p').innerText(), 'Using it instead keeps your trips. Their ticks still count for things on both lists.', 'nothing about Drive with it off');
   await page.click('text=Use it instead of my list');
   await page.waitForSelector('.bag.edit');
   assert.deepEqual(await page.locator('.bag.edit h2').allInnerTexts(), ['BEACH BAG']);
@@ -3313,15 +3314,15 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     assert.deepEqual(Object.fromEntries(url.searchParams), { action: 'TEMPLATE', text: 'Lisbon', dates: `${s}/${e}`, details: `Your packing list: ${base}#/trip/${aid}`, crm: 'AVAILABLE' });
     await fits(android.page, 'the trip with Open in Google Calendar');
     // Settings' About says so, as Open in Google Calendar sends Google the trip.
-    const about = async p => { await p.goto(base + '#/settings'); return (await p.locator('.card', { has: p.locator('h2', { hasText: 'About' }) }).locator('p').first().innerText()).match(/nothing else leaves this browser[^.]*\./)[0]; };
-    assert.equal(await about(android.page), 'nothing else leaves this browser unless you tap Open in Google Calendar.');
+    const about = async p => { await p.goto(base + '#/settings'); return (await p.locator('.card', { has: p.locator('h2', { hasText: 'About' }) }).locator('p').first().innerText()).match(/nothing else of yours leaves this browser[^.]*\./)[0]; };
+    assert.equal(await about(android.page), 'nothing else of yours leaves this browser unless you tap Open in Google Calendar.');
     await android.ctx.close();
     const both = await phone({ google: fakeGoogle(), userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36' });
-    assert.equal(await about(both.page), 'nothing else leaves this browser unless you turn on Google Drive or tap Open in Google Calendar.');
+    assert.equal(await about(both.page), 'nothing else of yours leaves this browser unless you turn on Google Drive or tap Open in Google Calendar.');
     await both.ctx.close();
-    assert.equal(await about(page), 'nothing else leaves this browser.', 'not an Android phone');
+    assert.equal(await about(page), 'nothing else of yours leaves this browser.', 'not an Android phone');
     const driveOnly = await phone({ google: fakeGoogle() });
-    assert.equal(await about(driveOnly.page), 'nothing else leaves this browser unless you turn on Google Drive.');
+    assert.equal(await about(driveOnly.page), 'nothing else of yours leaves this browser unless you turn on Google Drive.');
     await driveOnly.ctx.close();
   }
   // The event's link, opened in a browser that never had the trip (an iPhone's Safari, while Carry On is on its Home
@@ -3739,7 +3740,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Save to Google Drive');
   await until(async () => g.files().some(f => f.appProperties?.carryon === 'sync' && f.body), 'the file in Drive');
   assert.equal(await page.locator('#cloud').isVisible(), true);
-  assert.equal(await page.locator('.danger-zone p').innerText(), 'To remove it from Drive too, delete the Carry On folder there.');
+  assert.equal(await page.locator('.danger-zone p').innerText(), 'To remove it from Drive too, stop saving on your other devices first, then delete the Carry On folder there: a device still saving puts it back.');
   const erase = page.locator('.danger-zone .btn');
   await erase.click();
   assert.equal(await erase.innerText(), 'Tap again: your Google Drive copy stays');
@@ -4082,6 +4083,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   });
   await a.page.goto(base + '#list=' + code);
   await until(() => sheetOpen(a.page), 'the list offer');
+  assert.equal(await a.page.locator('.sheet .stack p').innerText(), 'Using it instead keeps your trips. Their ticks still count for things on both lists. With Google Drive on, it becomes your list on every device.');
   await a.page.click('text=Use it instead of my list');
   await a.page.waitForSelector('.bag.edit');
   await wait(1500);
