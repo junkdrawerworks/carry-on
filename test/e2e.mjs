@@ -1729,7 +1729,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.waitForSelector('#washLabel');
   const wash = () => page.locator('.seg[aria-labelledby="washLabel"] button[aria-pressed="true"]').innerText();
   assert.equal(await wash(), 'Auto');
-  assert.equal(await page.locator('#washHelp').innerText(), 'Auto or Yes: socks and the like stop at 7 days, for laundry after that, as Settings says. No: one for every day.');
+  assert.equal(await page.locator('#washHelp').innerText(), 'Auto or Yes: socks and the like stop at 7 days, for laundry after that, as Settings says. No: for every day of the trip.');
   await page.click('[data-key="wash:no"]');
   assert.equal(await wash(), 'No');
   await page.click('text=Save');

@@ -1878,7 +1878,7 @@ function tripForm(t, again = false) {
           const b = h('button', { type: 'button', 'data-key': 'wash:' + k, 'aria-pressed': String(st.wash === k), onclick: () => { set('wash', k); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); } }, label);
           return b;
         })),
-        h('small', { id: 'washHelp', class: 'muted' }, `Auto or Yes: socks and the like stop at ${plural(R.laundry(doc()), 'day')}, for laundry after that, as Settings says. No: one for every day.`)),
+        h('small', { id: 'washHelp', class: 'muted' }, `Auto or Yes: socks and the like stop at ${plural(R.laundry(doc()), 'day')}, for laundry after that, as Settings says. No: for every day of the trip.`)),
       h('div', { class: 'field' }, h('label', { for: 'name' }, 'Name it ', h('span', { class: 'muted' }, '(if you like)')), nameIn),
       errBox,
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary big', onclick: save }, editing ? 'Save' : 'Make my list'))),
