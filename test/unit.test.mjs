@@ -174,6 +174,21 @@ test('plugs', () => {
   assert.equal(plugText(plugsFor('US', 'AU')), 'Type I, 230\u00a0V', 'with no break before the V');
 });
 
+test('plugs: only the socket types the IEC or Wikipedia list, so a European plug doesn’t “fit” in Dubai or China', () => {
+  // The IEC's World Plugs list and Wikipedia's "Mains electricity by country" both give the United Arab Emirates and
+  // Oman type G only, China types A and I, and the Solomon Islands type I.
+  for (const [home, dest] of [['DE', 'AE'], ['DE', 'OM'], ['DE', 'CN'], ['GB', 'SB'], ['FR', 'IM'], ['US', 'AE']]) assert.equal(plugsFor(home, dest).need, true, `${home} to ${dest}`);
+  assert.equal(plugsFor('US', 'CN').need, false, 'US two-pin plugs still fit in China');
+  assert.equal(plugsFor('GB', 'AE').need, false);
+  let d = M.setPref(starter(), 'home', 'DE');
+  d = trip(d, { place: { name: 'Dubai', cc: 'AE', country: 'United Arab Emirates', lat: 25.0772, lon: 55.3093 } });
+  const c = conditions(d, d.trips.t1);
+  assert.deepEqual([c.auto.plug, c.why.plug], [true, 'Type G, 230\u00a0V']);
+  assert.ok(allNames(plan(d, d.trips.t1)).includes('Plug adapter'));
+  // A type either one lists stays: Israel's and Argentina's C, and Gibraltar's.
+  for (const cc of ['IL', 'AR', 'GI']) assert.equal(plugsFor('DE', cc).need, false, cc);
+});
+
 test('plugs: a country with two voltages has both, and either one on the other side of 127 V says so', () => {
   // The IEC's World Plugs list, as Wikipedia's "Mains electricity by country" cites it row by row: Brazil, types C
   // and N, 127 and 220 V; Belize, types A, B and G, 110 and 220 V.
