@@ -1307,6 +1307,35 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal((await toasts()).at(-1), 'Socks needs more now (×6), so it’s unticked.', 'Undo stays');
   await toastUndo(page);
   await until(async () => /^Lisbon: .+ are on now; .+ are off\.$/.test((await toasts()).at(-1)), 'what changed, after Undo');
+  // Changed in My list from the trip's ⋯, a thing that leaves the trip says so, and waits under Left off; closed
+  // without saving, nothing's said. A bag changed from its ⋯ the same.
+  await wait(8500);
+  const m = (await toasts()).length;
+  await more(page, 'Sunscreen');
+  await page.click('#sheet >> text=Change it in my list');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SUNSCREEN', 'the editor');
+  await closeSheet(page);
+  await wait(300);
+  assert.equal((await toasts()).length, m, 'closed without saving: nothing said');
+  await more(page, 'Sunscreen');
+  await page.click('#sheet >> text=Change it in my list');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SUNSCREEN', 'the editor');
+  for (const c of ['Hot', 'Strong sun']) await page.locator('.sheet .cond-pick .chip', { hasText: new RegExp(` ${c}$`) }).first().click();
+  for (const c of ['Swimming']) await page.locator('.sheet .cond-pick .chip[aria-pressed="true"]', { hasText: new RegExp(` ${c}$`) }).first().click();
+  await page.locator('.sheet .cond-pick .chip', { hasText: / Cold$/ }).first().click();
+  await page.click('.sheet button:text-is("Save")');
+  await until(async () => (await toasts()).at(-1) === 'Lisbon: Sunscreen is off.', 'what changing it did to the trip');
+  assert.equal(await row(page, 'Sunscreen').count(), 0);
+  if ((await page.locator('.left-head').getAttribute('aria-expanded')) !== 'true') await page.click('.left-head');
+  assert.match(await page.locator('.left .row', { hasText: 'Sunscreen' }).innerText(), /Only when it’s cold/);
+  await page.locator('.bag', { has: page.locator('h2', { hasText: /^Day bag$/i }) }).locator('[data-key^="bagmore:"]').click();
+  await page.click('#sheet >> text=Change it in my list');
+  await until(async () => /DAY BAG$/.test(await page.locator('#sheetTitle').innerText()), 'the bag’s editor');
+  await page.click('.sheet summary:text-is("Bring it only when the trip calls for…")');
+  await page.locator('.sheet .cond-pick .chip', { hasText: / Cold$/ }).first().click();
+  await page.click('.sheet button:text-is("Save")');
+  await until(async () => /^Lisbon: .+ (is|are) off\.$/.test((await toasts()).at(-1)), 'what changing the bag did to the trip');
+  assert.ok((await page.locator('.left .row').allInnerTexts()).some(x => x.startsWith('🎒 Day bag')), 'the bag under Left off');
   await ctx.close();
 }
 

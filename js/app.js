@@ -1021,7 +1021,7 @@ function itemSheet(t, r, mode, jobs) {
             bagsList.map(b => h('option', { value: b.id, selected: b.id === cur }, `${b.icon} ${b.name}`)))),
         jobs ? null : moved,
         r.extra ? h('button', { type: 'button', class: 'btn', onclick: () => { done(); toList(t, r, cur); } }, 'Add it to my list for every trip')
-          : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id]); } }, 'Change it in my list')),
+          : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id], { trip: t.id }); } }, 'Change it in my list')),
     ];
   }, { done: () => { if (movedTo && movedTo.id !== (was || (r.extra ? t.extras[id].bag : doc().items[id]?.bag))) goesIn(movedTo); } });
 }
@@ -1070,7 +1070,7 @@ function bagSheet(t, g, mode) {
         apply(d => M.mark(d, t.id, 'x:' + b.id, 'skip'));
         toast(`${b.name} is off this trip.`, { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'x:' + b.id, was || 0)) });
       } }, b.kind === 'bag' ? 'Leave this bag off this trip' : 'Skip these jobs this trip'),
-      h('button', { type: 'button', class: 'btn', onclick: () => { close(); bagEditor(b); } }, 'Change it in my list')),
+      h('button', { type: 'button', class: 'btn', onclick: () => { close(); bagEditor(b, { trip: t.id }); } }, 'Change it in my list')),
     h('p', { class: 'muted small' }, b.kind === 'bag'
       ? 'Left off, it waits under “Left off this trip” in case you change your mind. Its things stay on your list for other trips.'
       : 'Skipped, they wait under “Left off this trip” and stay on your list for other trips.'),
@@ -1597,9 +1597,11 @@ function condPicker(picked, { travel = true } = {}) {
 }
 
 // A thing in My list, or a new one (x null). when: a new one's conditions to start with (from an occasion's sheet).
-// then: what to open after Save, in place of closing (back to that occasion's sheet).
-function itemEditor(x, { when: when0 = [], then = null } = {}) {
+// then: what to open after Save, in place of closing (back to that occasion's sheet). trip: the trip it was opened
+// from (its ⋯), which says after Save what that did to its list, as Edit trip does: "Lisbon: Sunscreen is off."
+function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
   const isNew = !x;
+  watchFrom(trip);
   const bagsAll = M.bags(doc());
   const bag0 = x?.bag || bagsAll[0]?.id;
   const when = new Set(x?.when || when0), unless = new Set(x?.unless || []);
@@ -1621,6 +1623,7 @@ function itemEditor(x, { when: when0 = [], then = null } = {}) {
       if (!then) close();
       applyCounting(d => M.putItem(d, fields));
       render();
+      if (trip) sayChange({ now: true });
       then?.(fields.id);
     };
     return [
@@ -1653,8 +1656,13 @@ function itemEditor(x, { when: when0 = [], then = null } = {}) {
         } }, 'Delete'),
         h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Add it' : 'Save')),
     ];
-  }, { wide: true });
+  }, { wide: true, done: () => unwatchFrom(trip) });
 }
+
+// From a trip's ⋯, an editor for its thing or bag watches what's on the trip's list (held while it's open, as What
+// this trip calls for does), and Save says what changed. Closed without saving, the watch goes.
+function watchFrom(trip) { if (trip) watchChange(trip, { held: true }); }
+function unwatchFrom(trip) { if (trip && change?.id === trip && change.held) change = null; }
 
 // What the Delete button asks on its first tap: a bag goes with the things in it, a list of jobs with its jobs.
 function deleteAsk(b) {
@@ -1664,9 +1672,11 @@ function deleteAsk(b) {
   return n === 1 ? 'Delete it and its job?' : `Delete it and its ${n} jobs?`;
 }
 
-// A bag or list of jobs in My list, or a new one. then: what to open after Save, in place of closing.
-function bagEditor(b, { then = null } = {}) {
+// A bag or list of jobs in My list, or a new one. then: what to open after Save, in place of closing. trip: as for a
+// thing (itemEditor).
+function bagEditor(b, { then = null, trip = '' } = {}) {
   const isNew = !b;
+  watchFrom(trip);
   const when = new Set(b?.when || []), unless = new Set(b?.unless || []);
   let name, kind, note, iconPick = b?.icon || '';
   sheet(isNew ? 'Add a bag' : `${b.icon} ${b.name}`, close => {
@@ -1681,6 +1691,7 @@ function bagEditor(b, { then = null } = {}) {
       const id = b?.id || M.newId('b');
       if (!then) close();
       apply(d => M.putBag(d, { id, name: n, kind: kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless] }));
+      if (trip) sayChange({ now: true });
       then?.(id);
     };
     return [
@@ -1707,7 +1718,7 @@ function bagEditor(b, { then = null } = {}) {
         }, 'btn danger-quiet'),
         h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Add it' : 'Save')),
     ];
-  }, { wide: true });
+  }, { wide: true, done: () => unwatchFrom(trip) });
 }
 
 // What Delete asks on its first tap: what comes only for the occasion, which stays home once it's gone. "Delete it?
