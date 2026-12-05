@@ -4677,6 +4677,9 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.keyboard.press('Enter');
   await until(async () => !(await sheetOpen(page)), 'Enter to close the sheet');
   assert.match(await page.locator('main .bag', { hasText: 'Electronics' }).innerText(), /Floss/);
+  // The dialog's close event, which puts the focus back on the ⋯ and then says where it went, comes a moment after
+  // it closes: once it's said, a press goes where the next lines put the focus, not back to the ⋯.
+  await until(async () => (await said()) === 'Floss goes in Electronics this trip.', 'the toast for the move');
 
   // The page redraws after each press, and the focus stays on what was pressed, so the next Tab goes on from there.
   const focused = () => page.evaluate(() => { const a = document.activeElement; return a === document.body ? 'nothing' : a.getAttribute('aria-label') || a.textContent.trim(); });
