@@ -34,10 +34,12 @@
 //           'add' for this trip only, or 'buy' (bought there instead of packed), or 'pack' (packed this trip, though My
 //           list's Buy it there when… says to buy it there), 'b:ID' the bag it goes in this trip,
 //           'l:ID' packed last this trip (true) or with the rest (false) over what My list says, 'q:ID' how many a
-//           tick going stood for, for a thing that comes more than one (see pack) → { v, t }. A copy of Carry On
+//           tick going stood for, for a thing that comes more than one (see pack), 'g:ID' got it (1) or not (0), for a
+//           thing to buy there, or once the trip is over, one used up (rules.js got) → { v, t }. A copy of Carry On
 //           from before 'buy' (or 'pack') reads it as neither, so the thing is on its list as it would be anyway; one
 //           from before 'q' drops it when it reads a trip, so a tick it makes counts for as many as the list asks for, as
-//           before.
+//           before; and so with 'g', which merges on its own, as the ticks do, so that copy's saving the trip doesn't
+//           take it away.
 //   extras  things added for this trip only: { id: { name, bag, t, del? } }
 //   wx      the weather looked up for it (weather.js), the newest lookup wins. for: the place it was looked up
 //           for, so a lookup of a trip's old place, landing from another device, doesn't count for the new one.
@@ -215,7 +217,7 @@ function cleanMap(x, clean, keyOk = idOk) {
   for (const [k, v] of Object.entries(obj(x))) { const c = keyOk(k) && clean(v, k); if (c) out[k] = c; }
   return out;
 }
-const markKey = k => /^[prxblq]:/.test(k) && idOk(k.slice(2));
+const markKey = k => /^[prxblqg]:/.test(k) && idOk(k.slice(2));
 const cleanExtra = (x, id) => {
   const name = str(x?.name, 80);
   if (!name || !idOk(x.bag)) return null;

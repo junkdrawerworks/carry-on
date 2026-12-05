@@ -981,6 +981,46 @@ test('Buy it there when… goes with a list: its occasion goes along, and become
   assert.deepEqual(M.undoReplace(used, doc, used).items['s-liquids-sunscreen'].buy.v, ['abroad', 'long']);
 });
 
+test('got it: one tick for To buy there and Used up, each counting it once it went on that list', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = M.putTag(doc, { id: 'long', name: 'Long stay', icon: '🏡' });
+  doc = M.putItem(doc, { id: 's-liquids-toothpaste', buy: ['long'] });
+  doc = M.setCond(trip(doc, { place: { name: 'Denver', cc: 'US' } }), 't1', 'long', true);
+  // Each mark at a time of its own, as a person makes them.
+  const at = (d, k, v, t) => ({ ...d, trips: { ...d.trips, t1: { ...d.trips.t1, marks: { ...d.trips.t1.marks, [k]: { v, t } } } } });
+  const gotten = d => plan(d, d.trips.t1).buy.map(x => [x.name, x.got]).sort();
+  doc = at(doc, 'x:s-liquids-shampoo-and-conditioner', 'buy', 1000);
+  assert.deepEqual(gotten(doc), [['Shampoo and conditioner', false], ['Toothpaste', false]]);
+  // Got there: ticked, and unticked. Got it isn't packing.
+  let d = at(at(doc, 'g:s-liquids-shampoo-and-conditioner', 1, 2000), 'g:s-liquids-toothpaste', 1, 2000);
+  assert.deepEqual(gotten(d), [['Shampoo and conditioner', true], ['Toothpaste', true]], 'one My list buys there too');
+  assert.equal(plan(d, d.trips.t1).done, 0);
+  assert.deepEqual(gotten(at(d, 'g:s-liquids-toothpaste', 0, 3000)), [['Shampoo and conditioner', true], ['Toothpaste', false]]);
+  // Packed, then to buy there again: a tick from before it went back on the list doesn't count.
+  const again = at(at(d, 'x:s-liquids-shampoo-and-conditioner', 0, 3000), 'x:s-liquids-shampoo-and-conditioner', 'buy', 4000);
+  assert.deepEqual(gotten(again)[0], ['Shampoo and conditioner', false]);
+  // Used up, once the trip is over: the same tick, counted once the thing was marked not coming back. Toothpaste got
+  // on the trip and then used up is still to buy again; ticked since, it's got.
+  d = at(at(d, 'p:s-clothes-shoes', 1, 2500), 'r:s-liquids-toothpaste', 2, 5000);
+  d = at(d, 'r:s-toiletries-toothbrush', 2, 5000);
+  const used = x => usedUp(x, x.trips.t1).map(y => [y.name, y.got]);
+  assert.deepEqual(used(d), [['Toothpaste', false], ['Toothbrush', false]]);
+  d = at(d, 'g:s-toiletries-toothbrush', 1, 6000);
+  assert.deepEqual(used(d), [['Toothpaste', false], ['Toothbrush', true]]);
+  d = at(d, 'g:s-liquids-toothpaste', 1, 6000);
+  assert.deepEqual(used(d), [['Toothpaste', true], ['Toothbrush', true]]);
+  assert.deepEqual(gotten(d)[1], ['Toothpaste', true], 'and it counts for To buy there too');
+  // A copy of Carry On from before it drops it as it reads a trip; its saving the trip doesn't take it away.
+  assert.deepEqual(M.cleanTrip(d.trips.t1).marks['g:s-toiletries-toothbrush'], { v: 1, t: 6000 });
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (/^g:/.test(k) ? undefined : v));
+  later();
+  const theirs = M.mark(older(d), 't1', 'p:s-clothes-belt', 1);
+  for (const m of [M.mergeDocs(d, theirs), M.mergeDocs(theirs, d)]) {
+    assert.deepEqual(used(m), [['Toothpaste', true], ['Toothbrush', true]]);
+    assert.equal(m.trips.t1.marks['p:s-clothes-belt'].v, 1);
+  }
+});
+
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {
   let doc = trip(starter(), { travel: 'drive' });
   const rowsOf = p => p.groups.flatMap(g => g.rows.map(r => `${g.bag.name}: ${r.name}${r.deleted ? ' (deleted)' : ''}`));

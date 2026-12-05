@@ -299,8 +299,8 @@ export function whyNot(doc, rule, res) {
 // trip doesn't call for (sunscreen on a cold long stay) waits under Left off, as ever.
 // Returns { groups: [{ bag, rows }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
-//   would go in), extra?, rule? (the conditions of Buy it there when… the trip calls for) }] (going), done, total,
-//   morning, cond }
+//   would go in), got (ticked as got: gotBuy), extra?, rule? (the conditions of Buy it there when… the trip calls for)
+//   }] (going), done, total, morning, cond }
 //   count: how many of the bag's things its line stands for. more: some things in it are on the list anyway (moved
 //   or added to it, or packed already), so those are more.
 //   morning: going, with everything in the bags packed, how many of the last things out the door and the jobs
@@ -324,6 +324,14 @@ export const packedSince = (trip, id) => {
   const m = trip.marks || {};
   return m['p:' + id]?.v === 1 && m['p:' + id].t >= (m['x:' + id]?.t || 0);
 };
+// Got it: a thing to buy there, bought, or once the trip is over, one used up, bought again. One tick for both lists
+// ('g:ID'), which counts for each when it was made since the thing went on it: since it was marked to buy there ('x:ID';
+// any, for one My list's Buy it there when… buys there, which has no mark), or marked Not bringing it back ('r:ID'). So
+// sunscreen got on the trip and then used up is still to buy again.
+const gotSince = (trip, id, since) => { const g = trip.marks?.['g:' + id]; return g?.v === 1 && g.t >= since; };
+export const gotBuy = (trip, id) => gotSince(trip, id, trip.marks?.['x:' + id]?.t || 0);
+export const gotUsed = (trip, id) => gotSince(trip, id, trip.marks?.['r:' + id]?.t || 0);
+
 export function plan(doc, trip, mode = 'go') {
   const cond = conditions(doc, trip), on = cond.on;
   const marks = trip.marks || {};
@@ -351,7 +359,7 @@ export function plan(doc, trip, mode = 'go') {
     const to = bagFor(mv(it.id)), bag = to || home;
     const res = passes(it, on), bagIn = coming(home) || (!!to && coming(to));
     const p = pick(it.id), packed = isPacked(it.id), rule = p ? [] : buyHits(it, res.ok && bagIn);
-    if ((p === 'buy' || rule.length) && (going || !packedSince(trip, it.id))) { if (going) buy.push({ id: it.id, name: it.name, bag, ...(rule.length ? { rule } : {}) }); continue; }
+    if ((p === 'buy' || rule.length) && (going || !packedSince(trip, it.id))) { if (going) buy.push({ id: it.id, name: it.name, bag, got: gotBuy(trip, it.id), ...(rule.length ? { rule } : {}) }); continue; }
     if (!(p === 'add' || packed || (p !== 'skip' && res.ok && bagIn))) {
       // Things in a bag that isn't coming are covered by the bag's own line.
       if (bagIn) left.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });
@@ -369,7 +377,7 @@ export function plan(doc, trip, mode = 'go') {
   for (const x of M.extras(trip)) {
     const packed = isPacked(x.id);
     const bag = bagFor(mv(x.id)) || bagFor(x.bag) || fallback;
-    if (pick(x.id) === 'buy' && (going || !packedSince(trip, x.id))) { if (going) buy.push({ id: x.id, name: x.name, bag, extra: true }); continue; }
+    if (pick(x.id) === 'buy' && (going || !packedSince(trip, x.id))) { if (going) buy.push({ id: x.id, name: x.name, bag, got: gotBuy(trip, x.id), extra: true }); continue; }
     if (mode === 'back' && anyPacked && !packed) continue;
     put(bag, { id: x.id, name: x.name, note: '', qty: 1, hits: [], key: (mode === 'go' ? 'p:' : 'r:') + x.id, extra: true });
   }
@@ -488,10 +496,10 @@ export function textGroups(doc, trip, mode = 'go') {
 }
 
 // What a trip used up: the things on My list marked Not bringing it back coming home, in My list's order, to buy
-// again before the next trip. [{ id, name, bag }], each with its bag.
+// again before the next trip. [{ id, name, bag, got (bought again: gotUsed) }], each with its bag.
 export function usedUp(doc, trip) {
   const marks = trip.marks || {};
-  return M.bags(doc).filter(b => b.kind === 'bag').flatMap(b => M.items(doc, b.id).filter(x => marks['r:' + x.id]?.v === 2).map(x => ({ id: x.id, name: x.name, bag: b })));
+  return M.bags(doc).filter(b => b.kind === 'bag').flatMap(b => M.items(doc, b.id).filter(x => marks['r:' + x.id]?.v === 2).map(x => ({ id: x.id, name: x.name, bag: b, got: gotUsed(trip, x.id) })));
 }
 
 // Ticks on too few: the mark keys of things ticked going whose count is higher in after than in before (a longer

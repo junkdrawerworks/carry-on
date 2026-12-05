@@ -4190,7 +4190,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await row(page, 'Sunscreen').count(), 0, 'not in its bag');
   const buy = page.locator('main .aside', { has: page.locator('h2', { hasText: 'To buy there' }) });
   assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Sunscreen']);
-  assert.equal(await buy.locator('.under-head').innerText(), 'Not packed: to buy when you get there.', 'it says what it is');
+  assert.equal(await buy.locator('.under-head').innerText(), 'Not packed: to buy when you get there. Tick each one as you get it.', 'it says what it is');
   assert.match(await page.locator('.progress p').innerText(), new RegExp(`^0 of ${total - 1} packed`), 'not counted as packing');
   // At the foot: after the jobs, before Left off.
   assert.ok(await page.evaluate(() => { const b = [...document.querySelectorAll('main .aside')][0], j = document.querySelector('main .bag.jobs'), l = document.querySelector('main .left'); return !!(j.compareDocumentPosition(b) & 4) && !!(b.compareDocumentPosition(l) & 4); }));
@@ -4283,6 +4283,15 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // Going, too, on the same trip.
   await page.click('text=Going');
   assert.deepEqual(await used.locator('.name').allInnerTexts(), ['Toothpaste', 'Shoes']);
+  // Each with a tick for got it, the same tick To buy there has.
+  const gotTick = name => used.getByRole('checkbox', { name: `Got it, ${name}` });
+  assert.equal(await gotTick('Toothpaste').getAttribute('aria-checked'), 'false');
+  await gotTick('Toothpaste').click();
+  assert.equal(await gotTick('Toothpaste').getAttribute('aria-checked'), 'true', 'at once');
+  await drawn(page);
+  assert.equal(await gotTick('Toothpaste').getAttribute('aria-checked'), 'true');
+  assert.equal(await used.locator('li.row.done').count(), 1);
+  assert.equal(await page.evaluate(() => window.carryOn.store.doc.trips.past1.marks['g:s-liquids-toothpaste'].v), 1);
   await ctx.close();
 }
 
@@ -4325,6 +4334,20 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await buy.count(), 0);
   await toastUndo(page);
   assert.deepEqual(await buy.locator('.name').allInnerTexts(), ['Shampoo and conditioner'], 'Undo: to buy there again');
+  // Got it: ticked as it's bought there, kept through a reload, and unticked by a second tap.
+  const gotIt = buy.getByRole('checkbox', { name: 'Got it, Shampoo and conditioner' });
+  assert.equal(await gotIt.getAttribute('aria-checked'), 'false');
+  await gotIt.click();
+  assert.equal(await gotIt.getAttribute('aria-checked'), 'true', 'at once');
+  await drawn(page);
+  assert.equal(await buy.locator('li.row.done').count(), 1);
+  assert.match(await page.locator('.progress p').innerText(), new RegExp(`^0 of ${total} packed`), 'got it isn’t packing');
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await gotIt.getAttribute('aria-checked'), 'true', 'kept');
+  await gotIt.click();
+  await drawn(page);
+  assert.equal(await gotIt.getAttribute('aria-checked'), 'false');
   await fits(page, 'a trip with something My list buys there');
   // Chicago isn't abroad: packed as ever.
   await page.goto(base + '#/');

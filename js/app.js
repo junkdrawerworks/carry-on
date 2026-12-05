@@ -933,10 +933,9 @@ const withIcon = (i, words) => [h('span', { 'aria-hidden': 'true' }, i.icon), ' 
 function buyThere(t, list) {
   return h('section', { class: 'aside' },
     h('h2', {}, 'To buy there'),
-    h('p', { class: 'muted small under-head' }, 'Not packed: to buy when you get there.'),
-    h('ul', { class: 'rows' }, list.map(x => h('li', { class: 'row left-row' },
-      h('div', { class: 'what' }, h('span', { class: 'name' }, x.name),
-        x.rule ? h('small', { class: 'why' }, 'Bought there ', R.whenParts(doc(), x.rule, withIcon)) : null),
+    h('p', { class: 'muted small under-head' }, 'Not packed: to buy when you get there. Tick each one as you get it.'),
+    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'buy',
+      x.rule ? h('small', { class: 'why' }, 'Bought there ', R.whenParts(doc(), x.rule, withIcon)) : null,
       h('button', { type: 'button', class: 'btn small', 'data-key': 'buy:' + x.id, 'aria-label': `Pack it after all, ${x.name}`, onclick: () => {
         // Back on the list: as the trip has it, or packed this trip over My list's Buy it there when…, or else brought
         // anyway where it wouldn't bring it now (an umbrella brought anyway before it was to be bought, sunscreen once
@@ -953,14 +952,38 @@ function buyThere(t, list) {
       } }, 'Pack it')))));
 }
 
+// A row of To buy there or Used up, with a tick for got it, so the list works as a shopping list: one tick for both
+// (rules.js gotBuy, gotUsed). It shows at once on the row tapped, and the trip is drawn again just after, as a packing
+// tick is (itemRow); what's ticked is read from the trip as it is now, so a second quick tap unticks it. kind: 'buy' or
+// 'used'; under: the line under its name; end: what goes at its right.
+function gotRow(t, x, kind, under, end = null) {
+  const key = `got-${kind}:${x.id}`, line = under ? 'g_' + key.replace(/[^\w-]/g, '_') : null;
+  const toggle = e => {
+    const trip = doc().trips[t.id];
+    if (!trip) return;
+    const was = (kind === 'buy' ? R.gotBuy : R.gotUsed)(trip, x.id);
+    keepAwake(t.id);
+    store.apply(d => M.mark(d, t.id, 'g:' + x.id, was ? 0 : 1));
+    const li = e?.currentTarget?.closest?.('li.row');
+    if (li?.isConnected) {
+      li.classList.toggle('done', !was);
+      e.currentTarget.setAttribute('aria-checked', String(!was));
+      drawAfterPaint();
+    } else render();
+  };
+  const tick = h('button', { type: 'button', class: 'tick', role: 'checkbox', 'aria-checked': String(!!x.got), 'data-key': key, 'aria-label': `Got it, ${x.name}`, 'aria-describedby': line },
+    h('span', { class: 'box', html: ICONS.check }),
+    h('span', { class: 'what' }, h('span', { class: 'name' }, x.name), under ? h('small', { id: line }, under) : null));
+  return h('li', { class: 'row got-row' + (x.got ? ' done' : '') }, onTap(tick, toggle), end);
+}
+
 // A trip that's over: what it used up (Not bringing it back, coming home), to buy before the next one.
 function usedUpList(t) {
   const list = t.end < today() ? R.usedUp(doc(), t) : [];
   if (!list.length) return null;
   return h('section', { class: 'aside' },
     h('h2', {}, 'Used up: buy more before next time'),
-    h('ul', { class: 'rows' }, list.map(x => h('li', { class: 'row left-row' },
-      h('div', { class: 'what' }, h('span', { class: 'name' }, x.name), h('small', {}, `${x.bag.icon} ${x.bag.name}`))))));
+    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'used', `${x.bag.icon} ${x.bag.name}`))));
 }
 
 // Packing keeps both hands busy, and a phone that locks itself between ticks wants Face ID or a passcode for the

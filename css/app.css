@@ -460,6 +460,8 @@ main > h1 + .card { margin-top: 14px; }
 .aside h2 { margin: 0 2px 8px; font-size: 18px; color: var(--muted); }
 .aside .rows { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
 .aside .left-row:not(:has(.btn)) { padding-right: 14px; }
+/* To buy there and Used up: a tick for got it, then Pack it. */
+.got-row > .btn { flex: none; margin-right: 12px; }
 .left { margin-top: 18px; border-top: 1px solid var(--line); }
 .left-title { font-size: 18px; color: var(--muted); }
 .left-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 14px 2px; border: 0; background: none; text-align: left; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
