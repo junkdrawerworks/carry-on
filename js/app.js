@@ -105,7 +105,7 @@ function render() {
     shownTrip = shownAt = '';
     // The first drawing after the page loads counts as a move too, but a draft kept through a reload is for it.
     if (current) dropDraft();
-    draft = null; packedSeen = null; linger.clear(); clearTimeout(lingerT); lingerT = null;
+    draft = null; packedSeen = null; cheer = null; linger.clear(); clearTimeout(lingerT); lingerT = null;
     if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom, n: history.state?.n || newPlace() });
     else if (!history.state.n) remember({ ...history.state, n: newPlace() });
     lastHash = hash; lastFrom = history.state?.from ?? '';
@@ -152,6 +152,31 @@ function render() {
   document.body.dataset.page = page || 'home';
   showSaving();
   sayChange();
+  watchStamp();
+}
+
+// While the boarding pass's stamp has yet to thump (cheer.stamp), the one just drawn is watched, and the first time
+// most of it is on the screen below the top bar, it thumps, once. Each drawing lets go of the one before; a new screen
+// or a minute gone by lets it go for good. Already on the screen as the packing finishes, it thumps then.
+function watchStamp() {
+  stampWatch?.disconnect();
+  stampWatch = null;
+  if (cheer?.stamp && Date.now() - cheer.at > CHEER_MS) cheer.stamp = false;
+  const el = cheer?.stamp && !printing ? main.querySelector('.pass .stamp') : null;
+  if (!el || !window.IntersectionObserver) return;
+  const bar = document.querySelector('.bar')?.offsetHeight || 0;
+  const watch = stampWatch = new IntersectionObserver(seen => {
+    if (stampWatch !== watch || !seen.some(x => x.intersectionRatio >= 0.6)) return;
+    watch.disconnect();
+    stampWatch = null;
+    if (!cheer?.stamp || !el.isConnected) return;
+    cheer.stamp = false;
+    if (Date.now() - cheer.at > CHEER_MS) return;
+    el.classList.remove('thump');
+    void el.offsetWidth; // so it plays from the start
+    el.classList.add('thump');
+  }, { rootMargin: `-${bar}px 0px 0px 0px`, threshold: 0.6 });
+  watch.observe(el);
 }
 
 // Where a trip opens, the first time this visit: with anything ticked, going or coming home, at its list, with the
@@ -481,7 +506,8 @@ function tagCard(t) {
     h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · `, h('span', { 'aria-hidden': 'true' }, by.icon), h('span', { class: 'sr-only' }, by.name.toLowerCase())),
     w ? h('span', { class: 'glance' }, h('span', { 'aria-hidden': 'true' }, W.dayIcon(pic)), ` ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
     h('span', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':tag', p.done, p.total)),
-    p.done === p.total && p.total ? stamp(mode) : null,
+    // Finished this visit, its stamp thumps down the first time Trips shows it.
+    p.done === p.total && p.total ? stamp(mode, tagThumps.delete(t.id + mode)) : null,
     h('span', { class: 'packed' }, packedWords(p, mode).join('')));
 }
 
@@ -702,6 +728,15 @@ function weatherStrip(t, c) {
 // ---------- one trip ----------
 
 let packedSeen = null; // the trip and way of packing last drawn, and whether it was all packed
+// The moment the packing is finished, played where it's seen. The last tick is often a house job at the foot of the
+// list, with the boarding pass far above the screen, and a second later the bags fold into their one line. So the
+// check by "All packed" pops (and the one line's with it) on the first drawing with nothing held for the moment after
+// a tick, and the stamp on the boarding pass thumps down the first time most of it is on the screen, within a minute,
+// while the trip stays open (watchStamp). { key: the trip's id and way, check, stamp: still to come, at: when }
+let cheer = null, stampWatch = null;
+const CHEER_MS = 60e3;
+// The trips finished this visit (id and way) whose luggage tag hasn't thumped yet: each does, once, on Trips.
+const tagThumps = new Set();
 
 function tripView(t) {
   maybeWeather(t);
@@ -710,10 +745,16 @@ function tripView(t) {
   shownTrip = t.id + ':' + mode;
   const complete = p.total > 0 && p.done === p.total;
   // Said once, when a change finishes the packing; never on opening a trip that's packed already. When the change
-  // said what it did with an Undo, just now, the Undo stays. The check by "All packed" pops as it's said.
+  // said what it did with an Undo, just now, the Undo stays. The check and the stamp come once it's in view (cheer).
   const finished = packedSeen?.key === t.id + mode && !packedSeen.complete && complete;
-  if (finished) toastKeep(mode === 'go' ? `Everything for ${title(t)} is packed.` : 'All back in the bags. Safe trip home.');
+  if (finished) {
+    toastKeep(mode === 'go' ? `Everything for ${title(t)} is packed.` : 'All back in the bags. Safe trip home.');
+    cheer = { key: t.id + mode, check: true, stamp: true, at: Date.now() };
+    tagThumps.add(t.id + mode);
+  }
   packedSeen = { key: t.id + mode, complete };
+  if (!complete) tagThumps.delete(t.id + mode);
+  if (cheer && (cheer.key !== t.id + mode || !complete)) cheer = null;
   // Everything packed: once the moment after the last tick has passed, the bags fold into one line until it's
   // tapped. Unticking something opens them again, and Hide done goes while there's nothing left to hide.
   const allKey = `${t.id}:bags:${mode}`;
@@ -727,6 +768,9 @@ function tripView(t) {
   // Hide done hides nothing while everything is packed, once the moment after the last tick has passed: its switch
   // has gone, so the bags shown from the one line show what's in them, and anything can be unticked.
   const hide = !printing && store.hide && !(complete && !linger.size);
+  // The check pops once nothing is held: usually as the bags fold, or at once when nothing was (a whole bag packed).
+  const pop = !!cheer?.check && !linger.size && !printing;
+  if (pop) cheer.check = false;
   const jobs = p.tasks.map(g => bagCard(t, g, mode, hide, c.why, true));
   return [
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
@@ -738,13 +782,13 @@ function tripView(t) {
           h('p', { class: 'when' + (t.start <= today() && today() <= t.end ? ' now' : '') }, whenText(t)),
           h('p', { class: 'sub' }, R.legs(t).length > 1 ? route(t) : t.place ? (t.name ? W.placeLabel(t.place) : W.placeLabel(t.place).split(', ').slice(1).join(', ')) || '\u00a0' : 'No place set')),
         h('a', { class: 'icon-btn', href: `#/edit/${t.id}`, title: 'Edit this trip', html: ICONS.edit })),
-      // All packed, it's stamped across the tear line, and the stamp thumps down as the last thing is ticked.
+      // All packed, it's stamped across the tear line, and the stamp thumps down once it's seen (watchStamp).
       h('div', { class: 'pass-foot' }, h('dl', { class: 'pass-row' },
         h('div', {}, h('dt', {}, 'Leave'), h('dd', {}, D.long(t.start))),
         h('div', {}, h('dt', {}, 'Back'), h('dd', {}, D.long(t.end))),
         h('div', {}, h('dt', {}, 'Nights'), h('dd', {}, String(n))),
         h('div', {}, h('dt', {}, 'By'), h('dd', {}, R.CONDITIONS.find(x => x.k === t.travel).name))),
-      complete ? stamp(mode, finished) : null)),
+      complete ? stamp(mode) : null)),
     weatherStrip(t, c),
     h('section', { class: 'needs' },
       h('div', { class: 'needs-head' },
@@ -764,7 +808,7 @@ function tripView(t) {
       h('button', { type: 'button', 'data-key': 'mode:back', 'aria-pressed': String(mode === 'back'), onclick: e => pickMode(e, t, 'back') }, 'Coming home')),
     h('div', { class: 'progress' },
       h('div', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':' + mode, p.done, p.total)),
-      h('p', { class: complete ? 'all' + (finished ? ' just' : '') : null }, complete ? h('span', { html: ICONS.check }) : null, h('b', {}, packedWords(p, mode)[0]), packedWords(p, mode)[1]),
+      h('p', { class: complete ? 'all' + (pop ? ' just' : '') : null }, complete ? h('span', { html: ICONS.check }) : null, h('b', {}, packedWords(p, mode)[0]), packedWords(p, mode)[1]),
       complete ? null : h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-key': 'hide', checked: hide, onchange: e => { store.hide = e.target.checked; drawAfterPaint(); } }), h('span', {}, 'Hide done'))),
     // Each bag, in the order they come, with how much of it is done, to go straight to it on a long list.
     oneLine ? null : jumpRow((mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).map(g => {
@@ -777,7 +821,7 @@ function tripView(t) {
       : mode === 'back' && today() < t.start ? h('p', { class: 'muted small hint' }, `Coming home ${p.tasks.length ? 'starts with the hotel checklist, then lists' : 'lists'} only what you ticked going.`) : null,
     M.hasList(doc()) ? null : h('p', { class: 'muted small hint' }, 'Your list is empty, so nothing from it is on this trip. ', h('a', { href: '#/' }, 'Start a list'), ' and it fills in.'),
     // Coming home, the hotel checklist (chargers in the wall, the safe) comes first, then the bags.
-    oneLine ? h('button', { type: 'button', class: 'all-bags', 'data-key': 'all-bags', onclick: () => {
+    oneLine ? h('button', { type: 'button', class: 'all-bags' + (pop ? ' just' : ''), 'data-key': 'all-bags', onclick: () => {
       store.setOpen(allKey, true);
       drawAfterPaint(() => { render(); main.querySelector('.bag [data-key]')?.focus({ preventScroll: true }); });
     } }, h('span', { html: ICONS.check }), h('span', {}, mode === 'go' ? `All ${p.total} packed` : 'All back in the bags', h('span', { class: 'muted' }, mode === 'go' ? ' · show the bags' : ' · show'))) : null,

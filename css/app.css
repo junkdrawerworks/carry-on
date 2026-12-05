@@ -310,8 +310,8 @@ main > h1 + .card { margin-top: 14px; }
 .pass-row::after { right: -11px; }
 .pass-row dt { font: 700 12px var(--display); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
 .pass-row dd { margin: 0; font-weight: 650; font-size: 15px; }
-/* All packed: a rubber stamp across the pass and the luggage tag, tilted, in the accent red. It thumps down once,
-   as the last thing is ticked (app.js marks it for that one redraw). */
+/* All packed: a rubber stamp across the pass and the luggage tag, tilted, in the accent red. It thumps down once, the
+   first time it's on the screen after the last thing is ticked (app.js watchStamp), and on Trips, the tag's. */
 .stamp {
   position: absolute; z-index: 1; pointer-events: none;
   padding: 0 10px; border: 3px dashed currentColor; border-radius: 8px;
@@ -440,9 +440,9 @@ main > h1 + .card { margin-top: 14px; }
 .what small, .edit-row small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .what small.why, .edit-row small.why { color: var(--sky); }
 .row.done .box { background: var(--ok); border-color: var(--ok); color: var(--paper); }
-/* The tick just made, and the check as the last one finishes the packing, pop once (app.js marks them for one
-   redraw). */
-.row.done.just .box, .progress p.all.just svg { animation: tick-pop .26s cubic-bezier(.3, 1.5, .5, 1); }
+/* The tick just made pops once, and so does the check by All packed, and on the one line the bags fold into, as they
+   fold after the last tick (app.js marks them for one redraw). */
+.row.done.just .box, .progress p.all.just svg, .all-bags.just svg { animation: tick-pop .26s cubic-bezier(.3, 1.5, .5, 1); }
 @keyframes tick-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
 .row.done .name { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .row.done .qty { color: var(--muted); }

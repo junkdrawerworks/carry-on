@@ -3489,6 +3489,61 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= The moment it's all packed is seen =================
+// The last tick is often a house job at the foot of the list, far below the boarding pass. The check by "All packed"
+// pops as the bags fold into their one line, which is where the screen goes, and the PACKED stamp thumps down the
+// first time it's on the screen, once. Back on Trips, the luggage tag's stamp thumps, once.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  const last = 'Lock the windows and doors';
+  await page.evaluate(last => {
+    const { store, M, R, render } = window.carryOn, t = Object.values(store.doc.trips)[0], p = R.plan(store.doc, t, 'go');
+    store.apply(d => M.markAll(d, t.id, p.groups.concat(p.tasks).flatMap(g => g.rows).filter(r => r.name !== last).map(r => r.key), 1));
+    render();
+  }, last);
+  const count = sel => page.locator(sel).count();
+  // Two frames after a change, how many are thumping: the stamp is watched, and thumps once it's seen.
+  const thumpsAfter = fn => page.evaluate(fn => new Promise(r => { eval(fn)(); requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(document.querySelectorAll('.stamp.thump').length)))); }), fn.toString());
+  await tickRow(page, last);
+  assert.equal(await count('.stamp.thump'), 0, 'off the screen as the last job is ticked: no thump yet');
+  assert.equal(await count('.progress p.all.just'), 0, 'nor the check, while the job just ticked holds still');
+  await wait(1500);
+  assert.equal(await count('.progress p.all.just'), 1, 'the check pops as the bags fold');
+  assert.equal(await count('.all-bags.just'), 1, 'and on the one line');
+  assert.ok(await page.locator('.all-bags').evaluate(el => el.getBoundingClientRect().top < innerHeight), 'which is on the screen');
+  assert.ok(await page.locator('.pass .stamp').evaluate(el => el.getBoundingClientRect().bottom < 0), 'the stamp still above the screen');
+  assert.equal(await count('.stamp.thump'), 0, 'so it hasn’t thumped');
+  assert.equal(await thumpsAfter(() => scrollTo(0, 0)), 1, 'scrolled up to it, it thumps');
+  // Once: not on the next drawing, nor when it comes into view again.
+  assert.equal(await thumpsAfter(() => window.carryOn.render()), 0, 'drawn again, it doesn’t thump again');
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  assert.equal(await thumpsAfter(() => scrollTo(0, 0)), 0, 'nor back in view');
+  await page.locator('.all-bags').click();
+  await drawn(page);
+  assert.equal(await count('.thump, .just'), 0, 'showing the bags: nothing moves');
+  // Trips: the tag's stamp thumps the first time, and not the next.
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.equal(await count('.tag-card .stamp.thump'), 1, 'the luggage tag thumps');
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.equal(await count('.tag-card .stamp'), 1);
+  assert.equal(await count('.tag-card .stamp.thump'), 0, 'only once');
+  // Finished with the stamp on the screen, it thumps then.
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  const tick = v => window.carryOn.store.apply(d => { const t = Object.values(d.trips)[0]; return window.carryOn.M.mark(d, t.id, Object.keys(t.marks).find(k => k.startsWith('p:')), v); });
+  await page.evaluate(`(${tick})(0); window.carryOn.render(); scrollTo(0, 0);`);
+  assert.equal(await count('.pass .stamp'), 0);
+  assert.equal(await thumpsAfter(`() => { (${tick})(1); window.carryOn.render(); }`), 1, 'on the screen as it finishes, it thumps at once');
+  await ctx.close();
+}
+
 // ================= With Hide done on, what's packed can be found again =================
 // A tick by mistake goes after the moment, as Hide done says, but the bag's foot says how many it hides and shows
 // them on this device, to untick it; Hide packed folds them away again. A packed bag shown from its folded line shows
@@ -4342,7 +4397,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Leave it off this trip');
   await until(async () => !(await sheetOpen(page)), 'the sheet to close');
   assert.ok((await moves('() => { const t = document.getElementById("toast"); t.hidden = true; void t.offsetWidth; t.hidden = false; }')).includes('toast-in toast'));
-  // Finishing the packing pops the check by All packed.
+  // Finishing the packing pops the tick, and with the boarding pass on the screen, thumps its stamp down at once.
   const ticks = (rest, shoes) => page.evaluate(([rest, shoes]) => {
     const { store, M, R, render } = window.carryOn, id = location.hash.split('/')[2], p = R.plan(store.doc, store.doc.trips[id], 'go');
     const rows = p.groups.concat(p.tasks).flatMap(g => g.rows);
@@ -4350,10 +4405,19 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     render();
   }, [rest, shoes]);
   await ticks(1, 0);
+  await page.evaluate(() => scrollTo(0, 0));
   const finish = await moves(shoes);
-  assert.deepEqual(finish.filter(m => m.startsWith('tick-pop')), ['tick-pop progress', 'tick-pop row done just']);
-  // And thumps the stamp down on the boarding pass, once: a redraw after leaves it still.
+  assert.deepEqual(finish.filter(m => m.startsWith('tick-pop')), ['tick-pop row done just'], 'the check waits for the bags to fold');
   assert.ok(finish.includes('stamp-thump'), `the stamp thumps down (${finish})`);
+  // The check by All packed, and on the one line, pop as the bags fold, a moment later.
+  const folded = await page.evaluate(async () => {
+    const frame = () => new Promise(r => requestAnimationFrame(r)), seen = new Set();
+    for (let i = 0; i < 300 && !document.querySelector('main .all-bags'); i++) await frame();
+    for (let i = 0; i < 6; i++) { document.getAnimations().forEach(a => seen.add(`${a.animationName} ${a.effect.target.closest('.all-bags, .progress, li')?.className.split(' ')[0] || ''}`.trim())); await frame(); }
+    return [...seen].sort();
+  });
+  assert.deepEqual(folded, ['tick-pop all-bags', 'tick-pop progress'], 'the check pops as the bags fold, and nothing else moves');
+  // Once: a redraw after leaves them still.
   assert.deepEqual(await moves('() => window.carryOn.render()'), []);
   // With less motion asked for, nothing moves at all.
   await page.emulateMedia({ reducedMotion: 'reduce' });
