@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc, condInfo, packedSince } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
@@ -2973,6 +2973,71 @@ test('ticks on too few: a longer trip, a higher laundry limit or a higher How ma
   assert.deepEqual(grown(doc, M.removeTrip(longer, 't1'), 't1'), []);
 });
 
+test('a tick says how many it was for, so one for fewer, merged from another phone, shows unticked: 5 packed, 7 now', () => {
+  const start = add(dayOf(), 3);
+  const base = M.putTrip(starter(), { id: 't1', start, end: add(start, 4), travel: 'fly' });
+  const row = (d, id = 's-clothes-socks') => plan(d, d.trips.t1, 'go').groups.flatMap(g => g.rows).find(r => r.id === id);
+  assert.equal(row(base).qty, 5);
+  // One phone ticks Socks ×5; the other, before they sync, makes the trip two days longer, or two a day.
+  const a = tick(base, 't1', row(base));
+  assert.deepEqual([a.trips.t1.marks['p:s-clothes-socks'].v, a.trips.t1.marks['q:s-clothes-socks'].v], [1, 5]);
+  assert.equal(a.trips.t1.marks['p:s-clothes-socks'].t, a.trips.t1.marks['q:s-clothes-socks'].t, 'one time for both');
+  for (const [what, change, now] of [['two days longer', d => M.putTrip(d, { id: 't1', end: add(start, 6) }), 7], ['two a day', d => M.putItem(d, { id: 's-clothes-socks', qty: 2, per: 'day' }), 10]]) {
+    later();
+    const b = change(base);
+    for (const m of [M.mergeDocs(a, b), M.mergeDocs(b, a), M.mergeDocs(a, b, { first: true })]) {
+      const r = row(m);
+      assert.deepEqual([r.qty, r.done, r.short], [now, false, 5], `${what}: unticked, 5 packed`);
+      assert.equal(plan(m, m.trips.t1, 'back').groups.flatMap(g => g.rows).some(x => x.id === 's-clothes-socks'), true, `${what}: still packed, coming home`);
+      later();
+      assert.equal(row(tick(m, 't1', r)).done, true, `${what}: ticked again, for ${now}`);
+    }
+  }
+  // Ticks without a count (a thing that comes one, a job, a tick from before counts) are as they were.
+  const plain = M.mark(M.mark(base, 't1', 'p:s-documents-passport', 1), 't1', 'p:s-clothes-socks', 1);
+  later();
+  const longer = M.mergeDocs(plain, M.putTrip(base, { id: 't1', end: add(start, 6) }));
+  assert.equal(row(longer).done, true, 'a tick with no count stands for as many as the list asks for');
+  assert.equal(tick(base, 't1', row(base, 's-electronics-phone-charger')).trips.t1.marks['q:s-electronics-phone-charger'], undefined, 'one of a thing has no count');
+  // A copy of Carry On from before counts drops them as it reads a trip; a tick it makes counts for as many as the
+  // list asks for, and the counts it doesn't know survive its saving the trip.
+  const older = d => JSON.parse(JSON.stringify(d), (k, v) => (/^q:/.test(k) ? undefined : v));
+  const m = M.mergeDocs(a, M.putTrip(base, { id: 't1', end: add(start, 6) }));
+  assert.equal(M.mergeDocs(m, older(m)).trips.t1.marks['q:s-clothes-socks'].v, 5, 'kept through an older copy');
+  later();
+  const theirs = M.mark(older(m), 't1', 'p:s-clothes-socks', 1);
+  for (const x of [M.mergeDocs(m, theirs), M.mergeDocs(theirs, m)]) assert.equal(row(x).done, true, 'ticked on the older copy: for 7');
+  // On a trip under way, what was ticked going stays ticked, as it does when the trip gets longer here.
+  const now = { ...m, trips: { ...m.trips, t1: { ...m.trips.t1, start: add(dayOf(), -1) } } };
+  assert.equal(row(now).done, true, 'under way');
+  assert.equal(shortOf(m.trips.t1, row(m), add(start, 1)), 0, 'and from its first day');
+  // A trip made longer here still unticks a tick with a count, with its toast (app.js applyCounting).
+  assert.deepEqual(grown(a, M.putTrip(a, { id: 't1', end: add(start, 6) }), 't1'), ['p:s-clothes-socks']);
+  assert.deepEqual(grown(m, M.putItem(m, { id: 's-clothes-socks', qty: 2, per: 'day' }), 't1'), ['p:s-clothes-socks'], 'one for fewer already, too');
+  // A count is a whole number up to 90, or 0 for none.
+  const junk = M.cleanTrip({ ...a.trips.t1, marks: { 'q:a': { v: 400, t: 1 }, 'q:b': { v: 'x', t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 2.6, t: 1 } } });
+  assert.deepEqual(junk.marks, { 'q:a': { v: 90, t: 1 }, 'q:c': { v: 0, t: 1 }, 'q:d': { v: 3, t: 1 } });
+});
+
+test('Undo puts a bag’s ticks back as they were, a tick for fewer still for fewer', () => {
+  const start = add(dayOf(), 3);
+  let d = M.putTrip(starter(), { id: 't1', start, end: add(start, 4), travel: 'fly' });
+  const rows = x => plan(x, x.trips.t1, 'go').groups.find(g => g.bag.id === 's-clothes').rows;
+  d = tick(d, 't1', rows(d).find(r => r.id === 's-clothes-socks'));
+  later();
+  d = M.mergeDocs(d, M.putTrip(d, { id: 't1', end: add(start, 6), t: d.trips.t1.t }));
+  d = M.putTrip(d, { id: 't1', end: add(start, 6) });
+  d = M.markAll(d, 't1', ['p:s-clothes-belt'], 1);
+  const was = Object.fromEntries(rows(d).flatMap(r => [r.key, 'q:' + r.id]).map(k => [k, d.trips.t1.marks[k]]));
+  const before = rows(d).map(r => [r.name, r.done, r.short || 0]);
+  assert.ok(before.some(([, done, short]) => !done && short), `a tick for fewer: ${before}`);
+  later();
+  const all = rows(d).reduce((x, r) => tick(x, 't1', r), d);
+  assert.ok(rows(all).every(r => r.done), 'all packed');
+  later();
+  assert.deepEqual(rows(M.marksBack(all, 't1', was)).map(r => [r.name, r.done, r.short || 0]), before, 'back as they were');
+});
+
 test('one a day stops at the laundry limit, and the row says so', () => {
   let doc = M.setPref(starter(), 'home', 'US');
   doc = trip(doc, { place: { name: 'Chicago', cc: 'US', country: 'United States' } }); // 5 days
@@ -3125,7 +3190,7 @@ function fuzz(seed, steps) {
         const mode = chance(0.7) ? 'go' : 'back', p = plan(doc, t, mode), rows = [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows), what = rng();
         if (!rows.length) break;
         if (what < 0.15) next = M.markAll(doc, t.id, rows.filter(() => chance(0.5)).map(x => x.key), chance(0.8) ? 1 : 0);
-        else if (what < 0.65) { const x = pick(rows); next = M.mark(doc, t.id, x.key, mode === 'back' && chance(0.15) ? 2 : x.done ? 0 : 1); }
+        else if (what < 0.65) { const x = pick(rows); next = !x.done && mode === 'go' && chance(0.6) ? tick(doc, t.id, x) : M.mark(doc, t.id, x.key, mode === 'back' && chance(0.15) ? 2 : x.done ? 0 : 1); }
         else if (what < 0.8 && bagsL.length) next = M.mark(doc, t.id, 'x:' + (chance(0.7) && itemsL.length ? pick(itemsL) : pick(bagsL)).id, pick(['skip', 'add', 0]));
         else if (what < 0.9 && packing.length) next = M.mark(doc, t.id, 'b:' + pick(rows).id, pick(packing).id);
         else next = M.mark(doc, t.id, 'l:' + pick(rows).id, pick([true, false, null]));

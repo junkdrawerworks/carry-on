@@ -5366,6 +5366,60 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await a.ctx.close(); await b.ctx.close();
 }
 
+// ================= Two phones on one trip: a tick for fewer than the trip needs now =================
+// One phone ticks Socks ×5 while the other, before they sync, makes the trip two days longer: after the sync, Socks ×7
+// shows unticked on both, saying 5 were packed, and ticking it there counts for 7.
+{
+  const g = fakeGoogle();
+  const a = await phone({ google: g }), b = await phone({ google: g });
+  const synced = p => until(() => p.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'the sync', 15000);
+  await a.page.click('text=Start with a starter list');
+  await planTrip(a.page, { where: 'Chic', from: 2, to: 6, by: 'Driving' });
+  const trip = a.page.url();
+  await a.page.goto(base + '#/settings');
+  await a.page.click('text=Save to Google Drive');
+  await synced(a.page);
+  await b.page.click('text=Bring my list from Google Drive');
+  await b.page.click('text=Save to Google Drive');
+  await until(() => b.page.evaluate(() => Object.keys(window.carryOn.store.doc.trips).length === 1), 'the trip on the second phone');
+  // The first phone, with no connection, ticks Socks ×5.
+  let down = false;
+  await a.ctx.route('https://www.googleapis.com/**', r => (down ? r.abort('internetdisconnected') : r.fallback()));
+  down = true;
+  await a.ctx.setOffline(true);
+  await a.page.goto(trip);
+  await a.page.waitForSelector('.pass h1');
+  assert.equal(await row(a.page, 'Socks').locator('.name').innerText(), 'Socks ×5');
+  await tickRow(a.page, 'Socks');
+  // The second makes the trip two days longer, and syncs.
+  await b.page.goto(trip.replace(/#.*/, '#/edit/') + trip.split('/').pop());
+  await b.page.fill('#end', await day(b.page, 8));
+  await b.page.click('button:text-is("Save")');
+  await b.page.waitForSelector('.pass h1');
+  await b.page.click('#cloud');
+  await synced(b.page);
+  // The first comes back online and syncs: Socks ×7, unticked, 5 packed.
+  down = false;
+  await a.ctx.setOffline(false);
+  await until(async () => (await row(a.page, 'Socks').locator('.name').innerText()) === 'Socks ×7', 'the longer trip on the first phone');
+  const socks = p => row(p, 'Socks');
+  assert.equal(await socks(a.page).locator('.tick').getAttribute('aria-checked'), 'false', 'unticked');
+  assert.ok((await socks(a.page).locator('small.why').allInnerTexts()).includes('5 packed, 7 now'), 'saying 5 were packed');
+  await synced(a.page);
+  await b.page.click('#cloud');
+  await until(async () => (await socks(b.page).locator('small.why').allInnerTexts()).includes('5 packed, 7 now'), 'the same on the second phone');
+  assert.equal(await socks(b.page).locator('.tick').getAttribute('aria-checked'), 'false');
+  // Ticked there: for 7.
+  await tickRow(b.page, 'Socks');
+  assert.equal(await socks(b.page).locator('.tick').getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await socks(b.page).locator('small.why').allInnerTexts(), [], 'nothing more to say');
+  await b.page.click('#cloud');
+  await synced(b.page);
+  await a.page.click('#cloud');
+  await until(async () => (await socks(a.page).locator('.tick').getAttribute('aria-checked')) === 'true', 'ticked for 7 on the first phone');
+  await a.ctx.close(); await b.ctx.close();
+}
+
 // ================= A change while a phone's first sync is under way =================
 // A phone turning Google Drive on makes its things with the same names as the Drive copy's into one (model.js
 // mergeDocs, first). Something changed on it while that first sync runs makes the sync go round again, still as its

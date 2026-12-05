@@ -1,7 +1,7 @@
 // What a trip needs: which conditions apply to it, and so which bags and things go on its list.
 // No page code, so the tests run it in Node.
 import * as M from './model.js';
-import { nights, weekday, num, add } from './days.js';
+import { nights, weekday, num, add, today } from './days.js';
 import { summarize, temp, toF, tripDays, LIMITS } from './weather.js';
 import { plugsFor, plugText, countryName, localCountry } from './plugs.js';
 
@@ -289,8 +289,8 @@ export function whyNot(doc, rule, res) {
 //   morning: going, with everything in the bags packed, how many of the last things out the door and the jobs
 //   before leaving the house are still to do; otherwise 0.
 // A row: { id, name, note, qty, daily (how many a day, for one by the day), capped (stopped at the laundry limit),
-//   hits: [condition keys], key: the mark key, done, extra?, gone?, deleted? (coming home: packed going, deleted
-//   from My list since), last? and goes (the bag it goes in) for one packed last }
+//   hits: [condition keys], key: the mark key, done, short? (see shortOf), extra?, gone?, deleted? (coming home:
+//   packed going, deleted from My list since), last? and goes (the bag it goes in) for one packed last }
 export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪', kind: 'bag', when: [], unless: [], note: 'Still in use the night before: pack these on the way out.', order: 1e9 };
 // Whether a thing is packed last on this trip: as picked for this trip, or else as My list says.
 export const packedLast = (doc, trip, id) => {
@@ -391,6 +391,10 @@ export function plan(doc, trip, mode = 'go') {
   const lastGroup = last.length ? { bag: LAST, rows: last.sort((a, b) => a.goes.order - b.goes.order) } : null;
   const all = [...list, ...(lastGroup ? [lastGroup] : []), ...tasks].flatMap(g => g.rows);
   for (const r of all) r.done = (marks[r.key]?.v || 0) > 0;
+  if (going && Object.keys(marks).some(k => k[0] === 'q')) {
+    const t0 = today();
+    for (const r of all) { const n = r.done && shortOf(trip, r, t0); if (n) { r.done = false; r.short = n; } }
+  }
   if (mode === 'back') for (const r of all) r.gone = marks[r.key]?.v === 2;
   const inBags = list.flatMap(g => g.rows), later = [...last, ...tasks.flatMap(g => g.rows)].filter(r => !r.done).length;
   return {
@@ -399,6 +403,18 @@ export function plan(doc, trip, mode = 'go') {
     morning: going && inBags.length && inBags.every(r => r.done) ? later : 0,
   };
 }
+
+// A thing that comes more than one (by the day, or How many), whose tick going says how many it's for (model.js pack).
+export const counted = r => !!r.daily || r.qty > 1;
+// Going, before the trip, a tick that stood for fewer than the row asks for now doesn't count, as one here does when the
+// trip gets longer (app.js applyCounting): ticked on another phone, say, before the trip was made longer on this one.
+// How many it stood for, or 0. (On a trip under way, what was ticked going stays ticked, as it does here.)
+export function shortOf(trip, r, t0 = today()) {
+  const p = trip.marks?.['p:' + r.id], q = trip.marks?.['q:' + r.id];
+  return r.key === 'p:' + r.id && trip.start >= t0 && p?.v === 1 && q?.v > 0 && q.t >= p.t && q.v < r.qty ? q.v : 0;
+}
+// A row ticked: going, a thing that comes more than one is ticked for as many as it is now.
+export const tick = (doc, tripId, r) => (r.key === 'p:' + r.id && !r.extra && counted(r) ? M.pack(doc, tripId, r.id, r.qty) : M.mark(doc, tripId, r.key, 1));
 
 // Whether a thing is on a trip's list going: in its bag, with the last things out the door, or among the jobs.
 export function onGoing(doc, trip, id) {
@@ -462,5 +478,5 @@ export function grown(before, after, tripId) {
   if (!a || !b || M.gone(a) || M.gone(b)) return [];
   const rows = (doc, trip) => { const p = plan(doc, trip, 'go'); return [...p.groups, ...(p.last ? [p.last] : [])].flatMap(g => g.rows); };
   const was = new Map(rows(before, a).map(r => [r.key, r.qty]));
-  return rows(after, b).filter(r => r.done && r.qty > (was.get(r.key) ?? Infinity)).map(r => r.key);
+  return rows(after, b).filter(r => (r.done || r.short) && r.qty > (was.get(r.key) ?? Infinity)).map(r => r.key);
 }

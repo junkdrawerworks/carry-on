@@ -1141,16 +1141,17 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
   // drawAfterPaint). Until then the rows on screen are as drawn before, so what's ticked is read from the trip as it
   // is now: a second quick tap on the same row unticks it.
   const toggle = e => {
-    const ticked = k => (doc().trips[t.id]?.marks?.[k]?.v || 0) > 0;
-    const was = ticked(r.key);
+    // Ticked as the trip is now; going, a tick for fewer than the row asks for (R.shortOf) shows unticked.
+    const ticked = x => { const trip = doc().trips[t.id]; return (trip?.marks?.[x.key]?.v || 0) > 0 && !(mode === 'go' && R.shortOf(trip, x)); };
+    const was = ticked(r);
     // Unticked in a packed bag shown from its folded line, with Hide done on: its packed things stay shown.
-    if (was && hide && g.rows.every(x => ticked(x.key)) && store.isOpen(t.id + ':' + g.bag.id)) store.setOpen(t.id + ':' + g.bag.id + ':done', true);
+    if (was && hide && g.rows.every(ticked) && store.isOpen(t.id + ':' + g.bag.id)) store.setOpen(t.id + ':' + g.bag.id + ':done', true);
     keepAwake(t.id);
-    store.apply(d => M.mark(d, t.id, r.key, was ? 0 : 1));
+    store.apply(d => (was ? M.mark(d, t.id, r.key, 0) : R.tick(d, t.id, r)));
     // Unticked till nothing in the bag is packed: there's nothing left to show, so its packed things stop showing,
     // and the next tick in it goes after the moment, as Hide done says, rather than staying with no word why.
     const shownKey = t.id + ':' + g.bag.id + ':done';
-    if (was && store.isOpen(shownKey) && !g.rows.some(x => ticked(x.key))) store.setOpen(shownKey, false);
+    if (was && store.isOpen(shownKey) && !g.rows.some(ticked)) store.setOpen(shownKey, false);
     const bag = mode + ':' + g.bag.id;
     if (was) {
       linger.delete(r.key); linger.delete(bag);
@@ -1159,7 +1160,7 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       if (store.hide && !hide) for (const x of main.querySelectorAll('.row.done .tick')) linger.add(x.dataset.key);
     } else {
       if (hide) linger.add(r.key);
-      if (g.rows.every(x => ticked(x.key))) linger.add(bag);
+      if (g.rows.every(ticked)) linger.add(bag);
     }
     clearTimeout(lingerT);
     lingerT = linger.size ? setTimeout(settle, LINGER_MS) : null;
@@ -1170,7 +1171,7 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       li.classList.toggle('done', !was);
       li.classList.toggle('just', !was);
       e.currentTarget.setAttribute('aria-checked', String(!was));
-      const count = li.closest('.bag')?.querySelector('.bag-head .count'), n = g.rows.filter(x => ticked(x.key)).length;
+      const count = li.closest('.bag')?.querySelector('.bag-head .count'), n = g.rows.filter(ticked).length;
       if (count) {
         count.classList.toggle('all', n === g.rows.length);
         count.querySelector(':scope > [aria-hidden="true"]').textContent = `${n}/${g.rows.length}`;
@@ -1194,6 +1195,8 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
     r.note ? line(null, r.note) : null,
     why.length ? line('why', why.flatMap((w, i) => (i ? [' · ', ...w] : w))) : null,
     going && r.capped ? line('why', `${cap(perDay(r.daily))} a day, up to ${R.laundry(doc()) * r.daily}: laundry after that`) : null,
+    // Ticked for fewer (on another phone, before the trip got longer here): how many went in, and how many now.
+    going && r.short ? line('why', `${r.short} packed, ${r.qty} now`) : null,
     going && r.packedOnly ? line('why', 'Packed, though the trip no longer calls for it') : null,
     going && r.added ? line('why', 'Added for this trip') : null,
     r.moved && !r.last ? line('why', 'In this bag for this trip') : null,
@@ -1361,13 +1364,15 @@ function bagSheet(t, g, mode) {
     h('div', { class: 'stack' },
       h('button', { type: 'button', class: 'btn', onclick: () => {
         close();
-        const marks = doc().trips[t.id]?.marks || {}, was = keys.map(k => [k, marks[k]?.v || 0]), n = keys.length, one = g.rows[0].name;
-        store.apply(d => M.markAll(d, t.id, keys, all ? 0 : 1));
+        // Undo puts back each tick as it was, with how many it stood for (going, its count).
+        const marks = doc().trips[t.id]?.marks || {}, was = Object.fromEntries(g.rows.flatMap(r => [r.key, ...(mode === 'go' && R.counted(r) ? ['q:' + r.id] : [])]).map(k => [k, marks[k]]));
+        const n = keys.length, one = g.rows[0].name;
+        store.apply(d => (all ? M.markAll(d, t.id, keys, 0) : g.rows.reduce((next, r) => R.tick(next, t.id, r), d)));
         // Before the redraw, so finishing the whole trip says that instead.
         toast(all ? `Everything in ${theBag(b)} is unticked.`
           : b.kind !== 'bag' ? (n === 1 ? `${one} is done.` : `All ${n} jobs in ${b.name} are done.`)
           : n === 1 ? `${one} is ${mode === 'go' ? 'packed' : 'back in'}.` : `All ${n} in ${theBag(b)} are ${mode === 'go' ? 'packed' : 'back in'}.`,
-        { label: 'Undo', run: () => apply(d => was.reduce((next, [k, v]) => M.mark(next, t.id, k, v), d)) });
+        { label: 'Undo', run: () => apply(d => M.marksBack(d, t.id, was)) });
         render();
       } },
         all ? 'Untick everything in it' : b.kind === 'bag' ? (mode === 'go' ? 'It’s all packed already' : 'It’s all back in') : 'They’re all done already'),

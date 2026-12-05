@@ -19,8 +19,10 @@
 //           or off by hand over what the weather and place say (null puts it back to automatic).
 //   marks   'p:ID' packed (1), 'r:ID' back in the bag coming home (1) or not coming back (2), 'x:ID' 'skip' or
 //           'add' for this trip only, or 'buy' (bought there instead of packed), 'b:ID' the bag it goes in this trip,
-//           'l:ID' packed last this trip (true) or with the rest (false) over what My list says → { v, t }. A copy of
-//           Carry On from before 'buy' reads it as neither, so the thing is on its list as it would be anyway.
+//           'l:ID' packed last this trip (true) or with the rest (false) over what My list says, 'q:ID' how many a
+//           tick going stood for, for a thing that comes more than one (see pack) → { v, t }. A copy of Carry On
+//           from before 'buy' reads it as neither, so the thing is on its list as it would be anyway; one from before
+//           'q' drops it when it reads a trip, so a tick it makes counts for as many as the list asks for, as before.
 //   extras  things added for this trip only: { id: { name, bag, t, del? } }
 //   wx      the weather looked up for it (weather.js), the newest lookup wins. for: the place it was looked up
 //           for, so a lookup of a trip's old place, landing from another device, doesn't count for the new one.
@@ -158,9 +160,11 @@ export function cleanWx(w) {
   return { at: tOk(w.at), ...(where ? { for: where } : {}), days, ...(w.err ? { err: str(w.err, 140) } : {}), ...(tOk(w.fcAt) ? { fcAt: tOk(w.fcAt) } : {}) };
 }
 
-const cleanMark = m => {
+// A tick's count ('q:ID') is a whole number up to 90 (three a day for the longest laundry limit), 0 for none.
+const cleanMark = (m, k = '') => {
   if (!m || typeof m !== 'object') return null;
-  const v = m.v === null ? null : typeof m.v === 'boolean' ? m.v : typeof m.v === 'number' ? numOk(m.v, 0, 9) : idOk(m.v) ? m.v : undefined;
+  const v = k[0] === 'q' ? (typeof m.v === 'number' ? Math.round(numOk(m.v, 0, 90)) : undefined)
+    : m.v === null ? null : typeof m.v === 'boolean' ? m.v : typeof m.v === 'number' ? numOk(m.v, 0, 9) : idOk(m.v) ? m.v : undefined;
   return v === undefined ? null : { v, t: tOk(m.t) };
 };
 function cleanMap(x, clean, keyOk = idOk) {
@@ -168,7 +172,7 @@ function cleanMap(x, clean, keyOk = idOk) {
   for (const [k, v] of Object.entries(obj(x))) { const c = keyOk(k) && clean(v, k); if (c) out[k] = c; }
   return out;
 }
-const markKey = k => /^[prxbl]:/.test(k) && idOk(k.slice(2));
+const markKey = k => /^[prxblq]:/.test(k) && idOk(k.slice(2));
 const cleanExtra = (x, id) => {
   const name = str(x?.name, 80);
   if (!name || !idOk(x.bag)) return null;
@@ -552,6 +556,30 @@ export function markAll(doc, id, list, v) {
   let next = doc;
   for (const k of list) next = mark(next, id, k, v);
   return next;
+}
+// A thing ticked going, with how many it's ticked for ('q:ID'), both at one time. Then a tick for fewer than the list
+// asks for now, from another phone that ticked before this one made the trip longer (or the laundry limit, or How
+// many, went up), can be told from one for as many (rules.js plan). The count goes with the tick it's for: a tick made
+// later without one (by a copy of Carry On from before counts) stands for as many as the list asks for.
+export function pack(doc, id, itemId, qty) {
+  const trip = doc.trips[id];
+  if (!trip || gone(trip)) return doc;
+  const p = 'p:' + itemId, q = 'q:' + itemId, t = Math.max(stamp(trip.marks?.[p]), stamp(trip.marks?.[q]));
+  return { ...doc, trips: { ...doc.trips, [id]: { ...trip, marks: { ...trip.marks, [p]: { v: 1, t }, [q]: { v: qty, t } } } } };
+}
+// Undo for some of a trip's marks: each as it was ('was', by key, undefined for none), all at one time newer than
+// now, so a tick that stood for fewer than the list asks for (pack) still does, and one that didn't still doesn't.
+export function marksBack(doc, id, was) {
+  const trip = doc.trips[id];
+  if (!trip || gone(trip)) return doc;
+  const t = Math.max(...Object.keys(was).map(k => stamp(trip.marks?.[k])));
+  const marks = { ...trip.marks };
+  for (const [k, m] of Object.entries(was)) {
+    if (!m && !trip.marks?.[k]) continue; // none then, none now
+    const p = was['p:' + k.slice(2)], counted = k[0] === 'q' && m && p && m.t >= p.t;
+    marks[k] = { v: k[0] === 'q' ? (counted ? m.v : 0) : m ? m.v : k[0] === 'l' ? null : 0, t };
+  }
+  return { ...doc, trips: { ...doc.trips, [id]: { ...trip, marks } } };
 }
 // An occasion picked, or a condition turned on or off by hand (null: back to what the trip says).
 export const setCond = (doc, id, k, v) => tripPart(doc, id, 'set', k, { v });
