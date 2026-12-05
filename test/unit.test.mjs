@@ -1514,6 +1514,70 @@ test('deleted trips cut down keep the list small', () => {
   assert.ok(after < before / 4, `${before} to ${after} characters`);
 });
 
+// canon() keeps each object's text with it, which holds only while nothing changes an object once it's made: every
+// change, run on a frozen doc, leaves it as it was (a change in place would throw), and the text of what it gives is
+// what writing it out afresh gives.
+test('no change alters the doc it’s given, so each object’s text can be kept with it', () => {
+  const freeze = x => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } return x; };
+  const afresh = x => (Array.isArray(x) ? '[' + x.map(afresh).join(',') + ']'
+    : x && typeof x === 'object' ? '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + afresh(x[k])).join(',') + '}'
+      : JSON.stringify(x ?? null) ?? 'null');
+  let d = fullTrip();
+  d = M.putItem(d, { id: 's-electronics-power-bank', last: true });
+  d = M.removeExtra(M.putExtra(d, 't1', { id: 'e2', name: 'Kite', bag: 's-daybag' }), 't1', 'e2');
+  d = M.removeTrip(M.removeTag(M.removeBag(M.removeItem(d, 's-daybag-snacks'), 's-leave'), 'gym'), 't2');
+  const replaced = M.replaceList(d, starterList());
+  freeze(d); freeze(replaced);
+  const text = M.canon(d), list = parsePaste('Dog bag:\n- Leash\n- Kibble\nToiletries bag:\n- Floss');
+  const changes = {
+    putBag: x => M.putBag(x, { id: 's-daybag', name: 'Day pack' }), newBag: x => M.putBag(x, { name: 'Camera bag' }), removeBag: x => M.removeBag(x, 's-toiletries'),
+    restoreBag: x => M.restoreBag(x, 's-leave', Object.keys(x.items).filter(k => x.items[k].bag === 's-leave')),
+    putItem: x => M.putItem(x, { id: 's-clothes-socks', qty: 2, per: 'day' }), newItem: x => M.putItem(x, { name: 'Kite', bag: 's-daybag', last: true }),
+    removeItem: x => M.removeItem(x, 's-clothes-belt'), restoreItem: x => M.restoreItem(x, 's-daybag-snacks'),
+    nudgeItem: x => M.nudge(x, 'items', 's-clothes-belt', 1), nudgeBag: x => M.nudge(x, 'bags', 's-clothes', -1),
+    putTag: x => M.putTag(x, { id: 'work', name: 'Office' }), removeTag: x => M.removeTag(x, 'work'), restoreTag: x => M.restoreTag(x, 'gym'),
+    putTrip: x => M.putTrip(x, { id: 't1', name: 'Lisbon and Porto', end: '2026-11-17' }), removeTrip: x => M.removeTrip(x, 't1'), restoreTrip: x => M.restoreTrip(x, 't2'),
+    mark: x => M.mark(x, 't1', 'p:s-clothes-shoes', 1), markAll: x => M.markAll(x, 't1', ['p:s-clothes-shoes', 'x:s-clothes-belt'], 1),
+    setCond: x => M.setCond(x, 't1', 'rain', true), putExtra: x => M.putExtra(x, 't1', { name: 'Map', bag: 's-daybag' }), removeExtra: x => M.removeExtra(x, 't1', 'e1'),
+    setWx: x => M.setWx(x, 't1', { at: Date.now() + 1, days: [day('2026-11-11', 25, 15)] }), clearWx: x => M.clearWx(x, 't1'), clearStopWx: x => M.clearWx(x, 't1', 's1'),
+    putStop: x => M.putStop(x, 't1', { id: 's1', place: LONDON, from: '2026-11-14' }), removeStop: x => M.removeStop(x, 't1', 's1'),
+    setStopWx: x => M.setStopWx(x, 't1', 's1', { at: Date.now() + 1, days: [day('2026-11-14', 18, 9)] }), setPref: x => M.setPref(x, 'laundry', 5),
+    startWith: x => M.startWith(x, starterList()), addList: x => M.addList(x, list), replaceList: x => M.replaceList(x, list), undoReplace: x => M.undoReplace(x, x, replaced),
+    merge: x => M.mergeDocs(x, replaced), mergeFirst: x => M.mergeDocs(replaced, x, { first: true }), mergeAll: x => M.mergeDocs(x, starter(), { first: true, keepAll: true }),
+    slim: x => daysOn(31 * DAY, () => M.slim(x)), toList: x => toListDoc(x, 't1', 'e1', { nid: 'i-gift', bag: 's-daybag' }),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    let out;
+    assert.doesNotThrow(() => { out = change(d); }, name);
+    assert.equal(M.canon(d), text, `${name} left the doc as it was`);
+    assert.equal(M.canon(out), afresh(out), `${name}: the text kept is the text afresh`);
+  }
+});
+
+test('saving after a tick writes out only the trip ticked, not every trip and thing again', () => {
+  let d = starter();
+  const its = M.items(d).map(x => x.id);
+  for (let i = 0; i < 100; i++) {
+    const id = 'past' + i;
+    d = M.putTrip(d, { id, place: LISBON, start: '2026-06-01', end: '2026-06-08', travel: 'fly' });
+    d = M.markAll(d, id, its.flatMap(x => ['p:' + x, 'r:' + x]), 1);
+  }
+  M.canon(d);
+  const ticks = [], afresh = [];
+  for (let i = 0; i < 10; i++) {
+    let t0 = performance.now();
+    d = M.mark(d, 'past5', 'p:' + its[i], i % 2);
+    M.canon(d);
+    ticks.push(performance.now() - t0);
+    const copy = structuredClone(d);
+    t0 = performance.now();
+    M.canon(copy);
+    afresh.push(performance.now() - t0);
+  }
+  const mid = a => a.sort((x, y) => x - y)[a.length >> 1];
+  assert.ok(mid(ticks) < mid(afresh) / 3, `a tick ${mid(ticks).toFixed(1)} ms, the whole list afresh ${mid(afresh).toFixed(1)} ms`);
+});
+
 test('packed last goes with a list: links, adding, using it instead, and Undo', async () => {
   let doc = M.putItem(starter(), { id: 's-electronics-phone-charger', last: true });
   const list = M.listOf(doc);

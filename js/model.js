@@ -218,10 +218,19 @@ export function cleanDoc(raw) {
 
 // JSON with the keys sorted, so the same data always gives the same text. Anything JSON has no word for (a
 // function) is null, so what's saved always reads back.
+// Each object's text is kept while the object lives (texts). Nothing here changes a record or a map once it's made
+// (every change makes new ones, and test/unit.test.mjs runs every change on a frozen doc to hold that), so saving a
+// doc after a tick writes out again only the trip ticked and the maps above it, not every trip and thing.
+const texts = new WeakMap();
 export function canon(x) {
-  if (Array.isArray(x)) return '[' + x.map(canon).join(',') + ']';
-  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}';
-  return JSON.stringify(x ?? null) ?? 'null';
+  if (!x || typeof x !== 'object') return JSON.stringify(x ?? null) ?? 'null';
+  let s = texts.get(x);
+  if (s === undefined) {
+    s = Array.isArray(x) ? '[' + x.map(y => canon(y)).join(',') + ']'
+      : '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}';
+    texts.set(x, s);
+  }
+  return s;
 }
 
 // ---------- reading ----------
