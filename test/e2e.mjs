@@ -1024,6 +1024,46 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Delete, then Undo =================
+// A trip deleted from Edit, and a bag deleted in My list, come back with the toast's Undo as they were: the trip with
+// its ticks, the bag with its things, on My list and on the trip.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await tickRow(page, 'Toothpaste');
+  await tickRow(page, 'Wallet');
+  const tripAt = page.url(), packed = await page.locator('.progress p').innerText();
+  assert.match(packed, /^2 of \d+ packed/);
+  await page.click('[title="Edit this trip"]');
+  await confirmTwice(page.locator('.danger-zone .btn'), 'Tap again to delete it');
+  await until(async () => (await page.locator('main h1').innerText()) === 'TRIPS', 'Trips after Delete');
+  assert.equal(await page.locator('#toast span').innerText(), 'Lisbon deleted.');
+  assert.equal(await page.locator('.tag-card:not(.blank)').count(), 0);
+  await toastUndo(page);
+  assert.equal(await page.locator('.tag-card:not(.blank)').count(), 1, 'the trip back on Trips');
+  await page.goto(tripAt);
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.progress p').innerText(), packed, 'with its ticks');
+  // A bag deleted with its things, in My list.
+  await page.goto(base + '#/list');
+  const things = () => page.locator('.bag.edit[data-bag="s-toiletries"] .name').allInnerTexts();
+  const was = await things();
+  assert.ok(was.length > 3, was.join());
+  await page.click('[aria-label="Change Toiletries bag"]');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'), `Delete it and ${was.length} things in it?`);
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  assert.equal(await page.locator('.bag.edit[data-bag="s-toiletries"]').count(), 0, 'deleted');
+  assert.equal(await page.locator('#toast span').innerText(), 'Toiletries bag deleted.');
+  await toastUndo(page);
+  assert.deepEqual(await things(), was, 'back, with its things');
+  await page.goto(tripAt);
+  await page.waitForSelector('.pass h1');
+  assert.ok(await page.locator('.bag[data-bag="s-toiletries"] li.row').count() > 0, 'the Toiletries bag on the trip again');
+  assert.equal(await page.locator('.progress p').innerText(), packed, 'and on the trip, as it was');
+  await ctx.close();
+}
+
 // ================= Back to Trips or My list goes back to where it was =================
 // Back (a phone's swipe or button) to Trips or My list puts it back where it was scrolled to; opening Trips from the
 // logo, or My list from the top bar, starts at the top.
