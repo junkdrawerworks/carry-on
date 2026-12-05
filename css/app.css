@@ -393,8 +393,8 @@ main > h1 + .card { margin-top: 14px; }
 .bag-icon { font-size: 24px; line-height: 1; }
 /* The name takes the rest of the row. With less than about 6em for it (larger text on a phone), the count and the ⋯
    go to a second line, at its right, rather than squeezing the name a letter or two to a line; the picture stays
-   beside the name. A long word still breaks, with a hyphen where the browser knows the language. */
-.bag-head h2 { flex: 1 1 min(6em, 100% - 2.5em); min-width: 0; font-size: 20px; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
+   beside the name. A long word still breaks (with a hyphen on a narrow screen, below). */
+.bag-head h2 { flex: 1 1 min(6em, 100% - 2.5em); min-width: 0; font-size: 20px; overflow-wrap: break-word; }
 .bag-head > h2 + * { margin-left: auto; }
 .bag-end { display: flex; align-items: center; gap: inherit; }
 .bag-cond { font-size: 15px; }
@@ -433,7 +433,7 @@ main > h1 + .card { margin-top: 14px; }
 .tick .box svg { width: 17px; height: 17px; }
 .tick:active .box { transform: scale(.9); }
 .what { display: grid; gap: 1px; min-width: 0; }
-.name { font-weight: 600; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
 .qty { font-weight: 700; color: var(--accent-text); }
 .what small, .edit-row small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .what small.why, .edit-row small.why { color: var(--sky); }
@@ -644,6 +644,10 @@ main > h1 + .card { margin-top: 14px; }
   input[type="date"] { padding: 10px 4px 10px 8px; }
   .bag-head { column-gap: 6px; }
   .sheet-top h2 { font-size: 20px; }
+  /* A word too long for its line breaks with a hyphen where the browser knows the language, rather than a letter or two
+     to a line. Only here: Safari also hyphenates a word that just doesn't fit at a line's end, and a name on a phone at
+     the usual size goes to the next line whole, as it did. */
+  .bag-head h2, .name { -webkit-hyphens: auto; hyphens: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { transition: none !important; animation: none !important; }
