@@ -738,12 +738,18 @@ export function undoReplace(doc, before, after) {
 // starter one, or one with an id from here: your own list, sent back) comes in only with a bag or thing that comes in
 // for it (or not for it), so things you have already don't bring back the Work you deleted; then as a new one, with an
 // id of its own.
+// The things coming in go into a map of their own and join the list at the end, with what's on the list by name and
+// each bag's next place kept as they come, so a list of thousands comes in at once rather than taking a while for each
+// thing (it was a page frozen for 39 seconds at 4,750).
 const bagKey = name => norm(name).replace(/ (bag|kit|pouch|case)$/, '');
 export function addList(doc, list) {
   const fresh = listDoc(list, 0);
   let next = doc;
-  const free = (coll, id, prefix) => (next[coll][id] ? newId(prefix) : id);
-  const onList = (it, kind) => items(next).some(x => norm(x.name) === norm(it.name) && next.bags[x.bag].kind === kind);
+  const added = {};
+  const free = (coll, id, prefix) => (next[coll][id] || (coll === 'items' && added[id]) ? newId(prefix) : id);
+  const have = new Set(items(next).map(x => next.bags[x.bag].kind + ' ' + norm(x.name)));
+  const onList = (it, kind) => have.has(kind + ' ' + norm(it.name));
+  const orders = new Map(), orderIn = bag => { const n = orders.has(bag) ? orders.get(bag) : nextOrder(items(next, bag)); orders.set(bag, n + 1); return n; };
   const tagMap = {}, waiting = new Map();
   const bring = g => { tagMap[g.id] = free('tags', g.id, 'o'); next = putTag(next, { ...g, id: tagMap[g.id], order: undefined }); };
   for (const g of Object.values(fresh.tags).sort(byOrder)) {
@@ -764,12 +770,15 @@ export function addList(doc, list) {
     for (const it of its) {
       if (onList(it, b.kind)) continue;
       if (!bag) make();
-      const x = tie(it);
-      next = putItem(next, { ...x, id: free('items', it.id, 'i'), bag, order: undefined, last: it.last?.v });
+      const x = tie(it), id = free('items', it.id, 'i');
+      const y = cleanItem({ ...x, id, bag, order: orderIn(bag), last: it.last?.v, t: stamp(next.items[id]) }, id);
+      if (!y) throw new Error('That needs a name.');
+      added[id] = y;
+      have.add(b.kind + ' ' + norm(it.name));
     }
     if (!its.length && !bag) make();
   }
-  return next;
+  return Object.keys(added).length ? { ...next, items: { ...next.items, ...added } } : next;
 }
 
 // What addList leaves as it is because the list has it already: the things (and jobs) coming in with the name of one

@@ -2185,6 +2185,21 @@ test('replacing and adding lists', () => {
   assert.ok(M.bags(added).some(b => b.name === 'Bags'));
 });
 
+test('adding a list of thousands of things is quick, and they come in in order', () => {
+  const big = { bags: [{ id: 'b1', name: 'Stuff', kind: 'bag' }, { id: 'b2', name: 'Toiletries', kind: 'bag' }], tags: [],
+    items: [...Array.from({ length: 4750 }, (_, i) => ({ id: 'x' + i, name: 'Thing ' + i, bag: 'b1' })), { id: 'y1', name: 'Toothbrush', bag: 'b2' }, { id: 'y2', name: 'Retainer', bag: 'b2' }] };
+  const t0 = performance.now(), d = M.addList(starter(), big), ms = performance.now() - t0;
+  assert.ok(ms < 2000, `${Math.round(ms)} ms`);
+  const stuff = M.bags(d).find(b => b.name === 'Stuff');
+  assert.equal(M.items(d, stuff.id).length, 4750);
+  assert.deepEqual(M.items(d, stuff.id).slice(0, 3).map(x => x.name), ['Thing 0', 'Thing 1', 'Thing 2']);
+  // Into the Toiletries bag, after what's there, skipping the Toothbrush it has already.
+  const toiletries = M.items(d, 's-toiletries');
+  assert.equal(toiletries.at(-1).name, 'Retainer');
+  assert.equal(toiletries.filter(x => x.name === 'Toothbrush').length, 1);
+  assert.equal(M.canon(M.addList(d, big)), M.canon(d), 'added twice, nothing more');
+});
+
 test('adding a list skips what’s already on it, in whichever bag, and adding it twice adds nothing', () => {
   const doc = starter();
   const live = d => M.items(d).map(x => `${d.bags[x.bag].name}: ${x.name}`);
