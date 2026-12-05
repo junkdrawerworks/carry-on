@@ -2114,9 +2114,13 @@ function settingsView() {
       h('p', { class: 'muted small' }, single ? ['Bring in a backup saved at ', h('span', { class: 'nowrap' }, 'carry-on.junkdrawer.works'), '. This copy can’t save one; send your list as a link from My list instead.']
         : 'A file with your list and trips, to keep or to bring to another browser. Restoring adds what’s in it; nothing here is lost.'),
       h('div', { class: 'stack' },
+        // Said, as a download can show only as a small icon in the address bar (Safari on an iPhone).
         single ? null : h('button', { type: 'button', class: 'btn', onclick: () => {
-          const a = h('a', { href: URL.createObjectURL(new Blob([store.backup()], { type: 'application/json' })), download: `carry-on-${today()}.json` });
+          const name = `carry-on-${today()}.json`;
+          const a = h('a', { href: URL.createObjectURL(new Blob([store.backup()], { type: 'application/json' })), download: name });
           document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          toast(`Saved ${name}. Restore from a backup brings it back, here or in another browser.`);
         } }, 'Save a backup'),
         h('label', { class: 'btn file' }, 'Restore from a backup', file = h('input', { type: 'file', accept: '.json,application/json', onchange: async () => {
           const f = file.files[0];

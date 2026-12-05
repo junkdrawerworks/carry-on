@@ -415,13 +415,19 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await other.page.evaluate(() => Object.keys(window.carryOn.store.doc.trips).length), 0, 'no trips in a list link');
   await other.ctx.close();
 
-  // A backup brings back what was deleted since, starter things included, and says what came back.
-  const backup = await page.evaluate(() => window.carryOn.store.backup());
-  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.removeItem(M.removeBag(d, 's-leave'), 's-clothes-socks')); });
+  // Save a backup saves a file and says so; brought back after a deletion, that very file brings back what was deleted
+  // since, starter things included, and says what came back.
   await page.goto(base + '#/settings');
-  await page.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Save a backup')]);
+  const file = `carry-on-${await page.evaluate(() => window.carryOn.D.today())}.json`;
+  assert.equal(download.suggestedFilename(), file);
+  await until(async () => (await page.locator('#toast').innerText()) === `Saved ${file}. Restore from a backup brings it back, here or in another browser.`, 'the saved toast');
+  const saved = await download.path();
+  await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.removeItem(M.removeBag(d, 's-leave'), 's-clothes-socks')); render(); });
+  await page.locator('input[type=file]').setInputFiles(saved);
   await until(async () => (await page.locator('#toast').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast');
-  await page.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
+  assert.ok(await page.evaluate(() => { const { store, M } = window.carryOn; return !M.gone(store.doc.bags['s-leave']) && !M.gone(store.doc.items['s-clothes-socks']); }), 'they’re back');
+  await page.locator('input[type=file]').setInputFiles(saved);
   await until(async () => (await page.locator('#toast').innerText()) === 'Nothing in it that isn’t here already.', 'nothing new');
 
   // With every bag deleted, the first screen comes back, and the trips can still be opened from it.
