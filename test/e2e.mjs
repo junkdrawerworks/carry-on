@@ -5,7 +5,8 @@
 // set by hand. The list is changed, sent as a link and opened on another phone, a list is pasted in, what's typed
 // stays put while the page redraws, quick taps tick what was tapped, finishing the packing says so, and two phones
 // share one list and its ticks through a stand-in Google Drive (test/fake-google.mjs). One visit is enough to open a
-// trip offline, and the one-file copy is built and opened from the disk.
+// trip offline or on a connection that isn't answering, a new release replaces the whole offline copy, and the
+// one-file copy is built and opened from the disk.
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -13,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { openMeteo, calls } from './fixture.mjs';
 import { fakeGoogle } from './fake-google.mjs';
@@ -23,15 +25,49 @@ let pw;
 try { pw = require('playwright'); } catch { pw = require(join(execSync('npm root -g').toString().trim(), 'playwright')); }
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  let body;
-  try { body = await readFile(join(root, path === '/' ? 'index.html' : path)); } catch { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'text/html' });
-  res.end(body);
+// The server answers the way GitHub Pages does: a browser may keep each file for ten minutes, and asks again by its
+// ETag. `net` is the connection: 'up', 'down' (the server drops every connection), 'stalled' (a train, a captive
+// wifi: it takes each request and holds on to it), 'files stalled' (it answers for a page, then holds on to the files
+// the page loads) or 'scripts stalled' (it holds on to the scripts only). With `release` set it serves the next
+// release (see the offline copy's section); with `release` 'files', a next release that changes the css and js but
+// not index.html. Open-Meteo and Google are stand-ins routed in each browser context, so none of this touches them.
+let net = 'up', release = false, lastAsked = 0;
+const held = [];
+const server = createServer((req, res) => {
+  lastAsked = Date.now();
+  const path = new URL(req.url, 'http://x').pathname;
+  if (net === 'down') { req.socket.destroy(); return; }
+  if (net === 'stalled' || (net === 'files stalled' && !/(\/|\.html)$/.test(path)) || (net === 'scripts stalled' && path.endsWith('.js'))) {
+    held.push([req, res]);
+    return;
+  }
+  serve(req, res);
 }).listen(0);
+async function serve(req, res) {
+  let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (path.endsWith('/')) path += 'index.html';
+  let body;
+  try { body = await readFile(join(root, path)); } catch { res.writeHead(404); res.end(); return; }
+  if (release && path === '/sw.js') body = Buffer.from(String(body).replace(/const FILES = '[0-9a-f]*'/, "const FILES = 'next'"));
+  else if (release && /\.(css|js)$/.test(path)) body = Buffer.concat([body, Buffer.from('\n/* the next release */\n')]);
+  if (release === true && path === '/index.html') body = Buffer.concat([body, Buffer.from('<!-- the next release -->\n')]);
+  const etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+  const head = { etag, 'cache-control': 'max-age=600', 'content-type': TYPES[extname(path)] || 'text/html' };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); res.end(); return; }
+  res.writeHead(200, head);
+  res.end(body);
+}
 const base = `http://localhost:${server.address().port}/`;
 const origin = base.slice(0, -1);
+// The connection comes back: the held requests are answered (as things are now, before `release` next changes). The
+// page asks for more than six files at once, and the browser keeps only six connections to a server like this one
+// (GitHub Pages speaks HTTP/2, which has no such limit), so the rest wait in the browser and reach the server only now:
+// it waits till nothing has come for half a second (10 s at most), so they don't land in the next check and hold it up.
+const unstall = async () => {
+  net = 'up';
+  await Promise.all(held.splice(0).map(([req, res]) => serve(req, res)));
+  for (const end = Date.now() + 10000; Date.now() - lastAsked < 500 && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+};
 
 const browser = await pw.chromium.launch();
 const problems = [];
@@ -343,10 +379,14 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await p2.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });
   const kept = await p2.evaluate(() => caches.keys());
   assert.ok(kept.includes('other-project-v1') && !kept.includes('carry-on-v1'), `caches: ${kept}`);
+  // The server goes down as well as the browser: in some Chromium builds the browser's offline switch alone doesn't
+  // stop the service worker's own requests, and this would pass with no copy at all.
+  net = 'down';
   await ctx2.setOffline(true);
   await p2.reload();
   await p2.waitForSelector('.welcome h1');
   await ctx2.close();
+  net = 'up';
 
   // Installable.
   const cdp = await ctx.newCDPSession(page);
@@ -1642,7 +1682,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
 
 // ================= Offline after one visit =================
 // On a first visit the page's own files load before the service worker takes over, so all it keeps for offline is
-// what sw.js lists. With only that, and no connection, a trip opens: a file missing from the list fails here.
+// what sw.js lists. With only that, and no connection (the server down too), a trip opens: a file missing from the
+// list fails here.
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await openMeteo(ctx);
@@ -1655,6 +1696,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
     const { store, M, D } = window.carryOn;
     store.apply(d => M.putTrip(d, { id: 'away', place: { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, start: D.add(D.today(), 3), end: D.add(D.today(), 7), travel: 'fly', name: '' }));
   });
+  net = 'down';
   await ctx.setOffline(true);
   const p2 = await ctx.newPage();
   p2.on('pageerror', e => problems.push('offline after one visit: ' + e.message));
@@ -1663,6 +1705,113 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await p2.locator('.pass h1').innerText(), 'LISBON');
   assert.ok(await p2.locator('main .bag').count() > 3, 'its list');
   assert.deepEqual(await p2.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter(f => f.status === 'error').length; }), 0, 'its fonts');
+  await ctx.close();
+  net = 'up';
+}
+
+// ================= The offline copy on a slow connection, and a new release =================
+// A connection that's up but not answering (a train, a captive wifi) opens a trip from the copy after the service
+// worker's few seconds' wait, and so does one that answers for the page and then holds on to its files; but never as
+// a mix of two releases. A new release's copy comes wholly from the server, though the browser still has its own
+// ten-minute copies of the old files, and a page once opened from a link with a query string (a shared link's
+// ?fbclid=…) is kept under its plain address, so after a release it can't bring back the old page offline.
+// Nothing is routed in this browser context: Playwright turns the browser's own cache off in a context with routes,
+// and the release check needs it. So the trip's place is typed rather than looked up, and nothing asks Open-Meteo.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => problems.push('the offline copy: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push('the offline copy: ' + m.text()); });
+  ctx.on('request', r => { if (!r.url().startsWith(base)) problems.push('the offline copy left the site: ' + r.url()); });
+  await page.goto(base);
+  await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 15000 });
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn;
+    store.apply(d => M.putTrip(d, { id: 'away', place: { name: 'Lisbon', admin: '', country: '', cc: '' }, start: D.add(D.today(), 3), end: D.add(D.today(), 7), travel: 'fly', name: '' }));
+  });
+  // Opened once from a link with a query string, kept under its plain address: see the release below.
+  await page.goto(base + '?x=1');
+  await page.waitForSelector('.tag-card');
+  await page.goto(base + '#/trip/away');
+  await page.waitForSelector('.pass h1');
+  const title = await page.title();
+  assert.equal(title, 'Lisbon · Carry On');
+  const opened = async () => (await page.title()) === title && await page.locator('.pass h1').count() === 1;
+  net = 'down';
+  await ctx.setOffline(true);
+  await page.reload();
+  assert.ok(await opened(), 'the trip did not open offline');
+  await ctx.setOffline(false);
+
+  // Stalled: the page and every file it loads come from the copy (were any of them left waiting on the network, the
+  // trip wouldn't open).
+  net = 'stalled';
+  const t0 = Date.now();
+  await page.reload({ timeout: 10000 }).catch(() => {});
+  const took = Date.now() - t0;
+  assert.ok(took < 8000, `the trip took ${took} ms to open on a stalled connection`);
+  assert.ok(await opened(), 'the trip did not open on a stalled connection');
+  await unstall();
+
+  // The page answered, its files held: after the same wait, a file the copy has comes from it, and the rest of that
+  // page's files straight away.
+  net = 'files stalled';
+  const t1 = Date.now();
+  await page.reload({ timeout: 10000 }).catch(() => {});
+  const took1 = Date.now() - t1;
+  assert.ok(took1 < 7000 && await page.evaluate(() => document.readyState) === 'complete', `the trip took ${took1} ms to open when the files it loads stalled`);
+  assert.ok(await opened(), 'the trip did not open when its files stalled');
+  await unstall();
+
+  // Never as a mix of two releases: a page the network has started sending newer files than the copy's (here the next
+  // release's css, the page itself unchanged), or a page newer than the copy's, waits on for the network.
+  const waitsForNetwork = async what => {
+    await page.reload({ timeout: 5500 }).catch(() => {});
+    assert.notEqual(await page.evaluate(() => document.readyState), 'complete', what);
+  };
+  release = 'files';
+  net = 'scripts stalled';
+  await waitsForNetwork("the copy's scripts opened a page beside the next release's css");
+  release = false;
+  await unstall();
+  await page.waitForFunction(() => document.readyState === 'complete');
+  release = true;
+  net = 'files stalled';
+  await waitsForNetwork("the copy's files opened the next release's page");
+  await unstall();
+  await page.waitForFunction(() => document.readyState === 'complete');
+
+  // Back to this release, online: the page and its files come from the server again, into the copy and into the
+  // browser's own ten-minute copies.
+  release = false;
+  const inCopy = () => page.evaluate(async () => {
+    const c = await caches.open((await caches.keys()).find(k => /^carry-on-v/.test(k))), out = { next: [], now: [] };
+    for (const r of await c.keys()) if (/(\/|\.html|\.css|\.js)$/.test(r.url)) out[/the next release/.test(await (await c.match(r)).text()) ? 'next' : 'now'].push(r.url.slice(r.url.lastIndexOf('/') + 1) || './');
+    return out;
+  });
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  await until(async () => !(await inCopy()).next.length, 'the copy back on this release');
+  // A new release: every file in the new copy comes from the server, though the browser still has its own copies of
+  // the old ones for ten minutes. (The next release changes index.html, and so FILES in sw.js, as a real one does.)
+  release = true;
+  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+  await until(async () => (await inCopy()).next.includes('index.html'), "the new release's offline copy to have the new index.html (it kept the old one)", 10000);
+  assert.deepEqual((await inCopy()).now, [], "the new release's offline copy kept old files");
+  // With the network down, the trip opens from the new release's copy, not from an old page kept under ?x=1 (which
+  // would run the old index.html with the new release's files).
+  net = 'down';
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.evaluate(() => [...document.childNodes].some(n => n.nodeType === Node.COMMENT_NODE && n.data.includes('the next release'))), true,
+    'offline after a release, the page opened from an old copy kept under its query string');
+  assert.deepEqual(await page.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).map(r => r.url).filter(u => u.includes('?'))), [],
+    'the copy kept a page under its query string');
+  await ctx.setOffline(false);
+  net = 'up';
+  release = false;
   await ctx.close();
 }
 
