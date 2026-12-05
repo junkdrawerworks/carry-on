@@ -1,9 +1,12 @@
 // What a trip needs: which conditions apply to it, and so which bags and things go on its list.
 // No page code, so the tests run it in Node.
 import * as M from './model.js';
-import { nights, weekday, num, add, today } from './days.js';
+import { nights, weekday, num, add, today, endOf } from './days.js';
 import { summarize, temp, toF, tripDays, LIMITS } from './weather.js';
 import { plugsFor, plugText, countryName, localCountry } from './plugs.js';
+
+// Today, as plan() tells a trip that's over by it. The unit tests, whose trips have fixed dates, set the day.
+export const clock = { today: () => today() };
 
 // The conditions a thing can depend on, besides the trip's occasions (tags in the list). The phrase finishes "Only
 // when …" and "Not when …".
@@ -299,6 +302,11 @@ export function whyNot(doc, rule, res) {
 // list of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all (ticked
 // since it was marked to buy: packedSince). Buy it there when… is only for a thing that would be on the list: one the
 // trip doesn't call for (sunscreen on a cold long stay) waits under Left off, as ever.
+// Once a trip is over (its last day has passed), its list stops following My list: a thing changed on My list after that
+// day (added since, or changed since) that the trip has no mark for stays off it, and going, a thing or a job ticked and
+// deleted from My list since stays on, as coming home has it ('deleted'), under its list as it was when that's gone too
+// (a group marked gone). A ticked job stays too where its list or its conditions no longer bring it. Only when a thing
+// last changed is saved, not when it was added, so one changed since and never marked on the trip is left off as well.
 // Returns { groups: [{ bag, rows, last? (the whole bag packed last, after the others) }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
 //   would go in), got (ticked as got: gotBuy), extra?, rule? (the conditions of Buy it there when… the trip calls for)
@@ -341,7 +349,10 @@ export const gotUsed = (trip, id) => gotSince(trip, id, trip.marks?.['r:' + id]?
 
 export function plan(doc, trip, mode = 'go') {
   const cond = conditions(doc, trip), on = cond.on;
-  const marks = trip.marks || {};
+  const marks = trip.marks || {}, t0 = today();
+  // A trip that's over keeps what it had (see above).
+  const over = trip.end < clock.today(), endMs = over ? endOf(trip.end) : Infinity;
+  const late = it => it.t >= endMs && !['p:', 'r:', 'x:', 'b:', 'l:', 'g:', 'q:'].some(k => marks[k + it.id]);
   const mv = id => marks['b:' + id]?.v;
   const pick = id => marks['x:' + id]?.v;
   const isPacked = id => marks['p:' + id]?.v === 1;
@@ -364,7 +375,7 @@ export function plan(doc, trip, mode = 'go') {
   for (const b of allBags.filter(b => b.kind === 'bag')) groupOf(b);
   for (const it of M.items(doc)) {
     const home = allBags.find(b => b.id === it.bag);
-    if (!home || home.kind !== 'bag') continue;
+    if (!home || home.kind !== 'bag' || late(it)) continue;
     const to = bagFor(mv(it.id)), bag = to || home;
     const res = passes(it, on), bagIn = coming(home) || (!!to && coming(to));
     const p = pick(it.id), packed = isPacked(it.id), rule = p ? [] : buyHits(it, res.ok && bagIn);
@@ -391,48 +402,63 @@ export function plan(doc, trip, mode = 'go') {
     put(bag, { id: x.id, name: x.name, note: '', qty: 1, hits: [], key: (mode === 'go' ? 'p:' : 'r:') + x.id, extra: true });
   }
   // Coming home, what went comes back, though it's been deleted from My list since, alone or with its bag: in the
-  // bag it went in this trip, or its own if that's still there, or else with the things not in a bag.
-  if (mode === 'back') {
-    const listed = new Set(M.items(doc).map(x => x.id));
-    const deleted = Object.values(doc.items).filter(it => !listed.has(it.id) && isPacked(it.id) && (doc.bags[it.bag]?.kind ?? 'bag') === 'bag');
+  // bag it went in this trip, or its own if that's still there, or else with the things not in a bag. Going, so does
+  // what was ticked on a trip that's over, and a job too (below).
+  const listed = new Set(M.items(doc).map(x => x.id)), frozen = going && over;
+  const deletedOf = kind => Object.values(doc.items).filter(it => !listed.has(it.id) && isPacked(it.id) && (doc.bags[it.bag]?.kind ?? 'bag') === kind);
+  if (mode === 'back' || frozen) {
     const rank = it => doc.bags[it.bag]?.order ?? 1e9;
-    deleted.sort((a, b) => rank(a) - rank(b) || a.order - b.order || a.name.localeCompare(b.name));
+    const deleted = deletedOf('bag').sort((a, b) => rank(a) - rank(b) || a.order - b.order || a.name.localeCompare(b.name));
     for (const it of deleted) {
-      groupOf(bagFor(mv(it.id)) || bagFor(it.bag) || fallback).rows.push({
+      const row = {
         id: it.id, name: it.name, note: it.note, qty: qtyOf(doc, trip, it), daily: it.per === 'day' ? it.qty || 1 : 0, capped: cappedOf(doc, trip, it), every: it.per === 'day' && !!it.every?.v,
-        hits: [], key: 'r:' + it.id, deleted: true,
-      });
+        hits: [], key: (going ? 'p:' : 'r:') + it.id, deleted: true,
+      };
+      const bag = bagFor(mv(it.id)) || bagFor(it.bag) || fallback;
+      if (going) put(bag, row); else groupOf(bag).rows.push(row);
     }
   }
   // Bags and lists of jobs not coming on this trip, the ones this way of packing shows, each with what it stands for.
   const kinds = mode === 'go' ? ['bag', 'leave'] : ['back'];
   for (const b of allBags) {
     if (!kinds.includes(b.kind) || coming(b)) continue;
-    const count = b.kind === 'bag' ? covered[b.id] || 0 : M.items(doc, b.id).length;
+    // A job ticked on a trip that's over stays on its list (below), so it isn't counted here.
+    const kept = it => frozen && isPacked(it.id), jobs = b.kind === 'bag' ? [] : M.items(doc, b.id).filter(it => !late(it));
+    const count = b.kind === 'bag' ? covered[b.id] || 0 : jobs.filter(it => !kept(it)).length;
     if (!count) continue;
     const skipped = pick(b.id) === 'skip';
     leftBags.push({ bag: b, skipped, why: skipped ? 'You left it off this trip' : whyNot(doc, b, passes(b, on)), count, more: !!groups.get(b.id)?.rows.length });
   }
   // Jobs, for leaving the house or the hotel. One left off this trip, or that its conditions leave off, waits
-  // under Left off while its list is coming (a list that isn't has its own line).
+  // under Left off while its list is coming (a list that isn't has its own line). Going on a trip that's over, a job
+  // ticked stays, whatever its list's conditions or its own say now, and so does one deleted since: in its list, or
+  // under its list as it was, when that's been deleted too.
   const kind = mode === 'go' ? 'leave' : 'back', leftJobs = [];
+  const jobRow = (it, hits, p) => ({ id: it.id, name: it.name, note: it.note, qty: 1, hits, key: (mode === 'go' ? 'p:' : 'r:') + it.id, added: p === 'add' });
+  const goneJobs = new Map();
+  if (frozen) for (const it of deletedOf('leave').sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))) goneJobs.set(it.bag, [...(goneJobs.get(it.bag) || []), it]);
   for (const b of allBags.filter(b => b.kind === kind)) {
-    if (!coming(b)) continue;
+    const comes = coming(b);
+    if (!comes && !frozen) continue;
     const rows = [];
     for (const it of M.items(doc, b.id)) {
+      if (late(it)) continue;
       const res = passes(it, on), p = pick(it.id);
-      if (p === 'add' || (p !== 'skip' && res.ok)) rows.push({ id: it.id, name: it.name, note: it.note, qty: 1, hits: res.hits, key: (mode === 'go' ? 'p:' : 'r:') + it.id, added: p === 'add' });
-      else leftJobs.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });
+      if (comes && (p === 'add' || (p !== 'skip' && res.ok))) rows.push(jobRow(it, res.hits, p));
+      else if (frozen && isPacked(it.id)) rows.push(jobRow(it, [], p));
+      else if (comes) leftJobs.push({ item: it, skipped: p === 'skip', why: p === 'skip' ? 'You left it off this trip' : whyNot(doc, it, res) });
     }
+    for (const it of goneJobs.get(b.id) || []) rows.push({ ...jobRow(it, []), deleted: true });
+    goneJobs.delete(b.id);
     if (rows.length) tasks.push({ bag: b, rows });
   }
+  for (const [id, its] of goneJobs) tasks.push({ bag: doc.bags[id], gone: true, rows: its.map(it => ({ ...jobRow(it, []), deleted: true })) });
   const list = [...groups.values()].filter(g => g.rows.length).map(g => (lastBag(g.bag) ? { ...g, last: true } : g)).sort((a, b) => !!a.last - !!b.last || a.bag.order - b.bag.order);
   // The last things out the door in the order of their bags, each bag's in its own order.
   const lastGroup = last.length ? { bag: LAST, rows: last.sort((a, b) => a.goes.order - b.goes.order) } : null;
   const all = [...list, ...(lastGroup ? [lastGroup] : []), ...tasks].flatMap(g => g.rows);
   for (const r of all) r.done = (marks[r.key]?.v || 0) > 0;
   if (going && Object.keys(marks).some(k => k[0] === 'q')) {
-    const t0 = today();
     for (const r of all) { const n = r.done && shortOf(trip, r, t0); if (n) { r.done = false; r.short = n; } }
   }
   if (mode === 'back') for (const r of all) r.gone = marks[r.key]?.v === 2;

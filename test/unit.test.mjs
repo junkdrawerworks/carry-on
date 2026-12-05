@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, clock } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -16,6 +16,10 @@ import { store } from '../js/store.js'; // in Node there's no localStorage, so i
 import { add, span, yearsBack, range, weekday, short, long, dayLong, nights, today as dayOf } from '../js/days.js';
 
 const T = '2026-11-02';
+// A trip that's over keeps the list it had (rules.js plan). The trips here have fixed dates and are about trips still to
+// come, so the day plan() counts from is set before all of them; the tests of a trip that's over set their own.
+clock.today = () => '2025-01-01';
+const realToday = () => dayOf();
 const starter = () => M.startWith(M.blankDoc(), starterList());
 const names = (p, bagName) => p.groups.find(g => g.bag.name === bagName)?.rows.map(r => r.name) || [];
 const allNames = p => p.groups.flatMap(g => g.rows.map(r => r.name));
@@ -1039,6 +1043,61 @@ test('what’s still to buy again: the latest trip that’s over with anything u
   later();
   d = M.mark(d, 'last', 'g:s-clothes-socks', 1);
   assert.equal(restock(d, t0), null, 'all got: none, though an older trip has some left');
+});
+
+test('a trip that’s over keeps the list it had; one still to come or under way follows My list', () => {
+  const t0 = realToday(), at = clock.today;
+  clock.today = realToday;
+  try {
+    let d = M.setPref(starter(), 'home', 'US');
+    d = M.putTrip(d, { id: 'past', start: add(t0, -10), end: add(t0, -6), travel: 'drive' });
+    d = M.putTrip(d, { id: 'now', start: add(t0, -1), end: add(t0, 2), travel: 'drive' });
+    d = M.putTrip(d, { id: 'soon', start: add(t0, 5), end: add(t0, 8), travel: 'drive' });
+    const rows = (doc, id, mode) => { const p = plan(doc, doc.trips[id], mode); return [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows); };
+    // Packed, all of it, every job done; nothing ticked coming home.
+    d = M.markAll(d, 'past', rows(d, 'past').map(r => r.key), 1);
+    let p = plan(d, d.trips.past);
+    const total = p.total, home = plan(d, d.trips.past, 'back').total;
+    assert.ok(total > 40 && p.done === total);
+    // Since then, on My list: something new, a ticked thing and a ticked job deleted, a starter thing that wasn't on it
+    // now for every trip, and a ticked one with a note.
+    later();
+    d = M.putItem(d, { id: 'i-kettle', name: 'Travel kettle', bag: 's-daybag' });
+    d = M.removeItem(M.removeItem(d, 's-clothes-belt'), 's-leave-take-out-the-trash');
+    d = M.putItem(d, { id: 's-clothes-hiking-boots', when: [] });
+    d = M.putItem(d, { id: 's-toiletries-floss', note: 'The mint one' });
+    p = plan(d, d.trips.past);
+    assert.deepEqual([p.done, p.total], [total, total], 'its ticks and count as they were');
+    const all = rows(d, 'past');
+    assert.ok(!all.some(r => ['Travel kettle', 'Hiking boots'].includes(r.name)), 'what changed since and wasn’t on it stays off');
+    assert.ok(!p.left.some(l => ['Travel kettle', 'Hiking boots'].includes(l.item.name)), 'not under Left off either');
+    assert.deepEqual(all.filter(r => r.deleted).map(r => [r.name, r.key, r.done]), [['Belt', 'p:s-clothes-belt', true], ['Take out the trash', 'p:s-leave-take-out-the-trash', true]]);
+    assert.equal(p.groups.find(g => g.rows.some(r => r.name === 'Belt')).bag.name, 'Clothes', 'in its bag');
+    assert.equal(p.tasks[0].rows.at(-1).name, 'Take out the trash', 'in its list');
+    assert.equal(all.find(r => r.name === 'Floss').note, 'The mint one', 'what was ticked stays, as it is now');
+    // Coming home, nothing was ticked, so everything that was on it is listed, as it was: not what came since.
+    assert.equal(plan(d, d.trips.past, 'back').total, home);
+    // A bag and a list of jobs deleted since, with what was ticked in them: in Not in a bag, and under the list as it was.
+    const gone = M.removeBag(M.removeBag(d, 's-documents'), 's-leave');
+    p = plan(gone, gone.trips.past);
+    assert.deepEqual([p.done, p.total], [total, total]);
+    assert.ok(p.groups.find(g => g.bag.id === '_loose').rows.some(r => r.name === 'Wallet' && r.deleted));
+    const jobs = p.tasks.find(g => g.bag.id === 's-leave');
+    assert.equal(jobs.gone, true);
+    assert.equal(jobs.rows.length, 6);
+    // A list of jobs that no longer comes keeps the jobs ticked on it.
+    const work = M.putBag(d, { id: 's-leave', when: ['work'] });
+    assert.deepEqual([plan(work, work.trips.past).done, plan(work, work.trips.past).total], [total, total]);
+    assert.ok(!plan(work, work.trips.past).leftBags.some(l => l.bag.id === 's-leave'), 'and nothing of it is left off');
+    // Under way and still to come, each follows My list: the kettle and the boots are on, the belt and the trash aren't.
+    for (const id of ['now', 'soon']) {
+      const names = rows(d, id).map(r => r.name);
+      assert.ok(names.includes('Travel kettle') && names.includes('Hiking boots'), id);
+      assert.ok(!names.includes('Belt') && !names.includes('Take out the trash'), id);
+    }
+  } finally {
+    clock.today = at;
+  }
 });
 
 test('coming home lists what went, though it was deleted from My list since, alone or with its bag', () => {

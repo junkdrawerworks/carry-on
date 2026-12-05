@@ -12,6 +12,12 @@ export function today(now = new Date()) {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
+// When a day ends where the person is: the moment the next one starts, in milliseconds, to set beside a change time.
+export function endOf(k) {
+  const [y, m, d] = k.split('-').map(Number);
+  return new Date(y, m - 1, d + 1).getTime();
+}
+
 // The same month and day some years earlier (29 February becomes 1 March).
 export function yearsBack(k, n) {
   const [y, m, d] = k.split('-').map(Number);

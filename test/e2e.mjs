@@ -1476,6 +1476,23 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.match(await page.locator('.wx').innerText(), /^WEATHER\n+No weather was saved for these days\.$/);
   assert.equal(await page.locator('.pass .when').innerText(), 'PAST TRIP');
   assert.equal(await page.locator('.wx button').count(), 0, 'no ↻ on a trip that’s over');
+  // All packed, and then My list changes: the trip keeps its list, its count and its stamp, and something ticked and
+  // deleted since stays, saying so, with nothing to change on it.
+  await page.evaluate(() => {
+    const { store, M, R } = window.carryOn, p = R.plan(store.doc, store.doc.trips.past, 'go');
+    store.apply(d => M.markAll(d, 'past', [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].flatMap(g => g.rows).map(r => r.key), 1));
+    store.apply(d => M.removeItem(M.putItem(d, { name: 'Travel kettle', bag: 's-daybag' }), 's-clothes-belt'));
+  });
+  await page.click('.seg.mode >> text=Going');
+  await drawn(page);
+  assert.equal(await page.locator('.progress p').innerText(), 'All packed');
+  assert.equal(await page.locator('.pass .stamp').innerText(), 'PACKED');
+  await page.click('.all-bags');
+  await drawn(page);
+  for (const id of ['s-clothes', 's-daybag']) { await page.locator(`.bag[data-bag="${id}"] .bag-done`).click(); await drawn(page); }
+  assert.ok(!(await rowsText(page)).includes('Travel kettle'), 'added since: not on it');
+  assert.match(await row(page, 'Belt').innerText(), /No longer on your list/);
+  assert.equal(await row(page, 'Belt').locator('.more').count(), 0);
   await ctx.close();
 }
 

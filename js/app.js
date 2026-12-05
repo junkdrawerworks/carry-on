@@ -1171,7 +1171,8 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
         forWhat.length ? h('span', { class: 'sr-only' }, 'for ' + andList(forWhat)) : null] : null,
       h('span', { class: 'count' + (all ? ' all' : '') }, all ? h('span', { html: ICONS.check }) : null,
         h('span', { 'aria-hidden': 'true' }, `${done}/${g.rows.length}`), h('span', { class: 'sr-only' }, countWords(done, g.rows.length, mode, jobs))),
-      b.id !== '_loose' && b.id !== R.LAST.id ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null));
+      // A list deleted from My list since, under which a trip that's over keeps the jobs ticked in it, has no ⋯.
+      b.id !== '_loose' && b.id !== R.LAST.id && !g.gone ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null));
   return h('section', { class: 'bag' + (all ? ' all' : '') + (jobs ? ' jobs' : ''), 'data-bag': b.id },
     head,
     b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
@@ -1281,7 +1282,8 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
       h('span', { class: 'name' }, r.name, r.qty > 1 ? h('span', { class: 'qty' }, ' ×' + r.qty) : null),
       under));
   return h('li', { class: 'row' + (r.done ? ' done' : '') + (pop ? ' just' : '') + (r.gone ? ' gone' : '') }, onTap(tick, toggle),
-    jobs && mode === 'back' ? null : h('button', { type: 'button', class: 'icon-btn more', 'data-key': 'more:' + r.key, 'aria-label': `More for ${r.name}`, html: ICONS.more, onclick: () => itemSheet(t, r, mode, jobs) }));
+    // Going, something deleted from My list since (a trip that's over keeps what was ticked) has nothing to change.
+    (jobs && mode === 'back') || (r.deleted && mode === 'go') ? null : h('button', { type: 'button', class: 'icon-btn more', 'data-key': 'more:' + r.key, 'aria-label': `More for ${r.name}`, html: ICONS.more, onclick: () => itemSheet(t, r, mode, jobs) }));
 }
 
 function leftOff(t, left, leftBags, mode) {
