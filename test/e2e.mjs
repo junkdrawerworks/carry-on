@@ -1956,7 +1956,8 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
 // ================= Long names =================
 // A name is sized to its longest word, so a long place name fits on the pass and the luggage tag without breaking
 // mid-word, and short ones keep their size. A very long word in Past trips, Go again's heading or Edit trip's way
-// back doesn't widen the page. As on a phone, where the scrollbar takes no room.
+// back doesn't widen the page, nor does one in a toast, a chip or what an occasion brings. As on a phone, where the
+// scrollbar takes no room.
 {
   const { ctx, page } = await phone({ mobile: true });
   await page.click('text=Start with a starter list');
@@ -2015,6 +2016,31 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
       if (id === 'lis') assert.equal(size, 46, 'Lisbon keeps its size');
     }
   }
+  // One long word (a thing pasted from a link, say) breaks in a toast rather than pushing Undo off the screen, and in a
+  // chip rather than widening the page.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.evaluate(() => {
+    const { store, M } = window.carryOn;
+    store.apply(d => M.putItem(d, { id: 'long40', name: 'Supercalifragilisticexpialidociousgadget', bag: 's-electronics' }));
+    store.apply(d => M.putExtra(d, 'super', { name: 'Pneumonoultramicroscopicsilicovolcanoconiosis', bag: 's-electronics' }));
+  });
+  // Lisbon is on screen already: it's drawn again with the new thing.
+  await page.goto(base + '#/trip/lis');
+  await page.evaluate(() => window.carryOn.render());
+  await page.waitForSelector('.pass h1');
+  await more(page, 'Supercalifragilisticexpialidociousgadget');
+  await page.locator('#sheet button', { hasText: 'Leave it off this trip' }).click();
+  await page.locator('#toast button').waitFor();
+  const [undoRight, screenRight] = await page.locator('#toast button').evaluate(b => [b.getBoundingClientRect().right, document.documentElement.clientWidth]);
+  assert.ok(undoRight <= screenRight, `the toast's Undo on the screen at 360 (its right edge at ${undoRight})`);
+  await page.goto(base + '#/again/super');
+  await page.locator('.chip', { hasText: 'Pneumonoultramicroscopicsilicovolcanoconiosis' }).waitFor();
+  await fits(page, 'Go again with a long word added last time, at 360');
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'long48', name: 'Pneumonoultramicroscopicsilicovolcanoconiosiskit', bag: 's-electronics', when: ['outdoors'] })); });
+  await page.goto(base + '#/new');
+  await page.locator('.form .chip', { hasText: /Outdoors$/ }).click();
+  const [bringsRight, cardRight] = await page.evaluate(() => [document.querySelector('.form .brings').getBoundingClientRect().right, document.querySelector('.form').getBoundingClientRect().right]);
+  assert.ok(bringsRight <= cardRight, `what Outdoors brings stays inside Plan a trip's card at 360 (${bringsRight} of ${cardRight})`);
   // The narrowest phones: nothing is wider than the screen.
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(base + '#/');

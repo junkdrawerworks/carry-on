@@ -188,14 +188,16 @@ input:not([type="checkbox"]):focus, select:focus, textarea:focus { outline: none
 .last-pick small { font-size: 13px; font-weight: 500; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* A chip holding one long word (a thing pasted from a link, a place typed in) breaks it rather than widening the page.
+   The row of bags keeps its chips on one line (.jump .chip). */
 .chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 12px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; max-width: 100%; padding: 4px 12px;
   border: 1.5px solid var(--line); border-radius: 999px; background: var(--paper);
-  font-size: 15px; font-weight: 600; cursor: pointer; color: var(--ink);
+  font-size: 15px; font-weight: 600; cursor: pointer; color: var(--ink); text-align: left; overflow-wrap: anywhere;
 }
 .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .chip.add { border-style: dashed; color: var(--muted); }
-ul.chips li { display: flex; }
+ul.chips li { display: flex; min-width: 0; max-width: 100%; }
 ul.chips .chip.on { background: var(--paper); color: var(--ink); border-color: var(--line); align-items: flex-start; padding: 6px 12px; border-radius: 14px; text-align: left; }
 ul.chips .chip.on > span:last-child { display: grid; line-height: 1.2; }
 ul.chips .chip small { font-weight: 500; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
@@ -512,7 +514,7 @@ main > h1 + .card { margin-top: 14px; }
 .where-status:empty { margin: 0; }
 /* Until home is set: the guess at it under Where to?, and its picker. */
 /* What the occasions picked for a trip bring. */
-.brings { margin: 8px 2px 0; }
+.brings { margin: 8px 2px 0; overflow-wrap: anywhere; }
 .brings:empty { display: none; }
 .home-guess { margin: 0; }
 .linkish { padding: 10px 2px; margin: -10px -2px; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
@@ -556,6 +558,8 @@ main > h1 + .card { margin-top: 14px; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .25); font-weight: 600; font-size: 15px;
   pointer-events: none; /* a tap on the words reaches what's under them */
 }
+/* Its words break a long word (a place, a thing pasted from a link) rather than pushing Undo off the screen. */
+.toast > span { min-width: 0; overflow-wrap: anywhere; }
 .toast button { flex: none; min-height: 44px; margin: -4px 0; padding: 0 14px; border: 1.5px solid color-mix(in srgb, var(--bg) 45%, transparent); border-radius: 8px; background: none; color: var(--bg); font-weight: 700; cursor: pointer; pointer-events: auto; }
 /* The ring on the toast's ink is the page's colour: blue on ink is under the 3:1 a focus ring needs (WCAG 2.2, 1.4.11
    Non-text Contrast). */
