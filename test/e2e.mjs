@@ -19,6 +19,8 @@ import assert from 'node:assert/strict';
 import { openMeteo, calls } from './fixture.mjs';
 import { fakeGoogle } from './fake-google.mjs';
 import { encodeList } from '../js/share.js';
+import * as Model from '../js/model.js';
+import { starterList } from '../js/starter.js';
 import { forecastEdge } from '../js/weather.js';
 import { today as localToday, num } from '../js/days.js';
 
@@ -5312,6 +5314,49 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(() => !!inDrive().items['i-10'], 'the change in Drive at once');
   await page.evaluate(() => { delete document.hidden; });
   await ctx.close();
+}
+
+// ================= A trip deleted long ago is cut down, here and in Google Drive =================
+// A trip deleted more than 30 days ago keeps only its name, place and dates (model.js slim). Read from this browser it's
+// cut down, it goes to Drive that way, and it's saved that way here with the next change. A phone that still has it
+// whole, turning Drive on, keeps it deleted, and cuts it down too.
+{
+  const g = fakeGoogle();
+  // A list saved before, with a trip deleted 40 days ago, ticks, stop and all.
+  const real = Date.now, DAY = 864e5;
+  let saved;
+  try {
+    Date.now = () => real() - 45 * DAY;
+    let d = Model.startWith(Model.blankDoc(), starterList());
+    d = Model.putTrip(d, { id: 't-old', place: { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, start: '2026-06-01', end: '2026-06-08', travel: 'fly', name: 'Old trip' });
+    d = Model.markAll(d, 't-old', ['p:s-clothes-belt', 'p:s-clothes-shoes', 'r:s-clothes-belt'], 1);
+    d = Model.putStop(d, 't-old', { id: 's-old', place: { name: 'Porto', admin: 'Porto', country: 'Portugal', cc: 'PT', lat: 41.1496, lon: -8.611 }, from: '2026-06-04' });
+    Date.now = () => real() - 40 * DAY;
+    saved = Model.canon(Model.removeTrip(d, 't-old'));
+  } finally { Date.now = real; }
+  const init = `if (!localStorage.getItem('carry-on')) localStorage.setItem('carry-on', ${JSON.stringify(saved)});`;
+  const old = p => p.evaluate(() => { const t = window.carryOn.store.doc.trips['t-old']; return { gone: window.carryOn.M.gone(t), marks: Object.keys(t.marks).length, stops: !!t.stops, name: t.name }; });
+  const cutDown = { gone: true, marks: 0, stops: false, name: 'Old trip' };
+  const a = await phone({ google: g, init });
+  assert.deepEqual(await old(a.page), cutDown, 'cut down as it’s read');
+  await a.page.goto(base + '#/settings');
+  await a.page.click('text=Save to Google Drive');
+  const inDrive = () => JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync')?.body || 'null');
+  await until(() => !!inDrive(), 'the file in Drive');
+  const there = inDrive().trips['t-old'];
+  assert.deepEqual([there.name, !!there.del, Object.keys(there.marks).length, !!there.stops], ['Old trip', true, 0, false], 'cut down in Drive');
+  await a.page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-new', name: 'Something new', bag: 's-daybag' })); });
+  assert.equal(await a.page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('carry-on')).trips['t-old'].marks).length), 0, 'and saved so here with the next change');
+  // A phone with it whole joins: still deleted, cut down there too, and in Drive.
+  const b = await phone({ google: g, init });
+  await b.page.goto(base + '#/settings');
+  await b.page.click('text=Save to Google Drive');
+  await until(() => b.page.evaluate(() => document.getElementById('cloud').dataset.s === 'ok' && !!JSON.parse(localStorage.getItem('carry-on.sync') || '{}').fileId), 'the second phone’s first sync');
+  assert.deepEqual(await old(b.page), cutDown, 'on the second phone');
+  assert.equal(Object.keys(inDrive().trips['t-old'].marks).length, 0, 'and still in Drive');
+  await b.page.goto(base + '#/');
+  assert.equal(await b.page.locator('main').innerText().then(t => t.includes('Old trip')), false, 'not on Trips');
+  await a.ctx.close(); await b.ctx.close();
 }
 
 // ================= A change while a phone's first sync is under way =================

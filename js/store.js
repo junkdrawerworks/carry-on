@@ -26,7 +26,8 @@ function readDevice() {
 }
 let device = readDevice();
 let last = text(KEY); // what this tab last read from storage or wrote there
-let doc = M.cleanDoc(parse(last));
+// What's read has its long-deleted trips cut down to their details (model.js slim), and is saved so with the next change.
+let doc = M.slim(M.cleanDoc(parse(last)));
 const listeners = [];
 // While saving here fails: why ('full' or 'blocked') and since when, until a save goes through. Meanwhile the changes
 // are only in this page, in doc.
@@ -39,7 +40,7 @@ function reload() {
   device = readDevice();
   last = text(KEY);
   const read = M.cleanDoc(parse(last));
-  doc = failing ? M.mergeDocs(read, doc) : read;
+  doc = M.slim(failing ? M.mergeDocs(read, doc) : read);
 }
 // If something else saved since this tab last looked (a tab that missed the news, or a page brought back from the
 // browser's memory), a change goes onto that, so it can't put back what was there before.
@@ -131,7 +132,7 @@ export const store = {
         n[{ bags: jobs ? 'lists' : 'bags', items: jobs ? 'jobs' : 'things', tags: 'occasions', trips: 'trips' }[coll]]++;
       }
     }
-    write(merged);
+    write(M.slim(merged));
     return n;
   },
   erase() {

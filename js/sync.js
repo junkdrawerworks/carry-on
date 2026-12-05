@@ -3,7 +3,7 @@
 // into one small file in a "Carry On" folder in their own Google Drive, and what their other devices saved
 // there is merged back in, bag by bag, thing by thing and tick by tick (model.js).
 // Nothing about this shows away from carry-on.junkdrawer.works.
-import { cleanDoc, canon, mergeDocs } from './model.js';
+import { cleanDoc, canon, mergeDocs, slim } from './model.js';
 import { KEY } from './store.js';
 
 // The junkdrawer.works OAuth client, shared by every junkdrawer.works project. Google only accepts it
@@ -184,7 +184,8 @@ async function run(tries, g) {
       remote = mergeDocs(await download(extra.id), remote, { first: true });
       await api('PATCH', `drive/v3/files/${extra.id}`, JSON.stringify({ trashed: true }), 'application/json');
     }
-    const merged = remote ? mergeDocs(local, remote, { first }) : local, out = canon(merged);
+    // A trip deleted long ago goes to Drive as its details only (model.js slim), though a copy kept it whole.
+    const merged = slim(remote ? mergeDocs(local, remote, { first }) : local), out = canon(merged);
     if (g !== gen) return false; // saving stopped meanwhile
     let version = file?.version;
     if (!file) ({ version } = file = await create(out));

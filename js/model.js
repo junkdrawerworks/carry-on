@@ -36,8 +36,9 @@
 //
 // t is when a record last changed, del when it was deleted. A deleted record keeps its details, so a deletion
 // on one device reaches the others instead of the record coming back from their copy, and a change made after
-// the deletion brings it back. A bag deleted on one device while a thing was added to it (or changed) on another,
-// before or after the deletion, is still there while it holds that thing: see bags(). Starter records have t = 0
+// the deletion brings it back; a trip deleted more than 30 days ago keeps only its details (slim). A bag deleted on one
+// device while a thing was added to it (or changed) on another, before or after the deletion, is still there while it
+// holds that thing: see bags(). Starter records have t = 0
 // ("untouched"): see mergeDocs for why that matters.
 
 export const APP = 'carry-on';
@@ -233,6 +234,26 @@ export function touched(x) {
   return t;
 }
 export const gone = x => !!x.del && x.del >= touched(x);
+// How long something deleted is kept whole, to be brought back (Deleted lately in the page): 30 days.
+export const RECENT = 30 * 864e5;
+// A trip deleted more than RECENT ago keeps only its details (its name, place, dates and how you get there) and when it
+// was deleted. Its ticks, settings, one-trip things, stops and weather go: kept whole, every deleted trip went on
+// growing the list, and its Google Drive copy, by its ticks for good. It stays deleted wherever it meets a copy that
+// still has it whole, as it was deleted after every change in that one, and a change made after the deletion still
+// brings it back, with what that copy holds. Gives the same doc when there's nothing to drop, and dropping it twice is
+// dropping it once.
+export function slim(doc, now = Date.now()) {
+  let trips = null;
+  for (const [id, x] of Object.entries(doc.trips)) {
+    if (!x.del || x.del > now - RECENT || !gone(x)) continue;
+    if (!NESTED.some(n => x[n] && (n === 'stops' || Object.keys(x[n]).length)) && !x.wx) continue;
+    const out = { ...x, set: {}, marks: {}, extras: {} };
+    delete out.stops;
+    delete out.wx;
+    (trips ||= { ...doc.trips })[id] = out;
+  }
+  return trips ? { ...doc, trips } : doc;
+}
 const byOrder = (a, b) => a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 // The deleted bags still there: each holds a thing the device that deleted it never had, so that thing has somewhere
 // to show. Deleting a bag deletes everything in it, so a thing in a deleted bag that isn't deleted itself was added

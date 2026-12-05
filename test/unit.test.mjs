@@ -1449,6 +1449,71 @@ test('an older copy keeps what it doesn’t know', () => {
   for (const m of [M.mergeDocs(d, plus), M.mergeDocs(plus, d)]) assert.equal(m.items['s-clothes-socks'].later, 'x');
 });
 
+// ---------- a trip deleted long ago ----------
+
+const DAY = 864e5;
+// fn() with the clock that much later.
+function daysOn(ms, fn) { const real = Date.now, now = real(); Date.now = () => now + ms; try { return fn(); } finally { Date.now = real; } }
+// A trip with something in every part, ticked going and coming home, and a trip that stays.
+function fullTrip() {
+  let d = M.setPref(starter(), 'home', 'US');
+  d = M.putTrip(d, { id: 't1', place: LISBON, start: '2026-11-10', end: '2026-11-16', travel: 'fly', name: 'Portugal' });
+  d = M.setCond(d, 't1', 'work', true);
+  d = M.mark(M.mark(d, 't1', 'p:s-clothes-belt', 1), 't1', 'r:s-clothes-belt', 1);
+  d = M.putExtra(d, 't1', { id: 'e1', name: 'Gift', bag: 's-daybag' });
+  d = M.putStop(d, 't1', { id: 's1', place: PORTO, from: '2026-11-13' });
+  d = M.setWx(d, 't1', { at: Date.now(), for: placeKey(LISBON), days: [day('2026-11-10', 20, 12)] });
+  return M.putTrip(d, { id: 't2', place: LONDON, start: '2026-12-01', end: '2026-12-03', travel: 'train' });
+}
+
+test('a trip deleted more than 30 days ago keeps only its name, place and dates, and stays deleted wherever it meets one kept whole', () => {
+  const d = fullTrip();
+  later();
+  const whole = M.removeTrip(d, 't1');
+  assert.equal(daysOn(29 * DAY, () => M.slim(whole)), whole, 'kept whole for 30 days, to bring back');
+  const cut = daysOn(31 * DAY, () => M.slim(whole)), t = cut.trips.t1;
+  assert.deepEqual(Object.keys(t).sort(), ['del', 'end', 'extras', 'id', 'marks', 'name', 'place', 'set', 'start', 't', 'travel']);
+  assert.deepEqual([t.name, t.place.name, t.start, t.end, t.travel, t.del], ['Portugal', 'Lisbon', '2026-11-10', '2026-11-16', 'fly', whole.trips.t1.del]);
+  assert.deepEqual([t.set, t.marks, t.extras], [{}, {}, {}], 'its occasions, ticks and one-trip things go, and its stop and weather');
+  assert.ok(M.gone(t), 'still deleted');
+  assert.equal(cut.trips.t2, whole.trips.t2, 'a trip that isn’t deleted stays as it was');
+  assert.equal(daysOn(31 * DAY, () => M.slim(cut)), cut, 'twice is once');
+  assert.equal(M.canon(M.cleanDoc(JSON.parse(M.canon(cut)))), M.canon(cut), 'it reads back as itself, as any copy reads a trip');
+  // Meeting a copy that still has it whole (another phone, a copy of Carry On from before this, a backup), in either
+  // order and on a first merge too: still deleted, and cut down again at the next sync.
+  for (const first of [false, true]) {
+    for (const m of [M.mergeDocs(cut, whole, { first }), M.mergeDocs(whole, cut, { first })]) {
+      assert.ok(M.gone(m.trips.t1), `deleted after a ${first ? 'first ' : ''}merge`);
+      assert.equal(M.canon(daysOn(31 * DAY, () => M.slim(m))), M.canon(cut));
+    }
+  }
+  // A phone that hadn't heard of the deletion ticks something on it: the trip comes back, with that phone's ticks, as
+  // a change made after a deletion always brings it back, and isn't cut down.
+  later();
+  const unaware = M.mark(d, 't1', 'p:s-clothes-shoes', 1);
+  for (const m of [M.mergeDocs(cut, unaware), M.mergeDocs(unaware, cut)]) {
+    assert.ok(!M.gone(m.trips.t1), 'back');
+    assert.deepEqual([m.trips.t1.marks['p:s-clothes-shoes'].v, m.trips.t1.marks['p:s-clothes-belt'].v, M.stops(m.trips.t1).length], [1, 1, 1], 'with that phone’s ticks and stop');
+    assert.equal(daysOn(31 * DAY, () => M.slim(m)), m, 'and not cut down');
+  }
+  // A trip brought back with Undo, or deleted only on one of its stops, isn't cut down either.
+  assert.equal(daysOn(31 * DAY, () => M.slim(M.restoreTrip(whole, 't1'))).trips.t1.marks['p:s-clothes-belt'].v, 1);
+  assert.equal(daysOn(31 * DAY, () => M.slim(M.removeStop(d, 't1', 's1'))).trips.t1.marks['p:s-clothes-belt'].v, 1);
+});
+
+test('deleted trips cut down keep the list small', () => {
+  let d = starter();
+  const its = M.items(d).slice(0, 60).map(x => x.id);
+  for (let i = 0; i < 30; i++) {
+    const id = 'old' + i;
+    d = M.putTrip(d, { id, place: LISBON, start: '2026-06-01', end: '2026-06-08', travel: 'fly' });
+    d = M.markAll(d, id, its.flatMap(x => ['p:' + x, 'r:' + x]), 1);
+    d = M.removeTrip(d, id);
+  }
+  const before = M.canon(d).length, after = M.canon(daysOn(31 * DAY, () => M.slim(d))).length;
+  assert.ok(after < before / 4, `${before} to ${after} characters`);
+});
+
 test('packed last goes with a list: links, adding, using it instead, and Undo', async () => {
   let doc = M.putItem(starter(), { id: 's-electronics-phone-charger', last: true });
   const list = M.listOf(doc);
@@ -2918,10 +2983,16 @@ function fuzz(seed, steps) {
   const phones = [0, 1].map(() => ({ doc: M.blankDoc(), K: new Map(), file: 0, undo: [], backups: [], replaced: null }));
   const drive = { doc: null, file: 1, K: new Map() };
   const fail = what => assert.fail(`seed ${seed}, step ${step}: ${what}`);
+  // A trip deleted more than 30 days ago is cut down to its details as sync.js does it (model.js slim), and its ticks
+  // are no longer known.
+  const cut = (K, doc) => {
+    const old = new Set(Object.values(doc.trips).filter(x => M.gone(x) && x.del <= now - M.RECENT).map(x => x.id + ' '));
+    return old.size ? new Map([...K].filter(([k]) => !old.has(k.slice(0, k.indexOf(' ') + 1)))) : K;
+  };
   const sync = ph => {
     if (!drive.doc) { [drive.doc, drive.K, ph.file] = [ph.doc, new Map(ph.K), drive.file]; return; }
-    const first = ph.file !== drive.file, merged = M.mergeDocs(ph.doc, M.cleanDoc(JSON.parse(M.canon(drive.doc))), { first });
-    ph.K = first ? kept(newest(ph.K, drive.K), merged) : newest(ph.K, drive.K);
+    const first = ph.file !== drive.file, merged = M.slim(M.mergeDocs(ph.doc, M.cleanDoc(JSON.parse(M.canon(drive.doc))), { first }));
+    ph.K = cut(first ? kept(newest(ph.K, drive.K), merged) : newest(ph.K, drive.K), merged);
     const lost = older(ph.K, merged);
     if (lost) fail(`a sync lost a tick: ${lost}`);
     [drive.doc, drive.K, ph.file, ph.doc] = [merged, new Map(ph.K), drive.file, M.cleanDoc(JSON.parse(M.canon(merged)))];
@@ -2947,7 +3018,7 @@ function fuzz(seed, steps) {
   const total = FUZZ_OPS.reduce((s, [, w]) => s + w, 0);
   for (step = 1; step <= steps; step++) {
     const ph = pick(phones), doc = ph.doc;
-    now += chance(0.05) ? int(60e3, 3 * 86400e3) : int(1, 4000);
+    now += chance(0.01) ? int(25, 40) * 86400e3 : chance(0.05) ? int(60e3, 3 * 86400e3) : int(1, 4000);
     const bagsL = M.bags(doc), packing = bagsL.filter(b => b.kind === 'bag'), itemsL = M.items(doc), tagsL = M.tags(doc), tripsL = M.trips(doc);
     const t = tripsL.length ? pick(tripsL) : null, rule = () => ({ when: chance(0.3) ? [pick(['fly', 'drive', 'abroad', 'plug', 'hot', 'cold', 'rain', 'sun', ...tagsL.map(g => g.id)])] : [], unless: chance(0.1) ? [pick(['drive', 'cold'])] : [] });
     let r = rng() * total, op = 'start', next = doc, fresh = null, local = true;
