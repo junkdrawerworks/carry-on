@@ -220,6 +220,8 @@ function sync() {
   if (!CLIENT_ID || !st.on) return Promise.resolve(false);
   if (!live()) { setStatus('tap'); return Promise.resolve(false); }
   if (busy) { again = true; return busy; }
+  // This sync takes whatever was waiting to be sent.
+  clearTimeout(pushT); pushT = null;
   setStatus('busy');
   const g = gen;
   busy = patiently(() => run(0, g), g).then(changed => {
@@ -307,7 +309,7 @@ function signIn() {
 // Stop on this device. The shared sign-in stays for the other projects, and nothing is revoked:
 // revoking would cancel Google's permission for every project on this client.
 function stop() {
-  clearTimeout(pushT);
+  clearTimeout(pushT); pushT = null;
   gen++;
   st = fresh(); saveSt(); setStatus('off');
 }
@@ -390,12 +392,20 @@ function card(host, { bring = false } = {}) {
 }
 function watch(f, alive = () => true, clock = false) { sweep(); watchers.push({ f, alive, clock }); f(status); }
 
-// The page saved something: send it along shortly.
+// The page saved something: it goes to Drive once the changes pause for a few seconds, so a run of ticks goes in one
+// sync rather than one each, but no later than MOST after the first of them while they keep coming, and straight away
+// when the page is hidden or left (flush).
+const PAUSE = 3000, MOST = 10000;
+let firstAt = 0;
 function changed() {
   if (!CLIENT_ID || !st.on) return;
+  if (!live()) { clearTimeout(pushT); pushT = null; setStatus('tap'); return; }
+  const now = Date.now();
+  if (!pushT) firstAt = now;
   clearTimeout(pushT);
-  if (live()) pushT = setTimeout(sync, 1200); else setStatus('tap');
+  pushT = setTimeout(sync, Math.max(0, Math.min(PAUSE, firstAt + MOST - now)));
 }
+function flush() { if (pushT && st.on) sync(); }
 
 export const drive = {
   ready: !!CLIENT_ID,
@@ -419,13 +429,15 @@ if (CLIENT_ID) {
     status = live() ? 'ok' : 'tap';
     if (live()) setTimeout(sync, 0);
   }
-  // Back on the page: a sync if the last was a while ago; and if the hour's sign-in ran out meanwhile, the cloud says
-  // so now rather than staying green till the next change.
+  // Going into the background, or away, what's waiting goes now. Back on the page: a sync if the last was a while ago;
+  // and if the hour's sign-in ran out meanwhile, the cloud says so now rather than staying green till the next change.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !st.on) return;
+    if (document.hidden) { flush(); return; }
+    if (!st.on) return;
     if (!live()) setStatus('tap');
     else if (Date.now() - st.last > 30000) sync();
   });
+  window.addEventListener('pagehide', flush);
   // The connection back: what waited goes to Drive now, not at the next five-minute try.
   window.addEventListener('online', () => { if (st.on) { if (live()) sync(); else setStatus('tap'); } });
   setInterval(() => { if (!document.hidden && st.on) { if (live()) sync(); else setStatus('tap'); } }, 5 * 60000);

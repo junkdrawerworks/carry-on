@@ -4993,7 +4993,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const line = page.locator('.bar .save-fail');
   await line.waitFor();
   assert.equal(await line.innerText(), 'Carry On can’t save in this browser: storage is full. Changes still go to Google Drive while you’re online; Save a backup in Settings too.');
-  await until(() => inDrive().trips.full.marks['p:s-documents-passport']?.v === 1, 'the tick in Drive', 6000);
+  await until(() => inDrive().trips.full.marks['p:s-documents-passport']?.v === 1, 'the tick in Drive', 10000);
   // Another phone adds something.
   const theirs = inDrive();
   theirs.items['i-other'] = { id: 'i-other', name: 'From the other phone', bag: 's-daybag', order: 99, when: [], unless: [], qty: 1, per: '', note: '', t: Date.now() };
@@ -5082,8 +5082,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await row(b.page, 'Belt').locator('.tick').getAttribute('aria-checked'), 'true', 'the tick came along');
   assert.ok(!(await rowsText(b.page)).includes('Eye mask and earplugs'), 'driving, so no eye mask');
   await tickRow(b.page, 'Shoes');
-  await until(() => b.page.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'the second phone to sync');
-  await wait(1500);
+  // A tick that has reached Drive, from the phone that made it (its sync goes a few seconds after the tick).
+  const tickIn = (name, page) => page.evaluate(n => { const { store, M } = window.carryOn; return 'p:' + M.items(store.doc).find(x => x.name === n).id; }, name)
+    .then(k => until(() => Object.values(JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync').body).trips)[0].marks[k]?.v === 1, `${name} ticked in Drive`, 15000));
+  await tickIn('Shoes', b.page);
   // Meanwhile the first phone ticked something else.
   await a.page.goto(base + '#/trip/' + await a.page.evaluate(() => Object.keys(window.carryOn.store.doc.trips)[0]));
   await tickRow(a.page, 'Wallet');
@@ -5156,7 +5158,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await a.page.locator('.sheet .stack p').innerText(), 'Using it instead keeps your trips. Their ticks still count for things on both lists. With Google Drive on, it becomes your list on every device.');
   await a.page.click('text=Use it instead of my list');
   await a.page.waitForSelector('.bag.edit');
-  await wait(1500);
+  await until(() => Object.values(inDrive().bags).filter(x => !x.del).length === 2, 'the new list in Drive', 15000);
   await synced(a.page);
   await b.page.click('#cloud');
   await until(async () => (await bagCount(b.page)) === 2, 'the new list on the other phone');
@@ -5213,6 +5215,47 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Google Drive sends changes together =================
+// A change goes to Drive once changes pause for a few seconds, so a run of ticks is one upload rather than one each.
+// While they keep coming, the first still goes within ten seconds, and going into the background sends what's waiting
+// at once. (The page's clock stands still here but when the test moves it on, so nothing goes by a timer unasked.)
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  await page.clock.install();
+  await page.reload();
+  const cloud = () => page.evaluate(() => document.getElementById('cloud').dataset.s);
+  const inDrive = () => JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync')?.body || 'null');
+  const sent = () => g.calls.filter(c => c.startsWith('PATCH /upload/')).length;
+  const add = n => page.evaluate(n => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-' + n, name: 'Thing ' + n, bag: 's-daybag' })); }, n);
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => (await cloud()) === 'ok' && !!inDrive(), 'the first sync');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  // Four changes two seconds apart, then a pause: one upload with all four.
+  let was = sent();
+  for (let n = 1; n <= 4; n++) { await add(n); await page.clock.runFor(2000); }
+  await wait(300);
+  assert.equal(sent(), was, 'nothing sent while the changes keep coming');
+  await page.clock.runFor(1500);
+  await until(() => [1, 2, 3, 4].every(n => inDrive().items['i-' + n]), 'all four in Drive');
+  assert.equal(sent(), was + 1, 'in one upload');
+  // A change every two and a half seconds, never pausing long enough: ten seconds after the first, they go anyway.
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  was = sent();
+  for (let n = 5; n <= 8; n++) { await add(n); await page.clock.runFor(2500); }
+  await until(() => [5, 6, 7, 8].every(n => inDrive().items['i-' + n]), 'the four in Drive ten seconds on, though changes kept coming');
+  assert.equal(sent(), was + 1, 'in one upload');
+  // Into the background: what's waiting goes at once, with the clock standing still.
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  await add(10);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await until(() => !!inDrive().items['i-10'], 'the change in Drive at once');
+  await page.evaluate(() => { delete document.hidden; });
+  await ctx.close();
+}
+
 // ================= A change while a phone's first sync is under way =================
 // A phone turning Google Drive on makes its things with the same names as the Drive copy's into one (model.js
 // mergeDocs, first). Something changed on it while that first sync runs makes the sync go round again, still as its
@@ -5244,7 +5287,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await b.page.evaluate(bag => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: M.newId('i'), name: 'Poop bags', bag })); }, bBag);
   await synced(b.page);
   g.delay = 0;
-  await wait(2500); // the change's own sync, if one is still to come
+  await wait(3500); // the change's own sync, if one is still to come
   await synced(b.page);
   const count = d => ({
     bags: Object.values(d.bags).filter(x => !x.del && x.name === 'Dog bag').length,
