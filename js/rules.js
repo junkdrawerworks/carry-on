@@ -398,6 +398,32 @@ export function plan(doc, trip, mode = 'go') {
   };
 }
 
+// Whether a thing is on a trip's list going: in its bag, with the last things out the door, or among the jobs.
+export function onGoing(doc, trip, id) {
+  const p = plan(doc, trip, 'go');
+  return [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks].some(g => g.rows.some(r => r.id === id));
+}
+
+// Something added just for one trip, put on My list for every trip: a new thing (nid) with its name, in bag, with the
+// first guess at when it's needed (share.js guess). Its tick, its bag this trip, Pack it last and its tick coming home
+// go with it: a tick going only if it doesn't now come more than one before the trip (under: the trip is under way),
+// as applyCounting would untick it. And it stays on this trip whatever its bag or the guess says (a travel umbrella on
+// a dry trip, a laptop stand in a Work bag the trip no longer brings), ticked or not, since it's there already.
+export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = false }) {
+  const x = doc.trips[tripId]?.extras?.[extraId];
+  if (!x || M.gone(x)) return doc;
+  let next = M.putItem(doc, { id: nid, name: x.name, bag, when: [], unless: [], per: '', ...guess });
+  const marks = next.trips[tripId].marks || {};
+  const carry = k => { const v = marks[k + extraId]?.v; if (v) next = M.mark(next, tripId, k + nid, v); };
+  carry('b:');
+  carry('l:');
+  // Whether it would be on the list unticked: a tick keeps a thing the trip no longer calls for only until it's unticked.
+  if (!onGoing(next, next.trips[tripId], nid)) next = M.mark(next, tripId, 'x:' + nid, 'add');
+  if (under || qtyOf(next, next.trips[tripId], next.items[nid]) <= 1) carry('p:');
+  carry('r:');
+  return M.removeExtra(next, tripId, extraId);
+}
+
 // A trip's list by bag, for a copy as text (share.js listText): going, the bags, the last things out the door back in
 // theirs, then the jobs before leaving the house; coming home, the hotel checklist, then the bags. A plug adapter says
 // which sockets it's for, and coming home, a thing not coming back says so. A thing by the day says how many a day.

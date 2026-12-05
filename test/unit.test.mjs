@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, whyNot, passes, whenWords, bagComing, legs, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, textGroups, onGoing, toListDoc } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList } from '../js/share.js';
@@ -981,6 +981,70 @@ test('a thing goes in the bag it’s in this trip, and a bag left off stands for
   assert.ok(!allNames(p).includes('Umbrella'));
   assert.deepEqual(p.left.filter(l => l.item.name === 'Umbrella').map(l => l.why), ['Only when rain’s likely']);
   assert.equal(p.leftBags.find(l => l.bag.name === 'Day bag').count, M.items(base, 's-daybag').length - 1);
+});
+
+test('on the list going: in a bag, with the last things out the door, or among the jobs, and not when left off or bought there', () => {
+  let doc = trip(starter(), { travel: 'drive' });
+  doc = M.mark(doc, 't1', 'l:s-electronics-phone-charger', true);
+  doc = M.mark(doc, 't1', 'x:s-clothes-belt', 'skip');
+  doc = M.mark(doc, 't1', 'x:s-clothes-shoes', 'buy');
+  doc = M.putExtra(doc, 't1', { id: 'e1', name: 'Gift for the hosts', bag: 's-daybag' });
+  const on = id => onGoing(doc, doc.trips.t1, id);
+  assert.deepEqual(['s-toiletries-toothbrush', 's-electronics-phone-charger', 's-leave-take-out-the-trash', 'e1'].map(on), [true, true, true, true]);
+  assert.equal(plan(doc, doc.trips.t1).last.rows[0].id, 's-electronics-phone-charger');
+  // Left off, bought there, in a bag the trip leaves home, or one its conditions say no to.
+  assert.deepEqual(['s-clothes-belt', 's-clothes-shoes', 's-work-badge', 's-daybag-umbrella'].map(on), [false, false, false, false]);
+});
+
+test('something just for this trip, put on My list for every trip, stays on the trip and takes its marks along', () => {
+  const T0 = add(T, -1);
+  const base = trip(starter(), { travel: 'drive' });
+  const items = d => M.items(d).filter(x => x.name === 'Laptop stand');
+  const row = (d, name) => [...plan(d, d.trips.t1).groups, ...(plan(d, d.trips.t1).last ? [plan(d, d.trips.t1).last] : [])].flatMap(g => g.rows.map(r => ({ ...r, bag: g.bag.id }))).find(r => r.name === name);
+  // In the Work bag, which a trip with no work leaves home, unticked: it stays on the trip, as one brought along anyway.
+  let doc = M.putExtra(base, 't1', { id: 'e1', name: 'Laptop stand', bag: 's-work' });
+  const total = plan(doc, doc.trips.t1).total;
+  let next = toListDoc(doc, 't1', 'e1', { nid: 'i1', bag: 's-work' });
+  assert.equal(items(next).length, 1);
+  assert.equal(next.items.i1.bag, 's-work', 'in the Work bag on My list');
+  assert.ok(onGoing(next, next.trips.t1, 'i1'));
+  assert.equal(next.trips.t1.marks['x:i1'].v, 'add');
+  assert.deepEqual([row(next, 'Laptop stand').added, row(next, 'Laptop stand').bag], [true, 's-work']);
+  assert.equal(plan(next, next.trips.t1).total, total, 'the same count');
+  assert.ok(M.gone(next.trips.t1.extras.e1), 'no longer just for this trip');
+  // Ticked, the same: unticked again later, it stays.
+  next = toListDoc(M.mark(doc, 't1', 'p:e1', 1), 't1', 'e1', { nid: 'i1', bag: 's-work' });
+  assert.deepEqual([next.trips.t1.marks['x:i1'].v, next.trips.t1.marks['p:i1'].v], ['add', 1]);
+  assert.ok(onGoing(M.mark(next, 't1', 'p:i1', 0), next.trips.t1, 'i1'));
+  // In a bag that's coming, with nothing that keeps it home: no mark needed.
+  next = toListDoc(M.putExtra(base, 't1', { id: 'e2', name: 'Laptop stand', bag: 's-daybag' }), 't1', 'e2', { nid: 'i2', bag: 's-daybag' });
+  assert.equal(next.trips.t1.marks?.['x:i2'], undefined);
+  assert.ok(onGoing(next, next.trips.t1, 'i2'));
+  // A first guess that keeps it home on this trip (a travel umbrella, with no rain): it stays, marked.
+  next = toListDoc(M.putExtra(base, 't1', { id: 'e3', name: 'Travel umbrella', bag: 's-daybag' }), 't1', 'e3', { nid: 'i3', bag: 's-daybag', guess: { when: ['rain'], unless: [], per: '' } });
+  assert.deepEqual([next.items.i3.when, next.trips.t1.marks['x:i3'].v], [['rain'], 'add']);
+  // Its bag deleted from My list since: it goes in the bag the picker shows, the first one coming, and the deleted bag
+  // stays deleted.
+  doc = M.removeBag(M.putExtra(base, 't1', { id: 'e4', name: 'Gift for the hosts', bag: 's-daybag' }), 's-daybag');
+  const on = conditions(doc, doc.trips.t1).on;
+  const shown = M.bags(doc).filter(b => b.kind === 'bag' && bagComing(doc.trips.t1, b, on))[0].id;
+  assert.equal(row(doc, 'Gift for the hosts').bag, '_loose', 'under Not in a bag before');
+  const total4 = plan(doc, doc.trips.t1).total;
+  next = toListDoc(doc, 't1', 'e4', { nid: 'i4', bag: shown });
+  assert.equal(next.items.i4.bag, shown);
+  assert.ok(!M.bags(next).some(b => b.id === 's-daybag'), 'the Day bag stays deleted');
+  assert.deepEqual([row(next, 'Gift for the hosts').bag, plan(next, next.trips.t1).total], [shown, total4]);
+  // Pack it last and the tick coming home go with it, on a trip under way.
+  doc = M.putExtra(M.putTrip(base, { id: 't1', start: T0 }), 't1', { id: 'e5', name: 'Phone stand', bag: 's-electronics' });
+  doc = M.mark(M.mark(M.mark(M.mark(doc, 't1', 'l:e5', true), 't1', 'p:e5', 1), 't1', 'r:e5', 1), 't1', 'b:e5', 's-daybag');
+  next = toListDoc(doc, 't1', 'e5', { nid: 'i5', bag: 's-electronics', under: true });
+  assert.deepEqual(['l:', 'p:', 'r:', 'b:'].map(k => next.trips.t1.marks[k + 'i5']?.v), [true, 1, 1, 's-daybag']);
+  assert.ok(plan(next, next.trips.t1).last.rows.some(r => r.id === 'i5'), 'still packed last');
+  assert.ok(plan(next, next.trips.t1, 'back').groups.flatMap(g => g.rows).find(r => r.id === 'i5').done, 'still ticked coming home');
+  // A tick on one that now comes one a day goes before the trip, and stays on one under way.
+  doc = M.mark(M.putExtra(base, 't1', { id: 'e6', name: 'Socks', bag: 's-clothes' }), 't1', 'p:e6', 1);
+  assert.equal(toListDoc(doc, 't1', 'e6', { nid: 'i6', bag: 's-clothes', guess: { per: 'day' } }).trips.t1.marks['p:i6'], undefined);
+  assert.equal(toListDoc(doc, 't1', 'e6', { nid: 'i6', bag: 's-clothes', guess: { per: 'day' }, under: true }).trips.t1.marks['p:i6'].v, 1);
 });
 
 test('a whole bag or list of jobs left off one trip', () => {

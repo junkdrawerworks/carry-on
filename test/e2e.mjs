@@ -1489,6 +1489,72 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Add it to my list keeps the thing on the trip =================
+// Something just for this trip, put on My list for every trip, stays on the trip it came from wherever it is: in a bag
+// the trip no longer brings, or under Not in a bag once its bag is deleted from My list, which stays deleted.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving', on: ['Work'] });
+  const said = () => page.locator('#toast span').innerText();
+  const total = async () => +(await page.locator('.progress p').innerText()).match(/of (\d+)/)[1];
+  const bagOf = async name => { assert.equal(await row(page, name).count(), 1, `${name} on the trip`); return row(page, name).evaluate(li => li.closest('.bag').dataset.bag); };
+  const workMore = page.locator('[data-key="bagmore:s-work"]');
+  // The badge packed, and a laptop stand in the Work bag just for this trip; then the trip is no longer for work. The
+  // badge is still there, packed, and so is the laptop stand.
+  await tickRow(page, 'Badge');
+  await workMore.click();
+  await page.click('text=Add something to this bag');
+  await page.fill('.sheet input[type="text"]', 'Laptop stand');
+  await page.click('.sheet .btn.primary');
+  await page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Work$/ }) }).click();
+  await until(() => sheetOpen(page), 'What this trip calls for');
+  await page.click('#sheet [data-key="tag:work"]');
+  await closeSheet(page);
+  assert.match(await row(page, 'Laptop stand').innerText(), /Just for this trip/);
+  let n = await total();
+  await more(page, 'Laptop stand');
+  await page.click('text=Add it to my list for every trip');
+  assert.equal(await said(), 'Laptop stand is on your list for every trip now.');
+  assert.equal(await bagOf('Laptop stand'), 's-work', 'still on the trip, in the Work bag');
+  assert.match(await row(page, 'Laptop stand').innerText(), /Added for this trip/);
+  assert.equal(await total(), n, 'the same count');
+  // Put on My list from the ⋯ of that bag, which the trip leaves home (it shows for what's in it): on the trip too.
+  await workMore.click();
+  await page.click('text=Add something to this bag');
+  await page.fill('.sheet input[type="text"]', 'Desk lamp');
+  await page.locator('.sheet label.check input').check();
+  await page.click('.sheet .btn.primary');
+  assert.equal(await said(), 'Desk lamp is on your list now.');
+  assert.equal(await bagOf('Desk lamp'), 's-work', 'on the trip, in the Work bag');
+  assert.equal(await total(), n + 1);
+  // Something in the Day bag just for this trip, then the Day bag deleted from My list: under Not in a bag. Put on My
+  // list, it goes in the bag its sheet shows, with the count as it was, and the Day bag stays deleted.
+  await page.click('text=Add something for this trip');
+  await page.fill('.sheet input[type="text"]', 'Gift for the hosts');
+  await page.selectOption('.sheet select', { label: '🎒 Day bag' });
+  await page.click('.sheet .btn.primary');
+  const tripAt = page.url();
+  await page.goto(base + '#/list');
+  await page.click('[aria-label="Change Day bag"]');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
+  await page.goto(tripAt);
+  await page.waitForSelector('.pass h1');
+  assert.equal(await bagOf('Gift for the hosts'), '_loose', 'under Not in a bag');
+  n = await total();
+  await more(page, 'Gift for the hosts');
+  const shown = await page.locator('.sheet select').inputValue();
+  assert.ok(shown && shown !== 's-daybag', `the sheet shows a bag that's there (${shown})`);
+  await page.click('text=Add it to my list for every trip');
+  assert.equal(await bagOf('Gift for the hosts'), shown, 'in the bag its sheet showed');
+  assert.equal(await total(), n, 'the same count');
+  assert.ok(!(await page.locator('.bag h2').allInnerTexts()).includes('DAY BAG'), 'no Day bag on the trip');
+  await page.goto(base + '#/list');
+  assert.ok(!(await page.locator('.bag.edit h2').allInnerTexts()).includes('DAY BAG'), 'and none in My list');
+  assert.equal(await page.locator(`.bag.edit[data-bag="${shown}"] .name`, { hasText: /^Gift for the hosts$/ }).count(), 1, 'the gift in that bag there');
+  await ctx.close();
+}
+
 // ================= Changing a trip says what changed =================
 // After Save on Edit trip, once the new forecast is in, and on closing What this trip calls for: what's on the list
 // now and what's off, three names and "and 2 more" after that. Nothing changed, nothing's said.

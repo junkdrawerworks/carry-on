@@ -856,7 +856,7 @@ function buyThere(t, list) {
         apply(d => {
           const trip = d.trips[t.id], stale = trip?.marks?.['p:' + x.id]?.v === 1 && !R.packedSince(trip, x.id);
           const d0 = stale ? M.mark(d, t.id, 'p:' + x.id, 0) : d, n = M.mark(d0, t.id, 'x:' + x.id, 0);
-          return goingGroups(R.plan(n, n.trips[t.id], 'go')).some(g => g.rows.some(r => r.id === x.id)) ? n : M.mark(d0, t.id, 'x:' + x.id, 'add');
+          return R.onGoing(n, n.trips[t.id], x.id) ? n : M.mark(d0, t.id, 'x:' + x.id, 'add');
         });
         saidWhere(t, x.id, x.name, 'go', () => apply(d => M.mark(d, t.id, 'x:' + x.id, 'buy')));
       } }, 'Pack it')))));
@@ -1194,8 +1194,11 @@ function itemSheet(t, r, mode, jobs) {
     // Arrow keys and letters change a closed picker's bag without opening it (Chrome on Windows and Linux, screen
     // readers), a bag a key. A change that follows a key moves it and says so here, and the sheet stays open to look
     // further; Enter or Escape closes it, and the toast says where it went. A change from the picker itself closes it.
-    let keyed = false;
+    let keyed = false, picker = null;
     const moved = h('p', { class: 'small moved', role: 'status' });
+    // Put on My list, it goes in the bag the picker shows: the one it's in, or the first one coming, when that's
+    // been deleted (a thing put in a deleted bag would bring it back) or isn't offered.
+    const listBag = () => (picker?.value && doc().bags[picker.value] ? picker.value : bagsList.some(b => b.id === cur) ? cur : bagsList[0]?.id);
     return [
       h('div', { class: 'stack' },
         r.extra
@@ -1211,7 +1214,7 @@ function itemSheet(t, r, mode, jobs) {
           toast(`${r.name} is under To buy there, at the foot of the list.`, { label: 'Undo', run: () => apply(d => { const n = M.mark(d, t.id, 'x:' + id, pick || 0); return ticked ? M.mark(n, t.id, 'p:' + id, 1) : n; }) });
         } }, 'Buy it there'),
         jobs ? null : h('label', { class: 'field' }, h('span', {}, 'Which bag, this trip'),
-          h('select', {
+          picker = h('select', {
             onpointerdown: () => { keyed = false; },
             onkeydown: e => {
               if (e.key === 'Enter') { e.preventDefault(); close(); return; }
@@ -1232,7 +1235,7 @@ function itemSheet(t, r, mode, jobs) {
             } },
             bagsList.map(b => h('option', { value: b.id, selected: b.id === cur }, `${b.icon} ${b.name}`)))),
         jobs ? null : moved,
-        r.extra ? h('button', { type: 'button', class: 'btn', onclick: () => { done(); toList(t, r, cur); } }, 'Add it to my list for every trip')
+        r.extra ? (listBag() ? h('button', { type: 'button', class: 'btn', onclick: () => { const bag = listBag(); done(); toList(t, r, bag); } }, 'Add it to my list for every trip') : null)
           : h('button', { type: 'button', class: 'btn', onclick: () => { done(); itemEditor(doc().items[id], { trip: t.id }); } }, 'Change it in my list')),
       // Where each choice puts it, as the bag's sheet says. Something just for this trip is taken off rather than left off.
       h('p', { class: 'muted small' }, jobs ? 'Left off, it waits under “Left off this trip” and stays on your list for other trips.'
@@ -1241,22 +1244,13 @@ function itemSheet(t, r, mode, jobs) {
   }, { done: () => { if (movedTo && movedTo.id !== (was || (r.extra ? t.extras[id].bag : doc().items[id]?.bag))) goesIn(movedTo); } });
 }
 
-// Something added just for this trip goes on the list for every trip. It becomes a new thing, so its tick and its
-// bag for this trip go with it, and it stays on this trip even when the first guess at its conditions says no
-// (a travel umbrella on a dry trip). A tick on one goes only if it now comes one a day, and only before the trip,
-// as applyCounting does: on a trip under way, it's what Coming home lists.
+// Something added just for this trip goes on the list for every trip (rules.js toListDoc). It becomes a new thing, so
+// its tick, its bag this trip and Pack it last go with it, and it stays on this trip even when its bag or the first
+// guess at its conditions says no (a travel umbrella on a dry trip). A tick on one goes only if it now comes one a
+// day, and only before the trip, as applyCounting does: on a trip under way, it's what Coming home lists.
 function toList(t, r, bag) {
-  const nid = M.newId('i'), g = guessHere(r.name), under = t.start < today();
-  apply(d => {
-    let next = M.putItem(d, { id: nid, name: r.name, bag, ...g });
-    const trip = next.trips[t.id];
-    for (const k of ['p:', 'b:']) {
-      const v = trip.marks?.[k + r.id]?.v;
-      if (v && !(k === 'p:' && !under && R.qtyOf(next, trip, next.items[nid]) > 1)) next = M.mark(next, t.id, k + nid, v);
-    }
-    if (g.when.length) next = M.mark(next, t.id, 'x:' + nid, 'add');
-    return M.removeExtra(next, t.id, r.id);
-  });
+  const nid = M.newId('i'), g = guessHere(r.name);
+  apply(d => R.toListDoc(d, t.id, r.id, { nid, bag, guess: g, under: t.start < today() }));
   const when = R.whenWords(doc(), g.when);
   toast(when || g.per ? `${r.name} is on your list now, ${g.per ? 'one for each day' : `only ${when}`}. Tap it in My list to change that.` : `${r.name} is on your list for every trip now.`);
 }
@@ -1313,9 +1307,8 @@ function extraSheet(t, bagId, { home = false } = {}) {
       if (keep?.checked) {
         const g = guessHere(n);
         const id = M.newId('i');
-        store.apply(d => M.putItem(d, { id, name: n, bag: bag.value, ...g }));
-        // On this trip whatever its conditions say, since it was asked for.
-        if (g.when.length) store.apply(d => M.mark(d, t.id, 'x:' + id, 'add'));
+        // On this trip whatever its conditions or its bag say, since it was asked for here.
+        store.apply(d => { const next = M.putItem(d, { id, name: n, bag: bag.value, ...g }); return R.onGoing(next, next.trips[t.id], id) ? next : M.mark(next, t.id, 'x:' + id, 'add'); });
         toast(`${n} is on your list now.`);
       } else {
         const id = M.newId('e'), b = doc().bags[bag.value];
