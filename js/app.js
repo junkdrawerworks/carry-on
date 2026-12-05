@@ -39,6 +39,31 @@ let drawn = 0; // how many times the page has been drawn, for redraw()
 // this. It holds only what was changed, so the rest still follows the trip, and it goes when the screen changes,
 // on Save and on Delete.
 let draft = null;
+// The draft is kept in this tab's sessionStorage too, which lasts through a reload and goes with the tab: a phone
+// reloads a page that sat in the background (a look at Messages for the dates), and the trip half planned stays.
+// Without what only works while the page is open: a place search's timer, its abort controller and its draw function.
+// keepDraft() after a change; readDraft(key) gives the kept one for the form with that key, or null; dropDraft().
+const DRAFT = 'carry-on.draft';
+const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless'];
+function keepDraft() {
+  if (!draft) return;
+  const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
+  if (draft.tags) kept.tags = [...draft.tags];
+  if (draft.picked) kept.picked = [...draft.picked];
+  kept.typed = draft.main?.typed || '';
+  kept.stops = draft.stops.map(({ key, id, place, from, was, moves, after, auto, typed }) => ({ key, id, place, from, was, moves, after, auto, typed }));
+  try { sessionStorage.setItem(DRAFT, JSON.stringify(kept)); } catch { /* no room, or no storage here: it lasts while the page is open */ }
+}
+function readDraft(key) {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { /* nothing kept */ }
+  if (kept?.key !== key || !Array.isArray(kept.stops)) return null;
+  const { typed, tags, picked, ...rest } = kept;
+  return { ...rest, main: { typed }, err: '', ...(tags ? { tags: new Set(tags) } : {}), picked: new Set(picked || []) };
+}
+function dropDraft() {
+  try { sessionStorage.removeItem(DRAFT); } catch { /* nothing kept */ }
+}
 // Each place in the history remembers the screen it was opened from (from) and the one before that (before), so
 // Save and Delete can step back to the trip, or past it, rather than add a step that Back undoes onto the form.
 // They live in history.state, so they last through a reload. lastHash and lastFrom are the screen drawn before.
@@ -65,6 +90,8 @@ function render() {
     if (awake.trip && !(page === 'trip' && decodeURIComponent(id) === awake.trip)) letSleep();
     if (shownTrip) scrolls.set(shownTrip, tripY);
     shownTrip = '';
+    // The first drawing after the page loads counts as a move too, but a draft kept through a reload is for it.
+    if (current) dropDraft();
     draft = null; packedSeen = null; linger.clear(); clearTimeout(lingerT); lingerT = null;
     if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom });
     lastHash = hash; lastFrom = history.state?.from ?? '';
@@ -126,7 +153,7 @@ function view(page, id) {
   if (page === 'edit' || page === 'again') {
     const t = doc().trips[id];
     // Deleted, maybe on another device: saving the form would bring it back.
-    if (!t || (page === 'edit' && M.gone(t))) { draft = null; return missing(id); }
+    if (!t || (page === 'edit' && M.gone(t))) { draft = null; dropDraft(); return missing(id); }
     return tripForm(t, page === 'again');
   }
   if (page === 'list') return listView();
@@ -1222,6 +1249,8 @@ function homeGuess(dr) {
 function tripForm(t, again = false) {
   const editing = t && !again;
   const key = (editing ? 'edit/' : again ? 'again/' : 'new/') + (t ? t.id : '');
+  // Kept through a reload, for this same form: as it was.
+  if (draft?.key !== key) draft = readDraft(key);
   if (draft?.key !== key) {
     // The stops as the form opens: the trip's, or going again, the old trip's places, each to have its night again.
     // Those come from Leave once it's picked, as many nights in as last time (after), till one is picked by hand.
@@ -1241,8 +1270,8 @@ function tripForm(t, again = false) {
   for (const k of Object.keys(st)) if (k in dr) st[k] = dr[k];
   const errBox = h('p', { class: 'err', role: 'alert' }, dr.err);
   const err = msg => { errBox.textContent = dr.err = msg; };
-  // Any change to the form answers what the last tap on Make my list asked.
-  const changed = () => { if (dr.err) err(''); };
+  // Any change to the form answers what the last tap on Make my list asked, and is kept through a reload.
+  const changed = () => { if (dr.err) err(''); keepDraft(); };
   const set = (k, v) => { st[k] = dr[k] = v; changed(); };
   const asked = () => !!dr.err;
   const where = placeBox(dr.main, { id: 'where', help: 'whereHelp', another: 'Pick another place', get: () => st.place, pick: p => { set('place', p); addStop.hidden = !p; }, asked, recent: R.recentPlaces(doc()) });
@@ -1271,6 +1300,7 @@ function tripForm(t, again = false) {
       const x = stopsBox.querySelector('#' + CSS.escape('night-' + s.key));
       if (x) { x.value = s.from; nightRange(x); }
     }
+    keepDraft();
   };
   const stopRow = s => {
     const pickNight = e => { s.from = e.target.value; s.auto = s.moves = false; changed(); };
@@ -1348,6 +1378,7 @@ function tripForm(t, again = false) {
       return next;
     });
     draft = null;
+    dropDraft();
     if (moved || !editing || put.length || off.length) for (const k of Object.keys(wxTried)) if (k === id || k.startsWith(id + ':')) delete wxTried[k];
     // Back to the trip, as if Back was pressed, when that's where Edit was opened from; otherwise the trip takes the
     // form's place, so Back from it doesn't open the form again.
@@ -1401,6 +1432,7 @@ function tripForm(t, again = false) {
       h('p', { class: 'muted small' }, 'A new trip with the same place, getting there and occasions, on new dates.')) : null,
     editing ? h('div', { class: 'danger-zone' }, confirmBtn('Delete this trip', 'Tap again to delete it', () => {
       draft = null;
+      dropDraft();
       store.apply(d => M.removeTrip(d, t.id));
       // Back past the trip when Edit was opened from it, to wherever that was opened from; with nothing in this
       // visit before the trip, back to it and Trips takes its place. Otherwise Trips takes the form's place.
@@ -1747,11 +1779,21 @@ function added(was, now) {
   return `Added ${andList(parts)}.`;
 }
 
+// A list from a link, its code kept beside where the screen was opened from in this place in the history until it's
+// added, used instead or closed, so a reload (a phone reloading a page left in the background) brings the offer back.
+function keepLink(code) {
+  try { history.replaceState({ ...history.state, list: code }, ''); } catch { /* a copy in a frame that can't */ }
+}
+function dropLink() {
+  try { if (history.state?.list) { const { list, ...rest } = history.state; history.replaceState(rest, ''); } } catch { /* as above */ }
+}
+
 // Use a list that came in: add it to this one, or put it in this one's place (which Undo takes back).
-// back: from a paste, a way back to the pasted text. link: closing without choosing says the list wasn't added.
+// back: from a paste, a way back to the pasted text. link: closing without choosing says the list wasn't added, with
+// a way to see it again. code: the link's, kept through a reload while the offer is open.
 // A pasted list with things not in a bag can have them sorted into bags first (share.js sortLoose): the sheet is drawn
 // again with them sorted, so the preview shows where each one lands before anything comes in.
-function offerList(pasted, title, { back = null, link = false } = {}) {
+function offerList(pasted, title, { back = null, link = false, code = '' } = {}) {
   const has = M.hasList(doc());
   const sort = back ? sortLoose(pasted) : { placed: 0 };
   const allLoose = !pasted.bags.some(b => b.kind === 'bag' && !isLoose(b));
@@ -1761,6 +1803,7 @@ function offerList(pasted, title, { back = null, link = false } = {}) {
   const replace = (close, list) => {
     chose = true;
     close();
+    dropLink();
     let before = null;
     const done = store.apply(d => M.replaceList(before = d, list));
     toast('Your list is in.', has ? { label: 'Undo', run: () => apply(d => M.undoReplace(d, before, done)) } : onward());
@@ -1769,6 +1812,7 @@ function offerList(pasted, title, { back = null, link = false } = {}) {
   const add = (close, list) => {
     chose = true;
     close();
+    dropLink();
     let was = null;
     const now = store.apply(d => M.addList(was = d, list));
     toast(added(was, now), onward());
@@ -1798,17 +1842,39 @@ function offerList(pasted, title, { back = null, link = false } = {}) {
         has ? h('p', { class: 'muted small' }, 'Using it instead keeps your trips. Their ticks still count for things on both lists.') : null,
         back ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { chose = true; close(); back(); } }, 'Back') : null),
     ];
-  }, { wide: true, done: link ? () => { if (!chose) toast('That list wasn’t added. Open the link again to see it.'); } : undefined });
+  }, { wide: true, done: link ? () => {
+    dropLink();
+    if (!chose) toast('That list wasn’t added.', { label: 'Show it', run: () => offerList(pasted, title, { back, link, code }) });
+  } : undefined });
   draw();
+  if (code) keepLink(code);
 }
 
+// The link's place in the history becomes Trips', holding the code until a choice is made (keepLink): a state with no
+// from would be taken over by render's.
 async function takeLink(code) {
-  history.replaceState(null, '', location.pathname + location.search + '#/');
+  if (!remember({ from: lastHash, before: lastFrom, list: code }, location.pathname + location.search + '#/')) location.replace('#/');
   render();
   try {
     const list = await decodeList(code);
-    offerList(list, 'Someone sent you a packing list', { link: true });
-  } catch (e) { toast(e.message); }
+    offerList(list, 'Someone sent you a packing list', { link: true, code });
+  } catch (e) { dropLink(); toast(e.message); }
+}
+
+// What Paste a list holds, kept in this tab through a reload until Next or the sheet closes, with the screen it's on.
+const PASTE = 'carry-on.paste';
+function keepPaste(text) {
+  try { if (text) sessionStorage.setItem(PASTE, JSON.stringify({ text, at: location.hash || '#/' })); else sessionStorage.removeItem(PASTE); } catch { /* it lasts while the page is open */ }
+}
+
+// After a reload: an offer of a list from a link that was open, or else Paste a list with what it held.
+async function reopenKept() {
+  let code = '', paste = null;
+  try { code = history.state?.list || ''; } catch { /* nothing kept */ }
+  try { paste = JSON.parse(sessionStorage.getItem(PASTE) || 'null'); } catch { /* nothing kept */ }
+  if (code) {
+    try { offerList(await decodeList(code), 'Someone sent you a packing list', { link: true, code }); } catch { dropLink(); }
+  } else if (typeof paste?.text === 'string' && paste.at === (location.hash || '#/')) pasteSheet(paste.text);
 }
 
 function pasteSheet(text = '') {
@@ -1822,22 +1888,25 @@ function pasteSheet(text = '') {
       if (link) {
         let list;
         try { list = await decodeList(link[1]); } catch (e) { err.textContent = e.message; area.focus(); return; }
+        keepPaste('');
         close();
-        offerList(list, 'Someone sent you a packing list', { link: true });
+        offerList(list, 'Someone sent you a packing list', { link: true, code: link[1] });
         return;
       }
       const pasted = parsePaste(typed), list = { ...pasted, bags: pasted.bags.map(liveOnly), items: pasted.items.map(liveOnly) };
       if (!list.items.length) { err.textContent = 'Nothing to bring in yet: paste a list first.'; area.focus(); return; }
+      keepPaste('');
       close();
       offerList(list, 'Your pasted list', { back: () => pasteSheet(typed) });
     };
     return [
       h('p', { class: 'muted small' }, 'Copy your list from Google Keep, Notes or a document and paste it here. Put each bag’s things under its name: indented, with a dash, or after a line ending in a colon or a # Heading. Anything on its own goes in “Not in a bag”. A first guess at when each thing is needed goes in too. A Carry On list link works here too.'),
-      area = h('textarea', { rows: 10, autofocus: true, value: text, 'aria-label': 'Your list', oninput: () => { err.textContent = ''; }, placeholder: 'Electronics:\n- Phone charger\n- Headphones\nToiletries:\n- Toothbrush\n- Floss\nPassport' }),
+      area = h('textarea', { rows: 10, autofocus: true, value: text, 'aria-label': 'Your list', oninput: () => { err.textContent = ''; keepPaste(area.value); }, placeholder: 'Electronics:\n- Phone charger\n- Headphones\nToiletries:\n- Toothbrush\n- Floss\nPassport' }),
       err = h('p', { class: 'err', role: 'alert' }),
       h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'btn primary', onclick: next }, 'Next')),
     ];
-  }, { wide: true });
+  }, { wide: true, done: () => keepPaste('') });
+  keepPaste(text);
 }
 
 async function shareSheet() {
@@ -1995,8 +2064,10 @@ window.addEventListener('storage', e => { if (e.key === 'carry-on' || e.key === 
 // Back to a page the browser kept in memory (after the footer's links, say): it missed whatever was saved meanwhile.
 window.addEventListener('pageshow', e => { if (e.persisted) { store.reload(); render(); } });
 window.addEventListener('hashchange', render);
-// A new day can change which trips are coming up, and old weather gets looked up again.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); askAwake(); } });
+// A new day can change which trips are coming up, and old weather gets looked up again. Going into the background
+// (or away), a trip half planned is kept, with whatever's half typed in its place boxes.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); askAwake(); } else keepDraft(); });
+window.addEventListener('pagehide', keepDraft);
 // Back online: what couldn't be looked up is looked up now, not a minute after the last try, and what the failed
 // lookups said goes.
 window.addEventListener('online', () => {
@@ -2004,7 +2075,9 @@ window.addEventListener('online', () => {
   for (const k in wxErr) delete wxErr[k];
   redraw();
 });
+const linked = location.hash.startsWith('#list=');
 render();
+if (!linked) reopenKept();
 
 if ('serviceWorker' in navigator && !single && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 

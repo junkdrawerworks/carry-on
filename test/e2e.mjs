@@ -848,6 +848,94 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await ctx.close();
 }
 
+// ================= A reload keeps what's half done =================
+// A phone reloads a page left in the background (a look at Messages for the dates): a trip half planned, a list half
+// pasted and a list someone sent are still there, in this tab, till they're saved, closed or left.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lond', from: 5, to: 10 });
+  await page.click('[aria-label="Edit this trip"]');
+  await page.fill('#name', 'Europe');
+  await page.click('text=Add a stop');
+  await page.fill('#where-n0', 'Par');
+  await page.locator('.stop .results button', { hasText: 'Paris' }).click();
+  await page.fill('#night-n0', await day(page, 8));
+  await page.reload();
+  await page.waitForSelector('.form');
+  assert.equal(await page.inputValue('#name'), 'Europe', 'the new name');
+  assert.match(await page.locator('.stop .picked').innerText(), /^Paris/, 'the stop');
+  assert.equal(await page.inputValue('#night-n0'), await day(page, 8), 'and its night');
+  await page.click('text=Save');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.pass h1').innerText(), 'EUROPE');
+  assert.match(await page.locator('.pass .sub').innerText(), /^London.* → Paris/);
+  // Saved, it goes: Edit again and a reload show the trip as saved.
+  await page.click('[aria-label="Edit this trip"]');
+  await page.reload();
+  await page.waitForSelector('.form');
+  assert.equal(await page.inputValue('#name'), 'Europe');
+  assert.equal(await page.locator('.stop').count(), 1);
+  // Left for another screen, it goes too.
+  await page.fill('#name', 'Not this');
+  await page.click('.crumb');
+  await page.waitForSelector('.pass h1');
+  await page.click('[aria-label="Edit this trip"]');
+  assert.equal(await page.inputValue('#name'), 'Europe', 'left, the change went');
+  await page.reload();
+  await page.waitForSelector('.form');
+  assert.equal(await page.inputValue('#name'), 'Europe', 'and stays gone after a reload');
+  // Plan a trip, half done.
+  await page.goto(base + '#/new');
+  await page.fill('#where', 'Reyk');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 20));
+  await page.reload();
+  await page.waitForSelector('.form');
+  assert.match(await page.locator('.where-field .picked').innerText(), /^Reykjavík/);
+  assert.equal(await page.inputValue('#start'), await day(page, 20));
+  // Paste a list, half pasted, till it's closed.
+  await page.goto(base + '#/list');
+  await page.click('main >> text=Paste a list');
+  await page.fill('.sheet textarea', 'Camping:\n- Tent');
+  await page.reload();
+  await until(() => sheetOpen(page), 'Paste a list again');
+  assert.equal(await page.locator('#sheetTitle').innerText(), 'PASTE A LIST');
+  assert.equal(await page.locator('.sheet textarea').inputValue(), 'Camping:\n- Tent');
+  await closeSheet(page);
+  await page.reload();
+  await page.waitForSelector('.bag.edit');
+  await wait(300);
+  assert.equal(await sheetOpen(page), false, 'closed, it stays closed');
+  // A list someone sent: its offer comes back after a reload, and closed by mistake, Show it opens it again.
+  const code = await encodeList({ bags: [{ id: 'k1', name: 'Camping kit', icon: '🏕️', kind: 'bag' }], items: [{ id: 'k2', name: 'Tent', bag: 'k1' }, { id: 'k3', name: 'Toothbrush', bag: 'k1' }], tags: [] });
+  await page.goto(base + '#list=' + code);
+  await until(() => sheetOpen(page), 'the list offer');
+  await page.reload();
+  await until(() => sheetOpen(page), 'the list offer after a reload');
+  assert.equal(await page.locator('#sheetTitle').innerText(), 'SOMEONE SENT YOU A PACKING LIST');
+  assert.match(await page.locator('.sheet').innerText(), /1 bag and 2 things/);
+  await closeSheet(page);
+  assert.equal(await page.locator('#toast span').innerText(), 'That list wasn’t added.');
+  await toastUndo(page);
+  await until(() => sheetOpen(page), 'Show it');
+  assert.match(await page.locator('.sheet').innerText(), /1 bag and 2 things/);
+  await page.click('text=Add it to my list');
+  await page.waitForSelector('.bag.edit[data-bag="k1"]');
+  assert.deepEqual(await page.locator('.bag.edit[data-bag="k1"] .name').allInnerTexts(), ['Tent']);
+  await page.reload();
+  await page.waitForSelector('.bag.edit');
+  await wait(300);
+  assert.equal(await sheetOpen(page), false, 'added, it doesn’t come back');
+  await page.goBack();
+  await page.waitForSelector('main h1');
+  await page.reload();
+  await page.waitForSelector('main h1');
+  await wait(300);
+  assert.equal(await sheetOpen(page), false, 'nor where it was opened');
+  await ctx.close();
+}
+
 // ================= A forecast that comes late =================
 // On a slow connection the forecast lands while someone is already packing: the list stays where it is.
 {
@@ -1871,7 +1959,8 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
     await page.goto(base + '#list=' + code);
     await until(() => sheetOpen(page), 'the list offer');
     if (how === 'Escape') await page.keyboard.press('Escape'); else await page.mouse.click(195, 8);
-    await until(async () => !(await sheetOpen(page)) && (await page.locator('#toast span').innerText()) === 'That list wasn’t added. Open the link again to see it.', `the not-added toast after ${how}`);
+    await until(async () => !(await sheetOpen(page)) && (await page.locator('#toast span').innerText()) === 'That list wasn’t added.', `the not-added toast after ${how}`);
+    assert.equal(await page.locator('#toast button').innerText(), 'Show it');
     assert.ok(await page.locator('.welcome').count(), 'and the first screen is there');
   }
   // It says someone sent it, what that means, and that it brings the occasion Wedding.
