@@ -631,6 +631,23 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.waitForSelector('.tag-card');
   assert.deepEqual(await page.locator('.tag-card h2').allInnerTexts(), ['TRIP', 'CHICAGO']);
   assert.deepEqual(await page.locator('.tag-card .where').allInnerTexts(), ['Illinois']);
+  // Name it is the last box, over the button a phone's keyboard covers: its Enter makes the list, and on Edit, saves.
+  await page.click('text=Plan a trip');
+  await page.fill('#where', 'Toky');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 20));
+  await page.fill('#end', await day(page, 24));
+  assert.equal(await page.locator('#name').getAttribute('enterkeyhint'), 'done');
+  await page.fill('#name', 'Cherry blossoms');
+  await page.press('#name', 'Enter');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.pass h1').innerText(), 'CHERRY BLOSSOMS', 'Enter made the list');
+  await page.click('[title="Edit this trip"]');
+  await page.waitForSelector('#name');
+  await page.fill('#name', 'Cherry blossoms in Tokyo');
+  await page.press('#name', 'Enter');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.pass h1').innerText(), 'CHERRY BLOSSOMS IN TOKYO', 'Enter saved it');
   await ctx.close();
 }
 

@@ -1687,7 +1687,9 @@ function tripForm(t, again = false) {
   const startIn = h('input', { type: 'date', id: 'start', value: st.start, min: editing ? null : D.add(today(), -30), required: true, oninput: e => { set('start', e.target.value); if (dr.endAuto) backFollows(); nights(); }, onchange: e => { set('start', e.target.value); backFollows(); nights(); } });
   const pickEnd = e => { dr.endAuto = false; set('end', e.target.value); nights(); };
   const endIn = h('input', { type: 'date', id: 'end', value: st.end, required: true, oninput: pickEnd, onchange: pickEnd });
-  const nameIn = h('input', { type: 'text', id: 'name', value: st.name, maxlength: 60, placeholder: 'Sam’s wedding', autocomplete: 'off', oninput: e => set('name', e.target.value) });
+  // The last box on the form, just above the button a phone's keyboard covers: its Enter makes the list, or saves.
+  const nameIn = h('input', { type: 'text', id: 'name', value: st.name, maxlength: 60, placeholder: 'Sam’s wedding', autocomplete: 'off', enterkeyhint: 'done', oninput: e => set('name', e.target.value),
+    onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); save(); } } });
   // Going again, what was added just for the old trip, to bring again: none picked till tapped.
   const extras = again ? R.lastAdded(doc(), t) : [];
   dr.picked ||= new Set();
