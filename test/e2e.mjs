@@ -73,8 +73,9 @@ const browser = await pw.chromium.launch();
 const problems = [];
 const ALLOWED = /^https:\/\/(geocoding-api|api|archive-api)\.open-meteo\.com\/|^https:\/\/(accounts\.google\.com|www\.googleapis\.com)\//;
 
-async function phone({ weather = {}, google = null, sw = 'block', mobile = false, userAgent } = {}) {
+async function phone({ weather = {}, google = null, sw = 'block', mobile = false, userAgent, init } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: mobile, serviceWorkers: sw, ...(userAgent ? { userAgent } : {}) });
+  if (init) await ctx.addInitScript(init);
   await openMeteo(ctx, weather);
   if (google) await google.install(ctx, { rewrite: { '**/js/sync.js': s => s.replace("['https://carry-on.junkdrawer.works']", `['https://carry-on.junkdrawer.works', '${origin}']`) } });
   const page = await ctx.newPage();
@@ -3292,6 +3293,75 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(() => sheetOpen(page), 'the sheet');
   assert.deepEqual(await under('#sheet label.check', 0, 44), [], 'Put it on my list for every trip');
   await ctx.close();
+}
+
+// ================= A save that fails stands out =================
+// When this browser won't save (its storage full), a line under the top bar says so, with the time from when, and
+// stays: the toast that comes with a change in the same tap doesn't cover it, and what another tab saves meanwhile is
+// added to what's on screen rather than taking its place. Once saving works again, the next change saves it all.
+// A browser that keeps nothing for sites says so on the first screen, before anything is tapped.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => {
+    const { store, M, D } = window.carryOn;
+    store.apply(d => M.putTrip(d, { id: 'full', place: { name: 'Lisbon', admin: 'Lisbon District', country: 'Portugal', cc: 'PT', lat: 38.7251, lon: -9.1498 }, start: D.add(D.today(), 3), end: D.add(D.today(), 7), travel: 'fly', name: '' }));
+    location.hash = '#/trip/full';
+  });
+  await page.waitForSelector('.pass h1');
+  const line = page.locator('.bar .save-fail');
+  assert.equal(await line.isHidden(), true, 'no line while saving works');
+  // From here on, the list doesn't fit in this browser's storage.
+  await page.evaluate(() => {
+    const real = window.realSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'carry-on') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return real.call(this, k, v); };
+  });
+  await row(page, 'Toothbrush').locator('.tick').click();
+  await line.waitFor();
+  const at = await page.evaluate(() => new Date(window.carryOn.store.failing.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  assert.equal(await line.innerText(), `Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes. Save a backup in Settings.`);
+  assert.equal(await line.getAttribute('role'), 'alert', 'a screen reader hears it when it comes');
+  assert.equal(await line.locator('a').getAttribute('href'), '#/settings');
+  assert.ok(await page.locator('#toast').isHidden() || !/storage|saved/.test(await page.locator('#toast').innerText()), `not a toast: ${await page.locator('#toast').innerText()}`);
+  // Deleting a bag: its own toast, with Undo, and the line stays above it all.
+  await page.goto(base + '#/list');
+  await page.click('[aria-label="Change Electronics"]');
+  await page.click('.sheet .btn.danger-quiet');
+  await page.click('.sheet .btn.danger-quiet');
+  await until(async () => /^Electronics deleted\./.test(await page.locator('#toast').innerText()), 'the bag’s own toast');
+  assert.equal(await line.isVisible(), true, 'the line stays with the toast');
+  assert.ok((await line.boundingBox()).y < 140, 'under the top bar');
+  await page.evaluate(() => window.scrollTo(0, 600));
+  assert.ok((await line.boundingBox()).y < 140, 'and stays there as the page scrolls');
+  // Another tab changes Temperatures to °C: it's here too, and Electronics stays deleted on screen, the tick ticked.
+  const other = await ctx.newPage();
+  await other.goto(base + '#/settings');
+  await other.locator('.seg button', { hasText: '°C' }).click();
+  await until(() => page.evaluate(() => window.carryOn.R.units(window.carryOn.store.doc) === 'C'), 'the other tab’s change here');
+  await page.evaluate(() => window.carryOn.render());
+  assert.ok(!(await page.locator('.bag.edit h2').allInnerTexts()).includes('ELECTRONICS'), 'Electronics stays deleted on screen');
+  assert.equal(await page.evaluate(() => window.carryOn.store.doc.trips.full.marks['p:s-toiletries-toothbrush']?.v), 1, 'the tick stays');
+  assert.equal(await line.isVisible(), true);
+  // Save a backup, as the line says, has it all.
+  assert.equal(await page.evaluate(() => { const { M, store } = window.carryOn; return M.gone(M.cleanDoc(JSON.parse(store.backup())).bags['s-electronics']); }), true, 'a backup has what couldn’t be saved');
+  await other.close();
+  // Saving works again: the next change saves everything, and the line goes.
+  await page.evaluate(() => { Storage.prototype.setItem = window.realSetItem; });
+  await page.goto(base + '#/trip/full');
+  await row(page, 'Belt').locator('.tick').click();
+  await until(() => line.isHidden(), 'the line to go');
+  const saved = await page.evaluate(() => { const { M, R } = window.carryOn, d = M.cleanDoc(JSON.parse(localStorage.getItem('carry-on'))); return [M.bags(d).some(b => b.name === 'Electronics'), d.trips.full.marks['p:s-toiletries-toothbrush']?.v, R.units(d)]; });
+  assert.deepEqual(saved, [false, 1, 'C'], 'all of it saved');
+  await ctx.close();
+
+  // Blocked: every use of storage refused, as when a browser keeps no site data.
+  const b = await phone({ init: () => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } }) });
+  const said = 'This browser isn’t letting Carry On keep anything, so changes go when this page closes.';
+  assert.equal(await b.page.locator('.bar .save-fail').innerText(), said, 'on the first screen, before anything is tapped');
+  await b.page.click('text=Start with a starter list');
+  await until(async () => /^Starter list in\./.test(await b.page.locator('#toast').innerText()), 'the starter’s toast');
+  assert.equal(await b.page.locator('.bar .save-fail').innerText(), said, 'and after');
+  await b.ctx.close();
 }
 
 // ================= Erase everything, with Google Drive on =================

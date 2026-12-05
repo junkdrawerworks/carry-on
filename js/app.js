@@ -120,6 +120,7 @@ function render() {
     if (caret && back.setSelectionRange) try { back.setSelectionRange(...caret); } catch { /* not a text box */ }
   } else focusFirst(near);
   document.body.dataset.page = page || 'home';
+  showSaving();
   sayChange();
 }
 
@@ -224,6 +225,8 @@ function applyCounting(fn) {
 let toDrive = false;
 
 function welcome() {
+  // A browser that keeps nothing for sites says so before anyone starts a list (the line under the top bar).
+  store.check();
   return h('section', { class: 'welcome' },
     h('p', { class: 'kicker' }, 'Packing list'),
     h('h1', {}, 'Pack for the trip you’re actually taking.'),
@@ -2109,11 +2112,30 @@ function settingsView() {
   ];
 }
 
+// ---------- saving that fails ----------
+
+// While this browser won't save (its storage is full, or it keeps nothing for sites), a line under the top bar says
+// so, on every screen, where no toast can cover it: till a save goes through, what's changed is only in this page.
+const saveLine = h('p', { class: 'save-fail', role: 'alert', hidden: true });
+let saveSaid = '';
+function showSaving() {
+  const f = store.failing, at = f && new Date(f.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const said = !f ? '' : f.why === 'full' ? 'full ' + at : 'blocked';
+  if (said === saveSaid) return;
+  saveSaid = said;
+  saveLine.hidden = !f;
+  // The one-file copy can't save a backup.
+  saveLine.replaceChildren(...(!f ? [] : f.why === 'full'
+    ? [`Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes.`, single ? '' : [' ', h('a', { href: '#/settings' }, 'Save a backup in Settings'), '.']]
+    : ['This browser isn’t letting Carry On keep anything, so changes go when this page closes.']).flat());
+}
+
 // ---------- starting up ----------
 
 setupSheet();
+document.querySelector('.bar')?.append(saveLine);
 drive.chip(document.getElementById('cloud'));
-store.onSave(r => { if (r === 'full') toast('This browser’s storage is full, so that wasn’t saved.'); else drive.changed(); });
+store.onSave(r => { if (r === 'saved') drive.changed(); showSaving(); });
 // A list arriving from Drive on a phone that had none: say so, and go to the trips.
 drive.onUpdate(() => {
   const had = M.hasList(doc());

@@ -135,6 +135,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cloud[data-s="tap"] .dot, .cloud[data-s="error"] .dot { right: 4px; top: 5px; display: grid; place-items: center; width: 15px; height: 15px; background: var(--red); }
 .cloud[data-s="tap"] .dot::after, .cloud[data-s="error"] .dot::after { content: '!'; color: var(--paper); font: 800 11px/1 var(--body); }
 @keyframes pulse { to { opacity: .35; } }
+/* Saving that fails: a line of its own under the top bar's buttons, on every screen till a save goes through. */
+.bar:has(> .save-fail:not([hidden])) { flex-wrap: wrap; }
+.save-fail {
+  flex: 1 0 100%; order: 1; margin: 6px 6px 2px 0; padding: 9px 12px; border-radius: 10px;
+  background: var(--accent-soft); color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.35;
+}
+.save-fail a { color: var(--accent-text); text-underline-offset: 2px; }
 
 /* ---------- buttons, fields, chips ---------- */
 .btn {

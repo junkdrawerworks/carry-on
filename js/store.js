@@ -8,9 +8,13 @@ const DEVICE = 'carry-on.device'; // this device only: hide packed, folded bags,
 function text(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function parse(s) { try { return JSON.parse(s); } catch { return null; } }
 const get = k => parse(text(k));
+// Saves, giving back what went wrong (null when nothing did).
 function put(k, v) {
-  try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; } catch { return false; }
+  try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return null; } catch (e) { return e || new Error('not saved'); }
 }
+// Why a save failed: 'full' when the browser says there's no room (QuotaExceededError, which older Firefox and Safari
+// name or number differently), 'blocked' for anything else (a SecurityError, say, when the browser keeps no site data).
+const why = e => (e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e?.code === 22 || e?.code === 1014 ? 'full' : 'blocked');
 
 // This device's own settings, keeping only what's well formed, so junk left in storage can't stop the page. mode is
 // which way each trip was shown, Going or Coming home ('go', 'back'), and modeOn the day each was picked: a pick
@@ -24,21 +28,41 @@ let device = readDevice();
 let last = text(KEY); // what this tab last read from storage or wrote there
 let doc = M.cleanDoc(parse(last));
 const listeners = [];
+// While saving here fails: why ('full' or 'blocked') and since when, until a save goes through. Meanwhile the changes
+// are only in this page, in doc.
+let failing = null;
+const fail = e => { failing = { why: why(e), since: failing?.since ?? Date.now() }; };
 
-function reload() { device = readDevice(); last = text(KEY); doc = M.cleanDoc(parse(last)); }
+// While saving fails, what's read (another tab's save, a sync landing) is merged with what's on screen rather than
+// taking its place, so the changes that couldn't be saved stay.
+function reload() {
+  device = readDevice();
+  last = text(KEY);
+  const read = M.cleanDoc(parse(last));
+  doc = failing ? M.mergeDocs(read, doc) : read;
+}
 // If something else saved since this tab last looked (a tab that missed the news, or a page brought back from the
 // browser's memory), a change goes onto that, so it can't put back what was there before.
 function fresh() { if (text(KEY) !== last) reload(); }
 
 function write(next) {
   doc = next;
-  const out = M.canon(doc), ok = put(KEY, out);
-  if (ok) last = out;
-  listeners.forEach(f => f(ok ? 'saved' : 'full'));
+  const out = M.canon(doc), err = put(KEY, out);
+  if (err) fail(err);
+  else { last = out; failing = null; }
+  listeners.forEach(f => f(err ? failing.why : 'saved'));
 }
 
 export const store = {
   get doc() { return doc; },
+  // { why: 'full' or 'blocked', since: when saving first failed } while it fails, or null.
+  get failing() { return failing; },
+  // Whether this browser lets anything be kept, tried before there's anything to save: a failure counts as failing.
+  check() {
+    const err = put(KEY + '.check', '1');
+    if (err) fail(err); else try { localStorage.removeItem(KEY + '.check'); } catch { /* it was only a check */ }
+    return failing;
+  },
   onSave(f) { listeners.push(f); },
   // Picks up what another tab or a sync wrote.
   reload,
@@ -100,7 +124,8 @@ export const store = {
     return n;
   },
   erase() {
-    try { localStorage.removeItem(KEY); localStorage.removeItem(DEVICE); } catch { /* already gone */ }
+    // Erased, nothing is left unsaved.
+    try { localStorage.removeItem(KEY); localStorage.removeItem(DEVICE); failing = null; } catch { /* already gone */ }
     device = readDevice();
     last = text(KEY);
     doc = M.blankDoc();

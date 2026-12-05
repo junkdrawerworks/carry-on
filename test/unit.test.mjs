@@ -1715,6 +1715,59 @@ test('a tab that missed another tab’s save reads it before saving over it', ()
   }
 });
 
+test('a save that fails says why and since when, and what can’t be saved stays on screen', () => {
+  const mem = new Map();
+  let refuse = null;
+  globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => { if (refuse) throw refuse; mem.set(k, String(v)); }, removeItem: k => mem.delete(k) };
+  const saved = () => M.cleanDoc(JSON.parse(mem.get('carry-on')));
+  try {
+    store.erase();
+    store.apply(() => starter());
+    assert.equal(store.failing, null);
+    // Full: the change stays in the page, and it says so.
+    refuse = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const t0 = Date.now();
+    store.apply(d => M.removeBag(d, 's-electronics'));
+    assert.equal(store.failing?.why, 'full');
+    assert.ok(store.failing.since >= t0 && store.failing.since <= Date.now());
+    assert.ok(M.gone(store.doc.bags['s-electronics']) && !M.gone(saved().bags['s-electronics']), 'deleted here, not in storage');
+    const since = store.failing.since;
+    later();
+    store.apply(d => M.putItem(d, { id: 'i-mine', name: 'My own thing', bag: 's-daybag' }));
+    assert.equal(store.failing.since, since, 'since the first failure');
+    // Another tab saves meanwhile (or a sync lands): what it saved is added to what's here, which stays.
+    mem.set('carry-on', M.canon(M.setPref(saved(), 'laundry', 3)));
+    store.reload();
+    assert.ok(M.gone(store.doc.bags['s-electronics']) && store.doc.items['i-mine'], 'what couldn’t be saved stays');
+    assert.equal(M.pref(store.doc, 'laundry'), 3, 'and the other tab’s change is here');
+    // Anything else that stops a save: blocked.
+    refuse = new DOMException('The operation is insecure.', 'SecurityError');
+    store.apply(d => M.setPref(d, 'units', 'C'));
+    assert.deepEqual(store.failing, { why: 'blocked', since });
+    // A save that goes through saves it all, and it's no longer failing.
+    refuse = null;
+    store.apply(d => M.putItem(d, { id: 'i-more', name: 'Another', bag: 's-daybag' }));
+    assert.equal(store.failing, null);
+    const d = saved();
+    assert.ok(M.gone(d.bags['s-electronics']) && d.items['i-mine'] && d.items['i-more']);
+    assert.deepEqual([M.pref(d, 'laundry'), M.pref(d, 'units')], [3, 'C']);
+    // Not failing, what's read takes the place of what's here, as before.
+    mem.set('carry-on', M.canon(M.blankDoc()));
+    store.reload();
+    assert.equal(M.bags(store.doc).length, 0);
+    // A check before there's anything to save: a browser that keeps nothing says so; one that does leaves nothing.
+    refuse = new DOMException('The operation is insecure.', 'SecurityError');
+    assert.equal(store.check()?.why, 'blocked');
+    refuse = null;
+    store.erase();
+    assert.equal(store.check(), null);
+    assert.deepEqual([...mem.keys()], []);
+  } finally {
+    delete globalThis.localStorage;
+    store.erase();
+  }
+});
+
 test('replacing and adding lists', () => {
   const doc = starter();
   const mine = parsePaste('Bags:\n- Camera\nToiletries bag:\n- Toothbrush\n- Retainer');
