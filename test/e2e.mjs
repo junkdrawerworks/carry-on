@@ -3491,6 +3491,73 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Undo from the keyboard =================
+// On a computer, Ctrl+Z presses the Undo showing, and a screen reader hears that it can, after something done with a
+// key. Reached with Tab instead (it's past the rest of the page), Undo puts the focus back where it was, not at the
+// foot of the page. In a text box, Ctrl+Z undoes the typing, as always.
+{
+  const { ctx, page } = await phone({ desk: true });
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.evaluate(() => {
+    window.said = [];
+    for (const id of ['said', 'sheetSaid']) new MutationObserver(() => { const t = document.getElementById(id).textContent; if (t) window.said.push(t); }).observe(document.getElementById(id), { childList: true, characterData: true, subtree: true });
+  });
+  const focusedName = () => page.evaluate(() => document.activeElement.closest('li.row')?.querySelector('.name')?.textContent || document.activeElement.textContent.trim());
+  const leaveOff = async name => {
+    await row(page, name).locator('.more').focus();
+    await page.keyboard.press('Enter');
+    await until(() => sheetOpen(page), 'the sheet');
+    await page.locator('.sheet button', { hasText: 'Leave it off this trip' }).focus();
+    await page.keyboard.press('Enter');
+    await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+    await page.locator('#toast button').waitFor();
+  };
+  await leaveOff('Laptop and charger');
+  assert.equal(await row(page, 'Laptop and charger').count(), 0, 'off this trip');
+  const on = await focusedName();
+  assert.equal(on, 'Watch charger', 'the focus on the next thing');
+  assert.equal(await page.locator('#toast button').getAttribute('aria-keyshortcuts'), 'Control+Z Meta+Z');
+  assert.equal(await page.locator('#toast button').getAttribute('title'), 'Undo (Ctrl+Z)');
+  await until(() => page.evaluate(() => window.said.includes('Laptop and charger is off this trip. Control Z undoes it.')), 'the live region to say Ctrl+Z undoes it', 2000);
+  // At once, with no wait: the moment Undo ignores taps for is for a tap meant for the list.
+  await page.keyboard.press('Control+z');
+  assert.equal(await row(page, 'Laptop and charger').count(), 1, 'Ctrl+Z puts it back');
+  assert.equal(await page.locator('#toast').isHidden(), true, 'and the toast goes');
+  assert.equal(await focusedName(), on, 'the focus where it was');
+  // By Tab to Undo, past the rest of the page, and Enter: the focus goes back to the row it was on.
+  await leaveOff('Laptop and charger');
+  await wait(500);
+  let tabs = 0;
+  while (!(await page.evaluate(() => document.activeElement.closest('#toast'))) && tabs < 300) { await page.keyboard.press('Tab'); tabs++; }
+  assert.ok(tabs < 300, 'Tab reaches Undo');
+  await page.keyboard.press('Enter');
+  assert.equal(await row(page, 'Laptop and charger').count(), 1, 'Undo puts it back');
+  assert.equal(await focusedName(), 'Watch charger', 'the focus back on the row, not Add to my calendar');
+  // Ctrl+Z in the item editor's Name box undoes the typing, and leaves the toast and what it would undo alone.
+  await leaveOff('Laptop and charger');
+  await more(page, 'Watch charger');
+  await page.click('.sheet >> text=Change it in my list');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) === 'WATCH CHARGER', 'the item editor');
+  const name = page.locator('.sheet input[type=text] >> nth=0');
+  await name.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' and band');
+  assert.equal(await name.inputValue(), 'Watch charger and band');
+  await page.keyboard.press('Control+z');
+  assert.equal(await name.inputValue(), 'Watch charger', 'the typing undone');
+  assert.equal(await page.locator('#toast').isHidden(), false, 'the toast still there');
+  assert.equal(await row(page, 'Laptop and charger').count(), 0, 'still off this trip');
+  await closeSheet(page);
+  // After a tap, nothing new is said.
+  await page.locator('#toast button').click();
+  await row(page, 'Phone charger').locator('.more').click();
+  await until(() => sheetOpen(page), 'the sheet');
+  await page.click('.sheet >> text=Leave it off this trip');
+  await until(() => page.evaluate(() => window.said.at(-1) === 'Phone charger is off this trip.'), 'the toast alone after a click', 2000);
+  await ctx.close();
+}
+
 // ================= On a phone: sheets hold still =================
 {
   const { ctx, page } = await phone({ mobile: true });

@@ -55,11 +55,24 @@ function iconCopy(v) {
 let toastT = null, sayT = null, toastLeft = 0, toastEnd = 0, paused = false;
 // The last toast's action and when it came, for toastKeep, and a toast waiting for one with an Undo to go (toastNext).
 let last = { action: undefined, at: 0 }, next = '';
+// What the Undo showing does, for Ctrl+Z (⌘Z on a Mac): from the keyboard, Undo is otherwise past the rest of the
+// page, and the toast goes in eight seconds. Whether the last thing done was with a key or a pointer, so a screen
+// reader using the keyboard hears that it can.
+let undoNow = null, byKeys = false;
+const mac = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 const lives = () => ['said', 'sheetSaid'].map(id => document.getElementById(id));
 function hideToast() {
   document.getElementById('toast').hidden = true;
+  undoNow = null;
   for (const live of lives()) live.textContent = '';
   if (next) toast(next);
+}
+// Into the live region (the sheet's, while one is open), emptied first and filled a moment later so it's heard as new.
+function speak(msg) {
+  const [page, inSheet] = lives(), live = document.getElementById('sheet').open ? inSheet : page;
+  page.textContent = inSheet.textContent = '';
+  clearTimeout(sayT);
+  sayT = setTimeout(() => { live.textContent = msg; }, 50);
 }
 function hideIn(ms) {
   clearTimeout(toastT);
@@ -74,7 +87,10 @@ function pause(on) {
 export function toast(msg, action) {
   last = { action, at: Date.now() };
   next = '';
+  undoNow = null;
   const el = document.getElementById('toast');
+  // The control on the page the keyboard was on as it came, which Undo puts the focus back on.
+  const had = document.activeElement, from = had && onPage(had) ? had.dataset.key : '';
   placeToast();
   // Something being typed on the page (My list's add box keeps the focus for the next thing) is just above a phone's
   // keyboard, where the toast would cover it, so the toast goes under the top bar.
@@ -84,27 +100,39 @@ export function toast(msg, action) {
   const bar = document.querySelector('.bar');
   el.style.top = top && bar ? `${Math.round(bar.getBoundingClientRect().bottom) + 8}px` : '';
   el.replaceChildren(h('span', {}, msg));
+  const undo = action?.label === 'Undo';
   if (action) {
     const shown = Date.now();
-    // Undo ignores taps for its first moment, so a second tap meant for the list can't land on it.
-    el.append(h('button', { type: 'button', onclick: () => {
-      if (Date.now() - shown < 400) return;
+    const run = () => {
       paused = false;
       hideToast();
       action.run();
-      // From the keyboard, back to the place on the page the focus was at last.
+      // From the keyboard, back to where the focus was as the toast came (Tab took it on past the rest of the page to
+      // reach Undo), or else to the place on the page it was at last.
       const a = document.activeElement;
-      if (!a || a === document.body || !a.isConnected || el.contains(a)) byKey(document, place)?.focus({ preventScroll: true });
-    } }, action.label));
+      if (!a || a === document.body || !a.isConnected || el.contains(a)) (byKey(document, from) || byKey(document, place))?.focus({ preventScroll: true });
+    };
+    // Undo ignores taps for its first moment, so a second tap meant for the list can't land on it.
+    el.append(h('button', { type: 'button', 'aria-keyshortcuts': undo ? 'Control+Z Meta+Z' : null, title: undo ? `Undo (${mac ? '⌘Z' : 'Ctrl+Z'})` : null, onclick: () => { if (Date.now() - shown >= 400) run(); } }, action.label));
+    if (undo) undoNow = run;
   }
   el.hidden = false;
   paused = false;
   hideIn(action ? 8000 : Math.min(8000, Math.max(3000, String(msg).length * 60)));
-  const [page, inSheet] = lives(), live = document.getElementById('sheet').open ? inSheet : page;
-  page.textContent = inSheet.textContent = '';
-  clearTimeout(sayT);
-  sayT = setTimeout(() => { live.textContent = msg; }, 50);
+  speak(undo && byKeys ? `${msg} ${mac ? 'Command' : 'Control'} Z undoes it.` : msg);
 }
+
+// Ctrl+Z (⌘Z) presses the Undo showing, unless something's being typed, where it undoes the typing as usual.
+document.addEventListener('keydown', e => {
+  byKeys = true;
+  const z = e.key?.length === 1 && /[a-z]/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ';
+  if (!undoNow || !z || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.isComposing || document.getElementById('toast').hidden) return;
+  const a = document.activeElement;
+  if (a?.isContentEditable || a?.matches?.('textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="color"], [type="file"])')) return;
+  e.preventDefault();
+  undoNow();
+}, true);
+document.addEventListener('pointerdown', () => { byKeys = false; }, true);
 
 // A toast that would take an Undo away waits until it goes (its time is up, or Undo is tapped), unless something
 // else is said first: what an edit changed on a trip's list waits for "Socks needs more now… Undo".
