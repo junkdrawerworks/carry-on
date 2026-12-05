@@ -1755,6 +1755,61 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= A whole bag packed last =================
+// Pack it last on a bag in My list, or for one trip from its ⋯: the whole bag comes after the others, "Dog bag · last
+// out the door", and counts toward the morning.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.click('text=Add a bag or a list of jobs');
+  await page.fill('#sheet input[type=text] >> nth=0', 'Dog bag');
+  await page.locator('#sheet .icon-pick button', { hasText: '🐶' }).click();
+  assert.equal(await page.locator('#sheet .last-pick').isHidden(), false);
+  await page.locator('#sheet select').selectOption('leave');
+  assert.equal(await page.locator('#sheet .last-pick').isHidden(), true, 'not for a list of jobs');
+  await page.locator('#sheet select').selectOption('bag');
+  await page.check('#sheet .last-pick input');
+  await page.click('#sheet >> text=Add it');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  await drawn(page);
+  const dogBag = page.locator('.bag.edit', { has: page.locator('h2', { hasText: /^Dog bag$/i }) });
+  assert.equal(await dogBag.locator('.bag-note').innerText(), '🚪 Packed last, after the other bags');
+  for (const name of ['Leash', 'Food and water bowls']) {
+    await dogBag.locator('.add-row input').fill(name);
+    await dogBag.locator('.add-row input').press('Enter');
+    await drawn(page);
+  }
+  // On a trip: after the other bags and Add something, before the house jobs, saying so.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Chicago', from: 3, to: 5, by: 'Driving' });
+  const order = await page.evaluate(() => [...document.querySelectorAll('.trip-list > .bag, .trip-list > .add-extra')].map(el => el.matches('.add-extra') ? '+' : el.querySelector('h2').textContent));
+  assert.deepEqual(order.slice(-3), ['+', 'Dog bag · last out the door', 'Leaving the house'], order.join(' | '));
+  assert.equal(await page.locator('.jump .chip').nth(-2).getAttribute('aria-label'), 'Dog bag, 0 of 2 packed', 'in the row of bags, in its place');
+  // Every other bag packed: the evening says the dog bag is for the morning.
+  await page.evaluate(() => {
+    const { store, M, R, render } = window.carryOn, id = location.hash.split('/')[2], p = R.plan(store.doc, store.doc.trips[id], 'go');
+    store.apply(d => M.markAll(d, id, p.groups.filter(g => !g.last).flatMap(g => g.rows).map(r => r.key).filter(k => k !== 'p:s-toiletries-toothbrush'), 1));
+    render();
+  });
+  await tickRow(page, 'Toothbrush');
+  assert.match(await page.locator('#toast span').innerText(), /^All packed but \d+ for the morning: the Dog bag and \d+ jobs in Leaving the house\.$/);
+  assert.match(await page.locator('.progress p').innerText(), /^All packed but \d+ for the morning$/);
+  // With the rest this trip, from its ⋯: in its place, and the bags aren't all packed now. Undo puts it back last.
+  await page.locator('.bag', { has: page.locator('h2', { hasText: 'Dog bag' }) }).locator('.bag-head .icon-btn').click();
+  assert.match(await page.locator('#sheet .stack + p').innerText(), /Packed last, it comes after the other bags, for the morning\.$/);
+  await page.click('#sheet >> text=Pack it with the rest this trip');
+  assert.equal(await page.locator('#toast span').innerText(), 'The Dog bag is packed with the rest.');
+  await drawn(page);
+  assert.equal(await page.locator('.bag h2', { hasText: 'Dog bag' }).innerText(), 'DOG BAG');
+  assert.match(await page.locator('.progress p').innerText(), /^\d+ of \d+ packed$/);
+  await toastUndo(page);
+  await drawn(page);
+  assert.equal(await page.locator('.bag h2', { hasText: 'Dog bag' }).innerText(), 'DOG BAG · last out the door');
+  await fits(page, 'a trip with a bag packed last');
+  await ctx.close();
+}
+
 // ================= Add it to my list keeps the thing on the trip =================
 // Something just for this trip, put on My list for every trip, stays on the trip it came from wherever it is: in a bag
 // the trip no longer brings, or under Not in a bag once its bag is deleted from My list, which stays deleted.

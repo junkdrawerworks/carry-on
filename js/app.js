@@ -481,10 +481,12 @@ const goingGroups = p => [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks];
 const packedWords = (p, mode) => (!p.total ? ['Nothing on it yet', ''] : p.done === p.total ? [mode === 'go' ? 'All packed' : 'All back in the bags', '']
   : p.morning ? ['All packed', ` but ${p.morning} for the morning`] : [`${p.done} of ${p.total}`, mode === 'go' ? ' packed' : ' back in the bags']);
 
-// What's left for the morning, once the bags are packed: the last things out the door by name, then the jobs.
-// "Glasses or contacts, Phone charger and 6 jobs in Leaving the house"; with more than one list of jobs, "6 house jobs".
+// What's left for the morning, once the bags are packed: a whole bag packed last, the last things out the door by
+// name, then the jobs. "the Dog bag, Phone charger and 6 jobs in Leaving the house"; with more than one list of jobs,
+// "6 house jobs".
 function morningWords(p) {
-  const last = (p.last?.rows || []).filter(r => !r.done).map(r => r.name);
+  const bagsLeft = p.groups.filter(g => g.last && g.rows.some(r => !r.done)).map(g => theBag(g.bag));
+  const last = [...bagsLeft, ...(p.last?.rows || []).filter(r => !r.done).map(r => r.name)];
   const lists = p.tasks.map(g => [g.bag, g.rows.filter(r => !r.done).length]).filter(([, n]) => n);
   const jobs = lists.reduce((n, [, k]) => n + k, 0);
   const names = last.length > 3 ? [...last.slice(0, 3), jobs ? plural(last.length - 3, 'more thing', 'more things') : `${last.length - 3} more`] : last;
@@ -866,9 +868,11 @@ function tripView(t) {
     // The list itself, which prints in two columns.
     h('div', { class: 'trip-list' },
       mode === 'back' && !oneLine ? jobs : null,
-      oneLine ? null : p.groups.map(g => bagCard(t, g, mode, hide, c.why)),
+      oneLine ? null : p.groups.filter(g => !g.last).map(g => bagCard(t, g, mode, hide, c.why)),
       M.bags(doc()).some(b => b.kind === 'bag') ? h('button', { type: 'button', class: 'btn add-extra', 'data-key': 'add-extra', onclick: () => extraSheet(t, null, { home: mode === 'back' }) }, h('span', { html: ICONS.plus }), mode === 'go' ? 'Add something for this trip' : 'Add something to bring home') : null,
-      // Going, what's still in use the night before, to pack on the way out, then the jobs before leaving the house.
+      // Going, what's still in use the night before, to pack on the way out: a whole bag packed last, then the last
+      // things out the door; then the jobs before leaving the house.
+      oneLine ? null : p.groups.filter(g => g.last).map(g => bagCard(t, g, mode, hide, c.why)),
       p.last && !oneLine ? bagCard(t, p.last, mode, hide, c.why) : null,
       mode === 'go' && !oneLine ? jobs : null,
       p.buy.length ? buyThere(t, p.buy) : null,
@@ -1126,9 +1130,8 @@ const countWords = (done, total, mode, jobs) => `${done} of ${total} ${jobs ? 'd
 // morning, which tripView says.
 function tickWords(t, bagId, mode, jobs, ticked) {
   const trip = doc().trips[t.id], p = trip && R.plan(doc(), trip, mode);
-  if (!p || (ticked && p.total && p.done === p.total) || (ticked && p.morning && !jobs && bagId !== R.LAST.id)) return '';
-  const g = (mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).find(x => x.bag.id === bagId);
-  if (!g) return '';
+  const g = p && (mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).find(x => x.bag.id === bagId);
+  if (!g || (ticked && p.total && p.done === p.total) || (ticked && p.morning && !jobs && bagId !== R.LAST.id && !g.last)) return '';
   const b = g.bag, n = g.rows.filter(r => r.done).length, of = g.rows.length, going = mode === 'go';
   if (jobs) return n === of ? `${b.name} is done.` : `${b.name}: ${n} of ${of} done`;
   if (b.id === R.LAST.id || b.id === '_loose') return n === of ? `${b.name}: all ${of} ${going ? 'packed' : 'back in'}.` : `${b.name}: ${countWords(n, of, mode)}`;
@@ -1149,7 +1152,8 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
   const forWhat = (b.when || []).map(k => R.condInfo(doc(), k)?.name).filter(Boolean);
   const head = h('header', { class: 'bag-head' },
     h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
-    h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
+    // A whole bag packed last says so: "Dog bag · last out the door".
+    h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name, g.last ? h('span', { class: 'bag-last' }, ' · last out the door') : null),
     // What follows the name goes to a second line together (css .bag-end), when the name would be squeezed.
     h('span', { class: 'bag-end' },
       // A bag that comes only for an occasion shows its picture, said in words: "Work bag, for Work".
@@ -1432,6 +1436,14 @@ function bagSheet(t, g, mode) {
       } },
         all ? 'Untick everything in it' : b.kind === 'bag' ? (mode === 'go' ? 'It’s all packed already' : 'It’s all back in') : 'They’re all done already'),
       b.kind === 'bag' && mode === 'go' ? h('button', { type: 'button', class: 'btn', onclick: () => { close(); extraSheet(t, b.id); } }, 'Add something to this bag') : null,
+      // The whole bag last this trip, or with the rest: picked for this trip, unless it's what My list says anyway.
+      b.kind === 'bag' && mode === 'go' ? h('button', { type: 'button', class: 'btn', onclick: () => {
+        close();
+        const lastNow = R.bagLast(doc(), t, b.id), byList = !!doc().bags[b.id]?.last?.v, was = t.marks?.['l:' + b.id]?.v ?? null;
+        apply(d => M.mark(d, t.id, 'l:' + b.id, !lastNow === byList ? null : !lastNow));
+        toast(lastNow ? `${cap(theBag(b))} is packed with the rest.` : `${cap(theBag(b))} waits for the morning, after the other bags.`,
+          { label: 'Undo', run: () => apply(d => M.mark(d, t.id, 'l:' + b.id, was)) });
+      } }, R.bagLast(doc(), t, b.id) ? 'Pack it with the rest this trip' : 'Pack it last this trip') : null,
       h('button', { type: 'button', class: 'btn', onclick: () => {
         close();
         const was = t.marks?.['x:' + b.id]?.v;
@@ -1440,7 +1452,7 @@ function bagSheet(t, g, mode) {
       } }, b.kind === 'bag' ? 'Leave this bag off this trip' : 'Skip these jobs this trip'),
       h('button', { type: 'button', class: 'btn', onclick: () => { close(); bagEditor(b, { trip: t.id }); } }, 'Change it in My list')),
     h('p', { class: 'muted small' }, b.kind === 'bag'
-      ? 'Left off, it waits under “Left off this trip” in case you change your mind. Its things stay on your list for other trips.'
+      ? `Left off, it waits under “Left off this trip” in case you change your mind. Its things stay on your list for other trips.${mode === 'go' ? ' Packed last, it comes after the other bags, for the morning.' : ''}`
       : 'Skipped, they wait under “Left off this trip” and stay on your list for other trips.'),
   ]);
 }
@@ -2007,6 +2019,7 @@ function listBag(b) {
       h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
       h('button', { type: 'button', class: 'btn small', 'data-key': 'bagmore:' + b.id, onclick: () => bagEditor(b), 'aria-label': `Change ${b.name}` }, 'Change')),
     condChips(b) ? h('p', { class: 'bag-note' }, condChips(b)) : null,
+    b.last?.v && b.kind === 'bag' ? h('p', { class: 'bag-note' }, h('span', { 'aria-hidden': 'true' }, R.LAST.icon), ' Packed last, after the other bags') : null,
     b.note ? h('p', { class: 'bag-note' }, b.note) : null,
     its.length ? null : h('p', { class: 'muted small pad bag-empty' }, b.kind === 'bag' ? 'Nothing in it yet.' : 'No jobs in it yet.'),
     its.length ? h('ul', { class: 'rows' }, its.map(x => h('li', { class: 'row' },
@@ -2169,7 +2182,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
   const isNew = !b;
   watchFrom(trip);
   const when = new Set(b?.when || []), unless = new Set(b?.unless || []);
-  let name, kind, note, iconPick = b?.icon || '';
+  let name, kind, note, last, iconPick = b?.icon || '';
   // A new bag or list of jobs, or one now under another heading, saved in My list: where it went, once the sheet has
   // closed and put the focus back on what opened it.
   let landed = null;
@@ -2182,13 +2195,18 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       return btn;
     }));
     const whenBox = h('div', {}, condPicker(when));
+    // The whole bag packed last, for a bag of things to pack, not jobs.
+    const lastPick = h('label', { class: 'check last-pick', hidden: (b?.kind || 'bag') !== 'bag' }, last = h('input', { type: 'checkbox', checked: !!b?.last?.v }),
+      h('span', {}, 'Pack it last', h('small', { class: 'muted' }, 'The whole bag, after the others, for what’s in use till you go: the dog’s bowls and leash, a child’s things.')));
     const save = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
       const id = b?.id || M.newId('b');
       if (!then && !trip && (isNew || kind.value !== b.kind)) landed = { id, said: isNew ? `${n} is in.` : `${n} is under “${kindHead(kind.value)}” now.` };
       if (!then) close();
-      apply(d => M.putBag(d, { id, name: n, kind: kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless] }));
+      // Saved only when it changes, so a bag that never had it still has none.
+      const lastNow = kind.value === 'bag' && last.checked !== !!b?.last?.v ? { last: last.checked } : {};
+      apply(d => M.putBag(d, { id, name: n, kind: kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless], ...lastNow }));
       if (trip) sayChange({ now: true });
       then?.(id);
     };
@@ -2196,6 +2214,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       h('label', { class: 'field' }, h('span', {}, 'Name'), name = h('input', { type: 'text', value: b?.name || '', maxlength: 60, autofocus: isNew, autocomplete: 'off', placeholder: NEW.bag[1] })),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Icon'), icons),
       h('label', { class: 'field' }, h('span', {}, 'It holds'), kind = h('select', { onchange: () => {
+        lastPick.hidden = kind.value !== 'bag';
         if (!isNew) return;
         const [title, example] = NEW[kind.value];
         document.getElementById('sheetTitle').textContent = title;
@@ -2209,6 +2228,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
         h('summary', {}, 'Bring it only when the trip calls for…'), whenBox),
       h('details', { class: 'unless', open: unless.size > 0 },
         h('summary', {}, 'Leave it home when…'), condPicker(unless)),
+      lastPick,
       h('div', { class: 'sheet-actions' },
         moved, nudge,
         isNew ? null : confirmBtn('Delete', deleteAsk(b), () => {

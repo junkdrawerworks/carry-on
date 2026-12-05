@@ -292,12 +292,14 @@ export function whyNot(doc, rule, res) {
 // A thing goes in the bag it's in this trip: its own, or the one it was moved to ('b:ID'). It comes along when
 // either of those does, so moving it out of a bag that's left off brings it.
 // Going, a thing packed last (My list's Pack it last, or 'l:ID' for this trip) waits in a group of its own, the last
-// things out the door, rather than in its bag, which counts without it. One to buy there ('x:ID' 'buy', or by My list's
+// things out the door, rather than in its bag, which counts without it. A whole bag packed last (My list's Pack it last
+// on a bag, or 'l:BAGID' for this trip) comes after the other bags, its group marked last, and counts toward the
+// morning as the last things out the door do; a thing in it packed last stays in it. One to buy there ('x:ID' 'buy', or by My list's
 // Buy it there when… on a trip that calls for one of its conditions, unless 'x:ID' 'pack' packs it this trip) is on a
 // list of its own, which doesn't count as packing; coming home it isn't listed, unless it was packed after all (ticked
 // since it was marked to buy: packedSince). Buy it there when… is only for a thing that would be on the list: one the
 // trip doesn't call for (sunscreen on a cold long stay) waits under Left off, as ever.
-// Returns { groups: [{ bag, rows }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
+// Returns { groups: [{ bag, rows, last? (the whole bag packed last, after the others) }], last: { bag: LAST, rows } or null, tasks: [{ bag, rows }], left: [{ item, why,
 //   skipped }] (things, then jobs), leftBags: [{ bag, why, skipped, count, more }], buy: [{ id, name, bag (the bag it
 //   would go in), got (ticked as got: gotBuy), extra?, rule? (the conditions of Buy it there when… the trip calls for)
 //   }] (going), done, total, morning, cond }
@@ -315,6 +317,11 @@ export const LAST = { id: '_last', name: 'Last thing out the door', icon: '🚪'
 export const packedLast = (doc, trip, id) => {
   const v = trip.marks?.['l:' + id]?.v;
   return typeof v === 'boolean' ? v : !!(Object.hasOwn(doc.items, id) && doc.items[id].last?.v);
+};
+// Whether a whole bag is packed last on this trip: as picked for this trip ('l:BAGID'), or else as My list says.
+export const bagLast = (doc, trip, id) => {
+  const v = trip.marks?.['l:' + id]?.v;
+  return typeof v === 'boolean' ? v : !!(Object.hasOwn(doc.bags, id) && doc.bags[id].last?.v);
 };
 // Whether a thing to buy there was ticked since it was marked to buy (on another phone, say), so it was packed after
 // all. A tick from before is stale: Buy it there unticks it now, but a trip saved before that can still hold one.
@@ -344,8 +351,10 @@ export function plan(doc, trip, mode = 'go') {
   const groups = new Map(), tasks = [], left = [], leftBags = [], last = [], buy = [];
   const groupOf = bag => { if (!groups.has(bag.id)) groups.set(bag.id, { bag, rows: [] }); return groups.get(bag.id); };
   const going = mode === 'go';
-  // Going, a row packed last goes in its own group, saying which bag it goes in.
-  const put = (bag, row) => { if (going && packedLast(doc, trip, row.id)) last.push({ ...row, last: true, goes: bag }); else groupOf(bag).rows.push(row); };
+  // Going, a whole bag packed last, and a row packed last, which goes in its own group, saying which bag it goes in,
+  // unless its bag is packed last anyway.
+  const lastBag = bag => going && bag.kind === 'bag' && bagLast(doc, trip, bag.id);
+  const put = (bag, row) => { if (going && !lastBag(bag) && packedLast(doc, trip, row.id)) last.push({ ...row, last: true, goes: bag }); else groupOf(bag).rows.push(row); };
   const fallback = { id: '_loose', name: 'Not in a bag', icon: '🧳', kind: 'bag', when: [], unless: [], order: 1e9 };
   const bagFor = id => allBags.find(b => b.id === id && b.kind === 'bag');
   // The conditions of My list's Buy it there when… this trip calls for, for a thing that would be on its list.
@@ -417,7 +426,7 @@ export function plan(doc, trip, mode = 'go') {
     }
     if (rows.length) tasks.push({ bag: b, rows });
   }
-  const list = [...groups.values()].filter(g => g.rows.length).sort((a, b) => a.bag.order - b.bag.order);
+  const list = [...groups.values()].filter(g => g.rows.length).map(g => (lastBag(g.bag) ? { ...g, last: true } : g)).sort((a, b) => !!a.last - !!b.last || a.bag.order - b.bag.order);
   // The last things out the door in the order of their bags, each bag's in its own order.
   const lastGroup = last.length ? { bag: LAST, rows: last.sort((a, b) => a.goes.order - b.goes.order) } : null;
   const all = [...list, ...(lastGroup ? [lastGroup] : []), ...tasks].flatMap(g => g.rows);
@@ -427,7 +436,7 @@ export function plan(doc, trip, mode = 'go') {
     for (const r of all) { const n = r.done && shortOf(trip, r, t0); if (n) { r.done = false; r.short = n; } }
   }
   if (mode === 'back') for (const r of all) r.gone = marks[r.key]?.v === 2;
-  const inBags = list.flatMap(g => g.rows), later = [...last, ...tasks.flatMap(g => g.rows)].filter(r => !r.done).length;
+  const inBags = list.filter(g => !g.last).flatMap(g => g.rows), later = [...last, ...list.filter(g => g.last).flatMap(g => g.rows), ...tasks.flatMap(g => g.rows)].filter(r => !r.done).length;
   return {
     groups: list, last: lastGroup, tasks, left: mode === 'go' ? [...left, ...leftJobs] : leftJobs, leftBags, buy, cond,
     done: all.filter(r => r.done).length, total: all.length,
@@ -480,7 +489,7 @@ export function toListDoc(doc, tripId, extraId, { nid, bag, guess = {}, under = 
 // [{ name, rows: [{ name, qty, daily, every, done, note }] }]
 export function textGroups(doc, trip, mode = 'go') {
   const p = plan(doc, trip, mode), plugs = p.cond.plugs.split(' · ')[0].replace(/\u00a0/g, ' ');
-  const bags = p.groups.map(g => ({ bag: g.bag, rows: [...g.rows] }));
+  const bags = p.groups.map(g => ({ bag: g.bag, rows: [...g.rows], last: !!g.last }));
   // Each in its place in My list's order, something just for this trip after.
   const at = r => (Object.hasOwn(doc.items, r.id) ? doc.items[r.id].order : Infinity);
   for (const r of p.last?.rows || []) {

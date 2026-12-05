@@ -1,10 +1,11 @@
 // The packing list, the trips, and how two copies of them merge. No page code, so the tests run it in Node.
 //
 // The list:
-//   bag   { id, name, icon, kind, order, when, unless, note, t, del? }
+//   bag   { id, name, icon, kind, order, when, unless, note, t, del?, last? }
 //           kind 'bag' holds things to pack; 'leave' holds jobs before leaving the house; 'back' jobs before
 //           leaving the hotel. when/unless are condition keys (rules.js): the bag comes along only when one of
-//           `when` applies (or always, when it's empty) and none of `unless` does.
+//           `when` applies (or always, when it's empty) and none of `unless` does. last: the whole bag packed last,
+//           after the others, for the morning (a dog's bag, in use till the door): { v, t }, as a thing's is.
 //   item  { id, name, bag, order, when, unless, qty, per, note, t, del?, last? }
 //           per 'day': qty for each day of the trip (one, two or three), up to the laundry limit's days; otherwise
 //           qty of it. A copy of Carry On from before two or three a day reads per 'day' as one a day.
@@ -112,10 +113,10 @@ function rec(x, id, fields) {
 export function cleanBag(x, id = x?.id) {
   const name = str(x?.name, 60);
   if (!name) return null;
-  return rec(x, id, {
+  return withOwn(rec(x, id, {
     name, icon: str(x.icon, 8) || '🧳', kind: KINDS.includes(x.kind) ? x.kind : 'bag',
     order: numOk(x.order, -1e9, 1e9) ?? 0, when: keys(x.when), unless: keys(x.unless), note: str(x.note, 140),
-  });
+  }), x, BAG_OWN);
 }
 
 // Packed last, every day: { v, t } as saved, or true or false as a list or a change gives it, which takes the record's
@@ -129,7 +130,7 @@ const cleanFlag = (v, t) => (typeof v === 'boolean' ? { v, t } : v && typeof v =
 const cleanBuy = (v, t) => (Array.isArray(v) ? { v: keys(v), t } : v && typeof v === 'object' && Array.isArray(v.v) ? { v: keys(v.v), t: tOk(v.t) } : null);
 const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []] };
 const OWN_KEYS = Object.keys(OWN);
-const ITEM_OWN = ['last', 'every', 'buy'];
+const ITEM_OWN = ['last', 'every', 'buy'], BAG_OWN = ['last'];
 // The condition keys of Buy it there when…, as saved or as a list has them.
 export const buyKeys = x => (Array.isArray(x?.buy) ? x.buy : x?.buy?.v) || [];
 // Buy it there when… with each key as f gives it, as saved or as a list has it.
@@ -740,7 +741,7 @@ export function setPref(doc, k, v) {
 
 function listDoc(list, t) {
   const doc = { ...blankDoc(), bags: {}, items: {}, tags: {} };
-  (list.bags || []).forEach((b, i) => { const x = cleanBag({ ...b, order: i, t }, b.id); if (x) doc.bags[x.id] = x; });
+  (list.bags || []).forEach((b, i) => { const x = cleanBag({ ...b, ...plainOwn(b), order: i, t }, b.id); if (x) doc.bags[x.id] = x; });
   const counts = {};
   (list.items || []).forEach(it => {
     if (!doc.bags[it.bag]) return;
@@ -925,7 +926,7 @@ export function addList(doc, list) {
     let bag = bags(next).find(x => bagKey(x.name) === bagKey(b.name) && x.kind === b.kind)?.id;
     const its = Object.values(fresh.items).filter(x => x.bag === b.id).sort(byOrder);
     // tie() first: it can bring an occasion in, which changes next.
-    const make = () => { const x = tie(b); bag = free('bags', b.id, 'b'); next = putBag(next, { ...x, id: bag, order: undefined }); };
+    const make = () => { const x = tie(b); bag = free('bags', b.id, 'b'); next = putBag(next, { ...x, ...plainOwn(b), id: bag, order: undefined }); };
     for (const it of its) {
       if (onList(it, b.kind)) continue;
       if (!bag) make();
@@ -958,7 +959,7 @@ export function listOf(doc) {
   const named = new Set([...bs, ...its].flatMap(x => [...x.when, ...x.unless, ...buyKeys(x)]));
   const own = g => !gone(g) && (!DEFAULT_TAGS.some(d => d.id === g.id) || g.t > 0);
   return {
-    bags: bs.map(b => pick(b, ['id', 'name', 'icon', 'kind', 'when', 'unless', 'note'])),
+    bags: bs.map(b => ({ ...pick(b, ['id', 'name', 'icon', 'kind', 'when', 'unless', 'note']), ...listOwn(b) })),
     items: its.map(x => ({ ...pick(x, ['id', 'name', 'bag', 'when', 'unless', 'qty', 'per', 'note']), ...listOwn(x) })),
     tags: [...tags(doc), ...Object.values(doc.tags).filter(gone).sort(byOrder)].filter(g => own(g) || named.has(g.id)).map(g => pick(g, ['id', 'name', 'icon'])),
   };

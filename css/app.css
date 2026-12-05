@@ -406,6 +406,8 @@ main > h1 + .card { margin-top: 14px; }
 .bag-head h2 { flex: 1 1 min(6em, 100% - 2.5em); min-width: 0; font-size: 20px; overflow-wrap: break-word; }
 .bag-head > h2 + * { margin-left: auto; }
 .bag-end { display: flex; align-items: center; gap: inherit; }
+/* A whole bag packed last: "Dog bag · last out the door", the words in the body's type. */
+.bag-last { font: 600 14px var(--body); text-transform: none; letter-spacing: normal; color: var(--muted); }
 .bag-cond { font-size: 15px; }
 .count { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .count.all { color: var(--ok); }

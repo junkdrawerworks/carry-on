@@ -1592,6 +1592,70 @@ test('a thing packed last waits with the last things out the door, and its bag c
   assert.ok(grown(doc, M.putTrip(doc, { id: 't1', end: add(T, 6) }), 't1').includes('p:s-clothes-socks'));
 });
 
+test('a whole bag packed last comes after the others and counts toward the morning, and an older copy keeps it', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  doc = M.putBag(doc, { id: 'dog', name: 'Dog bag', icon: '🐶', last: true });
+  doc = M.putItem(M.putItem(doc, { id: 'bowls', name: 'Food and water bowls', bag: 'dog' }), { id: 'leash', name: 'Leash', bag: 'dog', last: true });
+  doc = M.putItem(doc, { id: 's-electronics-phone-charger', last: true });
+  assert.deepEqual(doc.bags.dog.last, { v: true, t: doc.bags.dog.t });
+  doc = trip(doc, { place: { name: 'Denver', cc: 'US' } });
+  let p = plan(doc, doc.trips.t1);
+  // After the other bags, marked last, with its own things in it, the leash too; the charger is a last thing as ever.
+  assert.deepEqual(p.groups.map(g => [g.bag.name, !!g.last]).at(-1), ['Dog bag', true]);
+  assert.ok(p.groups.slice(0, -1).every(g => !g.last));
+  assert.deepEqual(names(p, 'Dog bag'), ['Food and water bowls', 'Leash']);
+  assert.deepEqual(p.last.rows.map(r => r.name), ['Phone charger']);
+  // Every other bag packed: the dog bag, the charger and the house jobs are for the morning.
+  doc = M.markAll(doc, 't1', p.groups.filter(g => !g.last).flatMap(g => g.rows).map(r => r.key), 1);
+  p = plan(doc, doc.trips.t1);
+  const jobs = p.tasks.flatMap(g => g.rows).length;
+  assert.equal(p.morning, 2 + 1 + jobs);
+  doc = M.mark(doc, 't1', 'p:bowls', 1);
+  assert.equal(plan(doc, doc.trips.t1).morning, 1 + 1 + jobs);
+  // With the rest this trip, though My list says last: in its place, and not for the morning.
+  const rest = M.mark(doc, 't1', 'l:dog', false);
+  p = plan(rest, rest.trips.t1);
+  assert.equal(p.groups.find(g => g.bag.id === 'dog').last, undefined);
+  assert.deepEqual(p.last.rows.map(r => r.name), ['Phone charger', 'Leash'], 'the leash is a last thing again');
+  assert.equal(p.morning, 2 + jobs, 'the bowls are packed: the leash, the charger and the jobs are left');
+  // Last this trip, though My list doesn't say so.
+  const day = M.mark(doc, 't1', 'l:s-daybag', true);
+  assert.deepEqual(plan(day, day.trips.t1).groups.filter(g => g.last).map(g => g.bag.name), ['Day bag', 'Dog bag'], 'in My list’s order');
+  // Coming home, it's a bag like the others.
+  const back = plan(doc, doc.trips.t1, 'back');
+  assert.ok(back.groups.every(g => !g.last));
+  // A copy of Carry On from before it reads the bag without it, and saves it so: it stays.
+  const older = x => JSON.parse(JSON.stringify(x), function (k, v) { return k === 'last' && this.kind ? undefined : v; });
+  assert.equal('last' in older(doc).bags.dog, false);
+  for (const [what, change] of [['saved as it was', x => x], ['a new name', x => M.putBag(x, { id: 'dog', name: 'Kona’s bag' })]]) {
+    later();
+    const b = change(older(doc));
+    for (const first of [false, true]) {
+      for (const m of [M.mergeDocs(doc, b, { first }), M.mergeDocs(b, doc, { first })]) {
+        assert.equal(m.bags.dog.last?.v, true, what);
+        assert.equal(m.bags.dog.name, b.bags.dog.name, what);
+        assert.equal(M.mergeDocs(m, older(m)).bags.dog.last?.v, true, what);
+      }
+    }
+  }
+  later();
+  const off = M.putBag(doc, { id: 'dog', last: false });
+  for (const m of [M.mergeDocs(doc, off), M.mergeDocs(off, doc)]) assert.equal(m.bags.dog.last.v, false);
+  assert.equal(M.putBag(doc, { id: 'dog', note: 'x' }).bags.dog.last.v, true, 'changing something else keeps it');
+  // It goes with a list: a link, adding, using it instead, and Undo.
+  const list = M.listOf(doc);
+  assert.equal(list.bags.find(b => b.id === 'dog').last, true);
+  assert.equal('last' in list.bags.find(b => b.id === 's-clothes'), false);
+  const sent = cleanList(JSON.parse(JSON.stringify(list)));
+  assert.equal(sent.bags.find(b => b.id === 'dog').last, true);
+  assert.equal(M.bags(M.addList(M.blankDoc(), sent)).find(b => b.name === 'Dog bag').last.v, true);
+  later();
+  const used = M.replaceList(doc, { ...sent, bags: sent.bags.map(({ last, ...b }) => b) });
+  assert.equal(used.bags.dog.last.v, false, 'a list without it, used instead');
+  later();
+  assert.equal(M.undoReplace(used, doc, used).bags.dog.last.v, true);
+});
+
 test('packed last saves, merges, and survives a copy of Carry On from before it', () => {
   // A thing saved before reads back, and saves, exactly as it was; junk reads as nothing.
   const saved = { id: 'i1', name: 'Charger', bag: 'b1', order: 0, when: [], unless: [], qty: 1, per: '', note: '', t: 5 };
@@ -3552,7 +3616,7 @@ function fuzz(seed, steps) {
     if (!bagsL.length && chance(0.5)) op = 'start';
     switch (op) {
       case 'start': if (!bagsL.length) next = M.startWith(doc, starterList()); break;
-      case 'bag': { const [name, kind] = pick(FUZZ_BAGS); next = M.putBag(doc, { id: id('b'), name, kind, icon: '🧳', ...(kind === 'bag' ? rule() : {}) }); break; }
+      case 'bag': { const [name, kind] = pick(FUZZ_BAGS); next = M.putBag(doc, { id: id('b'), name, kind, icon: '🧳', ...(kind === 'bag' ? rule() : {}), ...(kind === 'bag' && chance(0.15) ? { last: true } : {}) }); break; }
       case 'delBag': if (bagsL.length) { const b = pick(bagsL); ph.undo.push(['bag', b.id, M.items(doc, b.id).map(x => x.id)]); next = M.removeBag(doc, b.id); } break;
       case 'delThing': if (itemsL.length) { const x = pick(itemsL); ph.undo.push(['item', x.id]); next = M.removeItem(doc, x.id); } break;
       case 'delTag': if (tagsL.length) { const g = pick(tagsL); ph.undo.push(['tag', g.id]); next = M.removeTag(doc, g.id); } break;
@@ -3576,7 +3640,7 @@ function fuzz(seed, steps) {
         else if (what < 0.65) { const x = pick(rows); next = !x.done && mode === 'go' && chance(0.6) ? tick(doc, t.id, x) : M.mark(doc, t.id, x.key, mode === 'back' && chance(0.15) ? 2 : x.done ? 0 : 1); }
         else if (what < 0.8 && bagsL.length) next = M.mark(doc, t.id, 'x:' + (chance(0.7) && itemsL.length ? pick(itemsL) : pick(bagsL)).id, pick(['skip', 'add', 0]));
         else if (what < 0.9 && packing.length) next = M.mark(doc, t.id, 'b:' + pick(rows).id, pick(packing).id);
-        else next = M.mark(doc, t.id, 'l:' + pick(rows).id, pick([true, false, null]));
+        else next = M.mark(doc, t.id, 'l:' + (chance(0.3) && packing.length ? pick(packing) : pick(rows)).id, pick([true, false, null]));
       } break;
       case 'cond': if (t) { const k = pick(['abroad', 'plug', 'hot', 'cold', 'rain', WASH, ...tagsL.map(g => g.id)]); next = k === WASH ? counting(doc, d => M.setCond(d, t.id, k, pick([true, false, null]))) : M.setCond(doc, t.id, k, pick([true, false, null])); } break;
       case 'extra': if (t && packing.length) { const eid = id('e'); next = M.putExtra(doc, t.id, { id: eid, name: pick(FUZZ_THINGS), bag: pick(packing).id }); if (chance(0.3)) next = M.mark(next, t.id, 'p:' + eid, 1); } break;
