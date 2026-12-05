@@ -3471,6 +3471,50 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Bring my list from Google Drive, with no list there =================
+// A phone signing in to a Google account whose Drive has no Carry On list: the card asks for the account the list is
+// saved in, and once Drive is on and has been looked in, it says there's no list there yet, and how to start one.
+// With Drive on, the first screen and My list no longer offer to bring one, and say where a new list goes.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  assert.equal(await page.locator('.welcome p.small').last().innerText(), 'No account. Your list stays on this phone unless you turn on Google Drive.');
+  await page.click('text=Bring my list from Google Drive');
+  await page.waitForSelector('.card.drive [data-a="on"]');
+  assert.match(await page.locator('.card.drive p').first().innerText(), /^Sign in with the Google account your Carry On list is saved in\. /);
+  assert.equal(await page.locator('.card.drive .btn').innerText(), 'Save to Google Drive');
+  await page.click('text=Save to Google Drive');
+  const none = 'There’s no Carry On list in mark@gmail.com’s Drive yet. Start with the starter list or paste yours, and it’s saved there as you go.';
+  await until(async () => (await page.locator('#toast span').innerText()) === none, 'the toast saying there’s no list there');
+  assert.equal(await page.evaluate(() => location.hash), '#/settings', 'still on Settings');
+  // Start a list: the first screen.
+  assert.equal(await page.locator('#toast button').innerText(), 'Start a list');
+  await wait(500);
+  await page.click('#toast button');
+  await page.waitForSelector('.welcome');
+  assert.equal(await page.locator('.choices .btn', { hasText: 'Bring my list' }).count(), 0, 'no Bring with Drive on');
+  const where = 'Saving to Google Drive (mark@gmail.com). The list you start goes there too.';
+  assert.ok((await page.locator('.welcome p.small').allInnerTexts()).includes(where));
+  assert.ok(!(await page.locator('.welcome').innerText()).includes('unless you turn on Google Drive'));
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.choices');
+  assert.equal(await page.locator('.choices .btn', { hasText: 'Bring my list' }).count(), 0, 'nor on My list');
+  assert.equal(await page.locator('main p.small').last().innerText(), where);
+  // The list started goes to Drive.
+  await page.click('text=Start with a starter list');
+  await until(() => Object.values(JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync')?.body || '{"bags":{}}').bags).length > 5, 'the list in Drive');
+  await ctx.close();
+}
+{
+  // From the top bar's Settings, with nothing brought, the card reads as it always has.
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  await page.goto(base + '#/settings');
+  await page.waitForSelector('.card.drive [data-a="on"]');
+  assert.match(await page.locator('.card.drive p').first().innerText(), /^Keep your list and trips in your own Google Drive/);
+  await ctx.close();
+}
+
 // ================= Two phones, one Google Drive =================
 {
   const g = fakeGoogle();

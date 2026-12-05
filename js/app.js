@@ -223,6 +223,23 @@ function applyCounting(fn) {
 
 // Set by the first screen's Bring my list from Google Drive: Settings opens at its Google Drive card, once.
 let toDrive = false;
+// Bring also waits for Drive to be turned on: if its first sync then ends with still no list here, that Drive had
+// none, so it says so, and how to start one. (Checked once a list that did come has been read in, just after.)
+let bringing = false;
+function bring() {
+  toDrive = true;
+  if (bringing) return;
+  bringing = true;
+  drive.watch(s => {
+    if (!drive.isOn() || s !== 'ok') return;
+    bringing = false;
+    queueMicrotask(() => {
+      if (M.hasList(doc())) return;
+      toast(`There’s no Carry On list in ${drive.email() ? drive.email() + '’s' : 'that'} Drive yet. Start with the starter list or paste yours, and it’s saved there as you go.`, { label: 'Start a list', run: () => go('#/') });
+    });
+    return false;
+  });
+}
 
 function welcome() {
   // A browser that keeps nothing for sites says so before anyone starts a list (the line under the top bar).
@@ -234,7 +251,7 @@ function welcome() {
     startChoices(),
     h('p', { class: 'small muted' }, 'Pasting works with a list copied from Google Keep, Notes or a document. Put each bag’s things under its name.'),
     // Where there's no Google Drive (the one-file copy, say), it isn't mentioned.
-    h('p', { class: 'small muted' }, `No account. Your list stays on this phone${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
+    drive.isOn() ? savingTo() : h('p', { class: 'small muted' }, `No account. Your list stays on this phone${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
     h('h2', { class: 'kicker how-head' }, 'How it works'),
     h('ul', { class: 'how' },
       h('li', {}, h('b', {}, 'Sorted by bag. '), 'Pack the liquids bag, then the day bag, then the clothes.'),
@@ -244,6 +261,9 @@ function welcome() {
       h('li', {}, h('b', {}, 'Coming home too. '), 'A second pass makes sure nothing stays behind at the hotel.')),
     yourTrips());
 }
+
+// With Google Drive on, where a new list goes. (Bringing one from Drive isn't offered then: there's none there yet.)
+const savingTo = () => h('p', { class: 'small muted' }, `Saving to Google Drive (${drive.email() || 'your Google account'}). The list you start goes there too.`);
 
 // The ways to start a list: on the first screen, and on My list before there is one (here), where starting one
 // stays, showing it. A pasted list or one from Google Drive goes to My list either way.
@@ -261,7 +281,7 @@ function startChoices({ here = false } = {}) {
       go('#/');
     } }, 'Start with a starter list'),
     h('button', { type: 'button', class: 'btn big', onclick: () => pasteSheet() }, 'Paste my own list'),
-    drive.ready ? h('a', { class: 'btn big', href: '#/settings', onclick: () => { toDrive = true; } }, 'Bring my list from Google Drive') : null);
+    drive.ready && !drive.isOn() ? h('a', { class: 'btn big', href: '#/settings', onclick: bring }, 'Bring my list from Google Drive') : null);
 }
 
 // My list before there's a list (the top bar's My list on a new phone): what it is, and the ways to start it.
@@ -271,6 +291,7 @@ function noListView() {
     h('div', { class: 'page-head' }, h('h1', {}, 'My list')),
     h('p', { class: 'lede muted' }, 'Nothing in it yet.'),
     startChoices({ here: true }),
+    drive.isOn() ? savingTo() : null,
   ];
 }
 
@@ -2030,7 +2051,7 @@ function settingsView() {
   const atDrive = toDrive;
   toDrive = false;
   queueMicrotask(() => {
-    drive.card(driveHost);
+    drive.card(driveHost, { bring: atDrive && !drive.isOn() });
     // From the first screen: to the Drive card, under the top bar, with its button ready to tap. The card draws
     // again when Google's sign-in has loaded, button and all, so the focus goes to the new one, until it's
     // somewhere else or the screen has gone.

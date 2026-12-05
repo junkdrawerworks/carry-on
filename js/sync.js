@@ -51,7 +51,7 @@ const sweep = () => { for (const w of [...watchers]) { let on = false; try { on 
 function setStatus(s, n = '') {
   status = s; note = n;
   sweep();
-  for (const w of [...watchers]) { try { if (w.f() === false) unwatch(w); } catch { unwatch(w); } }
+  for (const w of [...watchers]) { try { if (w.f(status) === false) unwatch(w); } catch { unwatch(w); } }
 }
 
 async function api(method, path, body, type, t = tok) {
@@ -272,8 +272,8 @@ function chip(btn) {
   });
 }
 
-// The settings card: turn it on, see where it's saving, sync now, or stop.
-function card(host) {
+// The settings card: turn it on, see where it's saving, sync now, or stop. bring: opened to bring a list from Drive.
+function card(host, { bring = false } = {}) {
   if (!host) return;
   if (!CLIENT_ID) { host.hidden = true; return; }
   loadGis();
@@ -294,7 +294,7 @@ function card(host) {
         <div class="row"><button class="btn" type="button" data-a="now"${status === 'busy' ? ' disabled' : ''}>Sync now</button>
         <button class="btn quiet" type="button" data-a="off">${armed ? 'Tap again to stop' : 'Stop saving on this device'}</button></div>`
       : `<h2>Save across devices</h2>
-        <p>Keep your list and trips in your own Google Drive and they’ll be the same on every phone and computer where you turn this on, ticks included. They go in a “Carry On” folder, and the junkdrawer.works projects can’t see anything else in your Drive. <a href="https://junkdrawer.works/privacy.html">Privacy</a></p>
+        <p>${bring ? 'Sign in with the Google account your Carry On list is saved in. Carry On looks in its own “Carry On” folder there' : 'Keep your list and trips in your own Google Drive and they’ll be the same on every phone and computer where you turn this on, ticks included. They go in a “Carry On” folder'}, and the junkdrawer.works projects can’t see anything else in your Drive. <a href="https://junkdrawer.works/privacy.html">Privacy</a></p>
         ${note ? `<p class="err">${esc(note)}</p>` : ''}
         <div class="row"><button class="btn primary" type="button" data-a="on">Save to Google Drive</button></div>`;
     host.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => {
@@ -307,7 +307,7 @@ function card(host) {
   }
   watch(draw, () => host.isConnected);
 }
-function watch(f, alive = () => true) { sweep(); watchers.push({ f, alive }); f(); }
+function watch(f, alive = () => true) { sweep(); watchers.push({ f, alive }); f(status); }
 
 // The page saved something: send it along shortly.
 function changed() {
@@ -319,9 +319,11 @@ function changed() {
 export const drive = {
   ready: !!CLIENT_ID,
   isOn: () => !!CLIENT_ID && st.on,
+  email: () => (CLIENT_ID && st.on ? st.email : ''), // the Google account it saves to
   chip, card, changed, now, stop,
   onUpdate(f) { ups.push(f); }, // synced data landed in localStorage
-  // Drive turned on or off, or synced. Watching stops once alive() is false (the bit of page has gone), or when f returns
+  // Drive turned on or off, syncing or synced: f(status), status being 'off', 'busy', 'ok' (a sync has ended well),
+  // 'offline', 'tap' or 'error'. Watching stops once alive() is false (the bit of page has gone), or when f returns
   // false.
   watch(f, alive) { if (CLIENT_ID) watch(f, alive); },
   watchers: () => watchers.length, // for the tests
