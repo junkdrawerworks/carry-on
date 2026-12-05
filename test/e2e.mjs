@@ -1092,6 +1092,87 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Deleted lately: bring back what went after the Undo has gone =================
+// What was deleted in the last 30 days waits at the foot of My list (a bag with what went with it, a thing, an
+// occasion) and of Trips (a trip), folded till it's opened, each to bring back as it was once the message's Undo has
+// gone, as a reload takes it.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7, on: ['Swimming'] });
+  await tickRow(page, 'Toothpaste');
+  await tickRow(page, 'Wallet');
+  const tripAt = page.url(), packed = await page.locator('.progress p').innerText();
+  assert.ok((await rowsText(page)).includes('Swimsuit'));
+  // The trip, Snacks, the Toiletries bag and Swimming deleted, and the page reloaded: no Undo now.
+  await page.click('[title="Edit this trip"]');
+  await confirmTwice(page.locator('.danger-zone .btn'), 'Tap again to delete it');
+  await until(async () => (await page.locator('main h1').innerText()) === 'TRIPS', 'Trips after Delete');
+  assert.equal(await page.locator('.lately').count(), 1, 'Deleted lately on Trips');
+  await page.goto(base + '#/list');
+  await page.locator('.edit-row', { hasText: 'Snacks' }).click();
+  await page.click('.sheet .btn.danger-quiet');
+  await until(async () => !(await sheetOpen(page)), 'Snacks deleted');
+  const toiletries = (await page.locator('.bag.edit[data-bag="s-toiletries"] .name').allInnerTexts()).length;
+  await page.click('[aria-label="Change Toiletries bag"]');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'), `Delete it and ${toiletries} things in it?`);
+  await until(async () => !(await sheetOpen(page)), 'the bag deleted');
+  await page.click('[data-key="occ:swim"]');
+  await confirmTwice(page.locator('.sheet .btn.danger-quiet'));
+  await until(async () => !(await sheetOpen(page)), 'Swimming deleted');
+  await page.reload();
+  await page.waitForSelector('.bag.edit');
+  // At the foot of My list, folded, newest first once opened.
+  const head = page.locator('.lately .left-head');
+  assert.match(await head.innerText(), /^Deleted lately \(3\)/i);
+  assert.equal(await head.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.lately .under-head').innerText(), 'Deleted in the last 30 days. Each comes back as it was, a bag with what went with it.');
+  assert.equal(await page.locator('.lately .row').count(), 0, 'folded');
+  await head.click();
+  const rows = () => page.locator('.lately .row .what').allInnerTexts();
+  assert.deepEqual((await rows()).map(x => x.replace(/\s*\n\s*/g, ' | ')), [
+    '🏊 Swimming | An occasion · deleted today',
+    `🪥 Toiletries bag | A bag, with ${toiletries} things · deleted today`,
+    'Snacks | In the Day bag · deleted today',
+  ]);
+  await fits(page, 'My list with Deleted lately open');
+  // The bag, with everything that went with it.
+  await page.click('.lately [aria-label="Bring it back, Toiletries bag"]');
+  assert.equal(await page.locator('#toast span').innerText(), `Toiletries bag is back, with ${toiletries} things.`);
+  assert.equal((await page.locator('.bag.edit[data-bag="s-toiletries"] .name').allInnerTexts()).length, toiletries);
+  // The occasion: the Swimsuit comes for it again, rather than staying home saying "(deleted)".
+  await page.click('.lately [aria-label="Bring it back, Swimming"]');
+  assert.equal(await page.locator('#toast span').innerText(), 'Swimming is back.');
+  assert.ok((await page.locator('.chips.pick .chip').allInnerTexts()).some(x => /Swimming$/.test(x)));
+  assert.doesNotMatch(await page.locator('.edit-row', { hasText: 'Swimsuit' }).innerText(), /deleted/);
+  // The thing, which the toast's Undo deletes again.
+  await page.click('.lately [aria-label="Bring it back, Snacks"]');
+  assert.equal(await page.locator('#toast span').innerText(), 'Snacks is back, in the Day bag.');
+  assert.ok((await page.locator('.bag.edit[data-bag="s-daybag"] .name').allInnerTexts()).includes('Snacks'));
+  assert.equal(await page.locator('.lately').count(), 0, 'nothing left in Deleted lately');
+  await toastUndo(page);
+  assert.ok(!(await page.locator('.bag.edit[data-bag="s-daybag"] .name').allInnerTexts()).includes('Snacks'), 'Undo');
+  assert.match(await head.innerText(), /^Deleted lately \(1\)/i);
+  // The trip, at the foot of Trips, ticks and all.
+  await page.goto(base + '#/');
+  await page.waitForSelector('main h1');
+  assert.equal(await page.locator('.tag-card:not(.blank)').count(), 0);
+  assert.equal(await page.locator('.lately .under-head').innerText(), 'Deleted in the last 30 days. Each comes back as it was, ticks and all.');
+  await page.locator('.lately .left-head').click();
+  assert.match((await rows())[0], /^Lisbon\s*\n\s*\w+ \d+ – .+ · deleted today$/);
+  await page.click('.lately [aria-label="Bring it back, Lisbon"]');
+  assert.equal(await page.locator('#toast span').innerText(), 'Lisbon is back.');
+  assert.equal(await page.locator('.tag-card:not(.blank)').count(), 1, 'on Trips again');
+  await page.goto(tripAt);
+  await page.waitForSelector('.pass h1');
+  // (Snacks stays deleted, so there's one thing fewer on it.)
+  assert.match(packed, /^2 of \d+ packed/);
+  assert.match(await page.locator('.progress p').innerText(), /^2 of \d+ packed/, 'with its ticks');
+  for (const n of ['Toothpaste', 'Wallet']) assert.equal(await row(page, n).locator('.tick').getAttribute('aria-checked'), 'true', n);
+  assert.ok((await rowsText(page)).includes('Swimsuit'), 'and what comes for Swimming');
+  await ctx.close();
+}
+
 // ================= Back to Trips or My list goes back to where it was =================
 // Back (a phone's swipe or button) to Trips or My list puts it back where it was scrolled to; opening Trips from the
 // logo, or My list from the top bar, starts at the top.

@@ -301,6 +301,26 @@ export const extras = trip => Object.values(trip.extras || {}).filter(x => !gone
 // A trip's stops after its first place, whatever their nights (rules.js legs() says which count).
 export const stops = trip => Object.values(trip.stops || {}).filter(x => !gone(x));
 export const hasList = doc => bags(doc).length > 0;
+// What was deleted in the last RECENT (30 days), newest first, to bring back as it was (Deleted lately in the page):
+// trips; bags and lists of jobs, each with the things deleted with it (in it, and deleted in the same moment or after);
+// things in a bag that's there; and occasions. Not one with a namesake there again (Sunscreen added back since, in the
+// same bag), nor what a first merge dropped as untouched starter things (deleted as at 1, long ago).
+//   [{ kind: 'trip', 'bag', 'item' or 'tag', x: the record, at: when it was deleted, items: for a bag, its things }]
+export function deletedLately(doc, now = Date.now()) {
+  const recent = x => gone(x) && x.del > now - RECENT, h = held(doc), out = [];
+  const liveBags = bags(doc), there = new Set(liveBags.map(b => b.id)), liveItems = items(doc), liveTags = tags(doc);
+  for (const x of Object.values(doc.trips)) if (recent(x)) out.push({ kind: 'trip', x, at: x.del });
+  for (const x of Object.values(doc.bags)) {
+    if (!recent(x) || h.has(x.id) || liveBags.some(b => b.kind === x.kind && sameName(b.name, x.name))) continue;
+    const its = Object.values(doc.items).filter(i => i.bag === x.id && gone(i) && i.del >= x.del - 2000).sort(byOrder);
+    out.push({ kind: 'bag', x, at: x.del, items: its });
+  }
+  for (const x of Object.values(doc.items)) {
+    if (recent(x) && there.has(x.bag) && !liveItems.some(i => i.bag === x.bag && sameName(i.name, x.name))) out.push({ kind: 'item', x, at: x.del });
+  }
+  for (const x of Object.values(doc.tags)) if (recent(x) && !liveTags.some(g => sameName(g.name, x.name))) out.push({ kind: 'tag', x, at: x.del });
+  return out.sort((a, b) => b.at - a.at || a.kind.localeCompare(b.kind) || a.x.id.localeCompare(b.x.id));
+}
 export const pref = (doc, k, fallback) => doc.prefs[k]?.v ?? fallback;
 
 // ---------- merging ----------

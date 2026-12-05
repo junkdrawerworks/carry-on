@@ -194,7 +194,7 @@ function around(el) {
   if (!el) return [];
   const step = list => { const i = list.indexOf(el); return i < 0 ? [] : [...list.slice(i + 1), ...list.slice(0, i).reverse()].map(x => x.dataset.key); };
   const box = el.closest('.bag, .left');
-  const own = !box ? [] : box.dataset.bag ? ['fold:' + box.dataset.bag, 'done:' + box.dataset.bag, 'bagmore:' + box.dataset.bag, 'all-bags'] : ['left'];
+  const own = !box ? [] : box.dataset.bag ? ['fold:' + box.dataset.bag, 'done:' + box.dataset.bag, 'bagmore:' + box.dataset.bag, 'all-bags'] : [box.querySelector('.left-head')?.dataset.key || 'left'];
   return [...(box ? step([...box.querySelectorAll('.rows [data-key]')]) : []), ...own, ...step([...main.querySelectorAll('[data-key]')])];
 }
 function focusFirst(keys) {
@@ -425,6 +425,7 @@ function homeView() {
       h('ul', {}, past.map(t => h('li', {},
         h('a', { href: `#/trip/${t.id}` }, h('b', {}, title(t)), h('span', { class: 'muted' }, D.span(t.start, t.end, t0.slice(0, 4)))),
         h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'))))) : null,
+    lately(M.deletedLately(doc()).filter(d => d.kind === 'trip'), 'deleted:trips', 'Deleted in the last 30 days. Each comes back as it was, ticks and all.'),
   ];
 }
 
@@ -1862,7 +1863,47 @@ function listView() {
       h('div', { class: 'stack' },
         h('button', { type: 'button', class: 'btn', 'data-key': 'share', onclick: shareSheet }, 'Send my list as a link'),
         h('button', { type: 'button', class: 'btn', 'data-key': 'paste', onclick: () => pasteSheet() }, 'Paste a list'))),
+    lately(M.deletedLately(doc()).filter(d => d.kind !== 'trip'), 'deleted:list', 'Deleted in the last 30 days. Each comes back as it was, a bag with what went with it.'),
   ];
+}
+
+// Deleted lately, at the foot of My list (bags and lists of jobs, things and occasions) and of Trips (trips): what went
+// in the last 30 days (model.js deletedLately), each to bring back as it was once the message's Undo has gone. Folded
+// till it's opened, as Left off this trip is, open or not on this device.
+function lately(list, key, under) {
+  if (!list.length) return null;
+  const open = store.isOpen(key), t0 = today();
+  // "today", "yesterday", "Nov 28"
+  const when = at => { const k = D.today(new Date(at)); return k === t0 ? 'today' : k === D.add(t0, -1) ? 'yesterday' : D.short(k); };
+  const row = d => {
+    const { kind, x } = d, jobs = kind === 'bag' && x.kind !== 'bag', n = d.items?.length || 0;
+    const name = kind === 'trip' ? title(x) : x.name;
+    const what = kind === 'trip' ? D.span(x.start, x.end, t0.slice(0, 4))
+      : kind === 'bag' ? `${jobs ? 'A list of jobs' : 'A bag'}${n ? `, with ${plural(n, jobs ? 'job' : 'thing')}` : ''}`
+        : kind === 'tag' ? 'An occasion' : `In ${theBag(doc().bags[x.bag])}`;
+    return h('li', { class: 'row left-row' },
+      h('div', { class: 'what' },
+        h('span', { class: 'name' }, kind === 'bag' || kind === 'tag' ? pic(x.icon, x.name) : name),
+        h('small', {}, `${what} · deleted ${when(d.at)}`)),
+      h('button', { type: 'button', class: 'btn small', 'data-key': 'back:' + x.id, 'aria-label': `Bring it back, ${name}`, onclick: () => bringBack(d) }, 'Bring it back'));
+  };
+  return h('section', { class: 'left lately' },
+    h('h2', { class: 'left-title' }, h('button', { type: 'button', class: 'left-head', 'data-key': key, 'aria-expanded': String(open), onclick: () => { store.setOpen(key, !store.isOpen(key)); render(); } },
+      `Deleted lately (${list.length})`,
+      h('span', { class: 'muted small', 'aria-hidden': 'true' }, open ? 'Hide' : 'Show'))),
+    h('p', { class: 'muted small under-head' }, under),
+    open ? h('ul', { class: 'rows' }, list.map(row)) : null);
+}
+// Brought back from Deleted lately, as it was: a bag with what went with it, an occasion with what comes for it
+// following it again. Undo deletes it again.
+function bringBack({ kind, x, items: its = [] }) {
+  const name = kind === 'trip' ? title(x) : x.name;
+  if (kind === 'trip') apply(d => M.restoreTrip(d, x.id));
+  else if (kind === 'bag') apply(d => M.restoreBag(d, x.id, its.map(i => i.id)));
+  else if (kind === 'item') apply(d => M.restoreItem(d, x.id));
+  else apply(d => M.restoreTag(d, x.id));
+  const said = kind === 'bag' && its.length ? `, with ${plural(its.length, x.kind === 'bag' ? 'thing' : 'job')}` : kind === 'item' ? `, in ${theBag(doc().bags[x.bag])}` : '';
+  toast(`${name} is back${said}.`, { label: 'Undo', run: () => apply(d => (kind === 'trip' ? M.removeTrip(d, x.id) : kind === 'bag' ? M.removeBag(d, x.id) : kind === 'item' ? M.removeItem(d, x.id) : M.removeTag(d, x.id))) });
 }
 
 // Under a heading for jobs with none, the starter list's checklist, to add as if typed: the hotel's is what Coming

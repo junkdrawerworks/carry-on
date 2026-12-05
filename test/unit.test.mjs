@@ -1640,6 +1640,38 @@ test('saving after a tick writes out only the trip ticked, not every trip and th
   assert.ok(mid(ticks) < mid(afresh) / 3, `a tick ${mid(ticks).toFixed(1)} ms, the whole list afresh ${mid(afresh).toFixed(1)} ms`);
 });
 
+test('deleted lately: trips, bags with what went with them, things and occasions from the last 30 days, newest first', () => {
+  let d = fullTrip();
+  const lately = x => M.deletedLately(x).map(e => `${e.kind} ${e.x.name || e.x.id}${e.items ? ` (${e.items.map(i => i.name).join(', ')})` : ''}`);
+  d = daysOn(-60e3, () => M.removeItem(d, 's-toiletries-floss')); // a minute before its bag went: deleted on its own
+  later();
+  d = M.removeBag(d, 's-toiletries');
+  later();
+  d = M.removeItem(d, 's-daybag-snacks');
+  later();
+  d = M.removeTag(d, 'swim');
+  later();
+  d = M.removeTrip(d, 't2');
+  const its = M.deletedLately(d).find(e => e.kind === 'bag').items.map(i => i.id);
+  assert.ok(its.length > 3 && !its.includes('s-toiletries-floss'), 'the bag’s things deleted with it, not before');
+  assert.deepEqual(lately(d).map(x => x.replace(/ \(.*\)/, '')), ['trip t2', 'tag Swimming', 'item Snacks', 'bag Toiletries bag']);
+  // Brought back: the bag with what went with it; then the Floss deleted before shows, its bag being there.
+  const back = M.restoreBag(d, 's-toiletries', its);
+  assert.deepEqual(lately(back).slice(-1), ['item Floss']);
+  assert.equal(M.items(back, 's-toiletries').length, its.length);
+  // An occasion brought back: what comes for it follows it again.
+  assert.ok(condInfo(M.restoreTag(d, 'swim'), 'swim'), 'Swimming is back');
+  // Not what has a namesake there again, nor what's over 30 days old, nor what a first merge dropped.
+  const again = M.putItem(d, { name: 'snacks', bag: 's-daybag' });
+  assert.ok(!lately(again).includes('item Snacks'), 'Snacks added back since');
+  assert.deepEqual(daysOn(31 * DAY, () => M.deletedLately(d)), [], 'after 30 days, nothing');
+  const joined = M.mergeDocs(starter(), M.replaceList(M.blankDoc(), parsePaste('Dog bag:\n- Leash')), { first: true });
+  assert.deepEqual(M.deletedLately(joined), [], 'starter things a list of your own took the place of');
+  // A held bag (a thing added to it on another phone) is there, so it isn't listed, but its other things are.
+  const held = M.mergeDocs(M.removeBag(starter(), 's-clothes'), M.putItem(starter(), { id: 'i-tie', name: 'Tie', bag: 's-clothes' }));
+  assert.ok(!lately(held).some(x => x.startsWith('bag')) && lately(held).includes('item Socks'));
+});
+
 test('packed last goes with a list: links, adding, using it instead, and Undo', async () => {
   let doc = M.putItem(starter(), { id: 's-electronics-phone-charger', last: true });
   const list = M.listOf(doc);
