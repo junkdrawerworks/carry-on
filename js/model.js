@@ -322,8 +322,9 @@ function followRenames(trip, bagMap, itemMap, tagMap) {
   return out;
 }
 
-// For telling whether two names are the same: case, spaces and punctuation don't count.
-const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\p{So}]+/gu, ' ').trim();
+// For telling whether two names are the same: case, spaces and punctuation don't count ("Kona’s bed" is "Kona's
+// bed", and "Phone charger." is "Phone charger").
+export const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\p{So}]+/gu, ' ').trim();
 export const sameName = (a, b) => norm(a) === norm(b);
 const untouched = x => x.t === 0;
 

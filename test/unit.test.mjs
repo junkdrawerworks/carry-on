@@ -1500,6 +1500,11 @@ test('going again: what was added just for the last trip, each once, in the bag 
   doc = M.putBag(doc, { id: 'b-boat', name: 'Boat bag' });
   doc = M.putExtra(doc, 't1', { id: 'e6', name: 'Life jacket', bag: 'b-boat' });
   doc = M.removeBag(doc, 'b-boat');
+  // Names as My list matches them, whatever the apostrophe or a full stop: an iPhone's curly ’ is a computer's '.
+  doc = M.putItem(doc, { id: 'kb', name: 'Kona’s bed', bag: 's-clothes' });
+  doc = M.putExtra(doc, 't1', { id: 'e7', name: "Kona's bed", bag: 's-clothes' });
+  doc = M.putExtra(doc, 't1', { id: 'e8', name: 'Phone charger.', bag: 's-electronics' });
+  doc = M.putExtra(doc, 't1', { id: 'e9', name: 'Kayak paddles.', bag: 's-daybag' });
   assert.deepEqual(lastAdded(doc, doc.trips.t1), [
     { id: 'e1', name: 'Kayak paddles', bag: 's-daybag' },
     { id: 'e2', name: 'Birthday present', bag: 's-daybag' },
