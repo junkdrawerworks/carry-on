@@ -231,13 +231,16 @@ export function conditions(doc, trip) {
     // estimate, how sunny they were.
     why.sun = w.forecast && w.uv >= LIMITS.uv ? `UV up to ${Math.round(w.uv)}${where(x => x.forecast && x.uv === w.uv)}`
       : w.tuv >= LIMITS.uv ? `UV about ${Math.round(w.tuv)}${where(x => x.tuv === w.tuv)} then` : sunny ? `Strong sun in ${sunny.name} then` : 'Strong sun then';
-    // Why not, in numbers rounded away from the limit, in the units shown: highs, UV and shares just under it down,
-    // lows just over it up, so a condition that's off never shows its own limit ("Highs up to 27°" for 27.6 °C, where
-    // Hot starts at 28 °C).
-    const away = (c, round) => `${round(u === 'C' ? c : toF(c))}°`;
-    no.hot = `Highs up to ${away(w.maxHi, Math.floor)}`;
-    no.cool = w.cold ? 'Cold instead' : `Lows ${away(w.minLo, Math.ceil)} and up`;
-    no.cold = `Lows ${away(w.minLo, Math.ceil)} and up`;
+    // Why not: highs and lows to the nearest degree in the units shown, as the days show them, but where that lands on
+    // the limit itself, just under or just over it, so a condition that's off never reads as on ("Highs just under 28°"
+    // for 27.6 °C, where Hot starts at 28 °C; "Lows just over 13°" for 13.3 °C, where cool is 13 °C or less). UV and the
+    // share of rainy days, which no day shows, round down instead (below).
+    const deg = c => (u === 'C' ? c : toF(c));
+    const highs = c => { const r = Math.round(deg(c)), lim = deg(LIMITS.hot); return r >= lim ? `just under ${Math.round(lim)}°` : `up to ${r}°`; };
+    const lows = (c, k) => { const r = Math.round(deg(c)), lim = deg(LIMITS[k]); return r <= lim ? `just over ${Math.round(lim)}°` : `${r}° and up`; };
+    no.hot = `Highs ${highs(w.maxHi)}`;
+    no.cool = w.cold ? 'Cold instead' : `Lows ${lows(w.minLo, 'cool')}`;
+    no.cold = `Lows ${lows(w.minLo, 'cold')}`;
     no.rain = w.forecast ? 'No rain forecast' : inTen(w.wet, Math.floor) ? `Rain on ${inTen(w.wet, Math.floor)}` : 'Hardly any rain then';
     no.snow = w.forecast ? 'No snow forecast' : inTen(w.sn) ? `Snow on ${inTen(w.sn)}` : 'Hardly any snow then';
     const fcUv = w.forecast && w.uv ? `UV up to ${Math.floor(w.uv)}` : '', tyUv = w.estimated ? `about ${Math.floor(w.tuv)}` : '';

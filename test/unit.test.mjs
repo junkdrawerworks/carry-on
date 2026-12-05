@@ -409,7 +409,7 @@ test('the conditions sheet says why the place or weather says no', () => {
   assert.equal(no([day('2026-11-02', 15, 8)], { name: 'Tokyo', cc: 'JP', country: 'Japan' }).plug, 'Two-pin plugs with blades the same width fit; others may need an adapter');
 });
 
-test('a condition that’s off never shows its own limit: its numbers round away from it, in the units shown', () => {
+test('a condition that’s off never shows its own limit: its numbers round as the days do, and say just under or over it at the limit', () => {
   const cond = (units, days) => {
     const d = trip(M.setPref(M.setPref(starter(), 'home', 'US'), 'units', units), { place: { name: 'Seattle', cc: 'US' }, start: days[0].d, end: days.at(-1).d, wx: { at: 1, days } });
     return conditions(d, d.trips.t1);
@@ -418,22 +418,30 @@ test('a condition that’s off never shows its own limit: its numbers round away
   const typ = (wet, uv) => [{ d: '2027-01-08', typ: 1, hi: 20, lo: 15, mm: 0, wet, sn: 0, rad: 10, uv }, { d: '2027-01-09', typ: 1, hi: 20, lo: 15, mm: 0, wet, sn: 0, rad: 10, uv }];
   const fromF = f => (f - 32) * 5 / 9;
   // Hot starts at 28 °C (82.4 °F), cool at 13 °C (55.4 °F), cold at 4 °C (39.2 °F), strong sun at UV 6, and typical
-  // rain at 3 days in 10.
-  for (const [units, hot, cool, cold] of [['C', ['27.6', '27'], ['13.3', '14'], ['4.3', '5']], ['F', ['27.6', '81'], ['13.3', '56'], ['4.3', '40']]]) {
+  // rain at 3 days in 10. A day shows its high and low to the nearest degree, and so does the reason, but where that
+  // would be the limit itself it says just under or just over it.
+  for (const [units, hot, cool, cold] of [['C', ['27.6', 'just under 28°'], ['13.3', 'just over 13°'], ['4.3', 'just over 4°']], ['F', ['27.6', 'up to 82°'], ['13.3', '56° and up'], ['4.3', '40° and up']]]) {
     let c = cond(units, fc(+hot[0], 16, 5.6));
-    assert.equal(c.auto.hot, false); assert.equal(c.no.hot, `Highs up to ${hot[1]}°`, `${units}: a high of ${hot[0]} °C`);
+    assert.equal(c.auto.hot, false); assert.equal(c.no.hot, `Highs ${hot[1]}`, `${units}: a high of ${hot[0]} °C`);
     assert.equal(c.auto.sun, false); assert.equal(c.no.sun, 'UV up to 5', `${units}: UV 5.6`);
     c = cond(units, fc(20, +cool[0]));
-    assert.equal(c.auto.cool, false); assert.equal(c.no.cool, `Lows ${cool[1]}° and up`, `${units}: a low of ${cool[0]} °C`);
+    assert.equal(c.auto.cool, false); assert.equal(c.no.cool, `Lows ${cool[1]}`, `${units}: a low of ${cool[0]} °C`);
     c = cond(units, fc(20, +cold[0]));
-    assert.equal(c.auto.cold, false); assert.equal(c.no.cold, `Lows ${cold[1]}° and up`, `${units}: a low of ${cold[0]} °C`);
+    assert.equal(c.auto.cold, false); assert.equal(c.no.cold, `Lows ${cold[1]}`, `${units}: a low of ${cold[0]} °C`);
     c = cond(units, typ(0.27, 5.6));
     assert.equal(c.auto.rain, false); assert.equal(c.no.rain, 'Rain on about 2 days in 10', `${units}: rain 0.27 of days`);
     assert.equal(c.auto.sun, false); assert.equal(c.no.sun, 'UV about 5 then', `${units}: an estimate of 5.6`);
   }
-  // A high of 82.2 °F is under Hot's 82.4 °F: 82° in °F, and 27° in °C.
+  // Away from the limit, the reason and the day say the same: 26.6 °C is 27° on the day.
+  assert.equal(cond('C', fc(26.6, 16)).no.hot, 'Highs up to 27°');
+  assert.equal(cond('C', fc(20, 13.6)).no.cool, 'Lows 14° and up');
+  // A high of 82.2 °F is under Hot's 82.4 °F: 82° in °F, which isn't over 82, and in °C it's 28°, the limit.
   assert.equal(cond('F', fc(fromF(82.2), 16)).no.hot, 'Highs up to 82°');
-  assert.equal(cond('C', fc(fromF(82.2), 16)).no.hot, 'Highs up to 27°');
+  assert.equal(cond('C', fc(fromF(82.2), 16)).no.hot, 'Highs just under 28°');
+  // Lows that show as 55 °F or 39 °F, the limits in °F, are just over them.
+  assert.equal(cond('F', fc(20, fromF(55.45))).no.cool, 'Lows just over 55°');
+  assert.equal(cond('F', fc(20, fromF(39.3))).no.cold, 'Lows just over 39°');
+  assert.equal(cond('F', fc(20, fromF(55.6))).no.cool, 'Lows 56° and up');
   // The reasons for a condition that's on still round to the nearest.
   assert.equal(cond('C', fc(28.4, 16)).why.hot, 'Highs up to 28°');
   assert.equal(cond('F', fc(28.4, 16)).why.hot, 'Highs up to 83°');
