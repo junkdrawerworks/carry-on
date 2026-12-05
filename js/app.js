@@ -969,10 +969,12 @@ function jumpRow(list) {
 // a screen reader carries on from there.
 function jumpTo(id) {
   const bag = main.querySelector(`.bag[data-bag="${CSS.escape(id)}"]`);
-  if (!bag) return;
-  const top = bag.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 8;
+  if (bag) glideTo(bag, bag.querySelector('h2'));
+}
+function glideTo(el, focus = el) {
+  const top = el.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 8;
   window.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  bag.querySelector('h2')?.focus({ preventScroll: true });
+  focus?.focus({ preventScroll: true });
 }
 
 // A bag's count for a screen reader: "3 of 8 packed", "3 of 8 back in", "2 of 6 done".
@@ -1702,9 +1704,12 @@ function condChips(x) {
     unless.length ? h('span', {}, when.length ? ', not ' : 'Not ', unless) : null);
 }
 
+// My list's bags, then its lists of jobs under a heading for each kind.
+const KINDS = [['bag', 'Bags'], ['leave', 'Before you leave home'], ['back', 'Before you leave the hotel']];
+const kindHead = kind => KINDS.find(([k]) => k === kind)[1];
 function listView() {
   const all = M.bags(doc());
-  const kinds = [['bag', 'Bags'], ['leave', 'Before you leave home'], ['back', 'Before you leave the hotel']];
+  const kinds = KINDS;
   return [
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
     h('div', { class: 'page-head' }, h('h1', {}, 'My list')),
@@ -1808,6 +1813,39 @@ function condPicker(picked, { travel = true } = {}) {
   ]));
 }
 
+// "1st", "2nd", "3rd", "4th", "11th", "22nd".
+const ordinal = n => n + (Math.floor(n / 10) % 10 === 1 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// Move up and Move down in a thing's or a bag's sheet. The row moves on the page behind the sheet, so a line in the
+// sheet says where it is now: "Toothpaste is 3rd of 9 in the Liquids bag.", "Camera bag is last of 9 bags." At the
+// top, Move up says it can't (aria-disabled) and a tap on it moves nothing but says where it is; Move down at the
+// bottom the same. coll: 'items' or 'bags'. Returns [the line, the two buttons].
+function nudger(coll, id) {
+  const said = h('p', { class: 'small moved', role: 'status' });
+  const now = () => {
+    const x = doc()[coll][id], list = coll === 'bags' ? M.bags(doc()).filter(b => b.kind === x.kind) : M.items(doc(), x.bag);
+    return { x, i: list.findIndex(y => y.id === id), n: list.length };
+  };
+  const words = () => {
+    const { x, i, n } = now(), at = n === 1 ? 'the only one' : i === 0 ? 'first' : i === n - 1 ? 'last' : ordinal(i + 1);
+    if (coll === 'items') return `${x.name} is ${at}${n > 1 && at !== 'first' && at !== 'last' ? ` of ${n}` : ''} in ${theBag(doc().bags[x.bag])}.`;
+    if (n === 1) return `${x.name} is the only one ${x.kind === 'bag' ? 'of the bags' : `under “${kindHead(x.kind)}”`}.`;
+    return `${x.name} is ${at} of ${n} ${x.kind === 'bag' ? 'bags' : `under “${kindHead(x.kind)}”`}.`;
+  };
+  const can = (b, ok) => (ok ? b.removeAttribute('aria-disabled') : b.setAttribute('aria-disabled', 'true'));
+  const ends = () => { const { i, n } = now(); can(up, i > 0); can(down, i < n - 1); };
+  const step = dir => {
+    const { i, n } = now();
+    if (i < 0) return; // deleted on another device meanwhile
+    if (i + dir >= 0 && i + dir < n) { store.apply(d => M.nudge(d, coll, id, dir)); render(); }
+    ends();
+    said.textContent = words();
+  };
+  const up = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move up', html: ICONS.up, onclick: () => step(-1) });
+  const down = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move down', html: ICONS.down, onclick: () => step(1) });
+  ends();
+  return [said, h('div', { class: 'nudge' }, up, down)];
+}
+
 // A thing in My list, or a new one (x null). when: a new one's conditions to start with (from an occasion's sheet).
 // then: what to open after Save, in place of closing (back to that occasion's sheet). trip: the trip it was opened
 // from (its ⋯), which says after Save what that did to its list, as Edit trip does: "Lisbon: Sunscreen is off."
@@ -1819,6 +1857,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
   const when = new Set(x?.when || when0), unless = new Set(x?.unless || []);
   let name, bag, qty, note, mode, last;
   sheet(isNew ? 'Add a thing' : x.name, close => {
+    const [moved, nudge] = isNew ? [] : nudger('items', x.id);
     const whenBox = h('div', { hidden: !when.size }, condPicker(when));
     // Packed last is for things in a bag, not jobs.
     const inBag = () => doc().bags[bag.value]?.kind === 'bag';
@@ -1836,6 +1875,11 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       applyCounting(d => M.putItem(d, fields));
       render();
       if (trip) sayChange({ now: true });
+      // Moved to another bag in My list, it's somewhere else on the page now, often far down: said, with a way there.
+      // After what a higher How many unticked, which has an Undo.
+      else if (!then && !isNew && fields.bag !== x.bag && doc().bags[fields.bag]) {
+        toastNext(`${n} is in ${theBag(doc().bags[fields.bag])} now.`, { label: 'See it', run: () => { const row = byKey(main, 'item:' + fields.id); if (row) glideTo(row); } });
+      }
       then?.(fields.id);
     };
     return [
@@ -1858,9 +1902,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       h('label', { class: 'field' }, h('span', {}, 'Note'), note = h('input', { type: 'text', value: x?.note || '', maxlength: 140, placeholder: 'Shows under it on the list', autocomplete: 'off' })),
       lastPick,
       h('div', { class: 'sheet-actions' },
-        isNew ? null : h('div', { class: 'nudge' },
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move up', html: ICONS.up, onclick: () => { store.apply(d => M.nudge(d, 'items', x.id, -1)); render(); } }),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move down', html: ICONS.down, onclick: () => { store.apply(d => M.nudge(d, 'items', x.id, 1)); render(); } })),
+        moved, nudge,
         isNew ? null : h('button', { type: 'button', class: 'btn danger-quiet', onclick: () => {
           close();
           apply(d => M.removeItem(d, x.id));
@@ -1891,7 +1933,11 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
   watchFrom(trip);
   const when = new Set(b?.when || []), unless = new Set(b?.unless || []);
   let name, kind, note, iconPick = b?.icon || '';
+  // A new bag or list of jobs, or one now under another heading, saved in My list: where it went, once the sheet has
+  // closed and put the focus back on what opened it.
+  let landed = null;
   sheet(isNew ? 'Add a bag' : `${b.icon} ${b.name}`, close => {
+    const [moved, nudge] = isNew ? [] : nudger('bags', b.id);
     const icons = h('div', { class: 'icon-pick', role: 'group', 'aria-label': 'Icon' }, BAG_ICONS.map(i => {
       const btn = h('button', { type: 'button', 'aria-pressed': String(i === iconPick), onclick: () => { iconPick = i; icons.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === btn))); } }, i);
       return btn;
@@ -1901,6 +1947,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
       const id = b?.id || M.newId('b');
+      if (!then && !trip && (isNew || kind.value !== b.kind)) landed = { id, said: isNew ? `${n} is in.` : `${n} is under “${kindHead(kind.value)}” now.` };
       if (!then) close();
       apply(d => M.putBag(d, { id, name: n, kind: kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless] }));
       if (trip) sayChange({ now: true });
@@ -1919,9 +1966,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       h('details', { class: 'unless', open: unless.size > 0 },
         h('summary', {}, 'Leave it home when…'), condPicker(unless)),
       h('div', { class: 'sheet-actions' },
-        isNew ? null : h('div', { class: 'nudge' },
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move up', html: ICONS.up, onclick: () => { store.apply(d => M.nudge(d, 'bags', b.id, -1)); render(); } }),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move down', html: ICONS.down, onclick: () => { store.apply(d => M.nudge(d, 'bags', b.id, 1)); render(); } })),
+        moved, nudge,
         isNew ? null : confirmBtn('Delete', deleteAsk(b), () => {
           const ids = M.items(doc(), b.id).map(x => x.id);
           close();
@@ -1930,7 +1975,11 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
         }, 'btn danger-quiet'),
         h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Add it' : 'Save')),
     ];
-  }, { wide: true, done: () => unwatchFrom(trip) });
+  }, { wide: true, done: () => {
+    unwatchFrom(trip);
+    if (landed && location.hash === '#/list') { jumpTo(landed.id); toast(landed.said); }
+    landed = null;
+  } });
 }
 
 // What Delete asks on its first tap: what comes only for the occasion, which stays home once it's gone. "Delete it?

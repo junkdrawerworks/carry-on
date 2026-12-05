@@ -1877,6 +1877,82 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= My list says where things went =================
+// A new bag goes in at the foot of the bags, a thing moved to another bag can end up far down the page, and Move up
+// and down move a row behind the sheet: each says where it went, and the page goes there or offers to.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.bag.edit');
+  const said = async text => until(async () => !(await page.locator('#toast').isHidden()) && (await page.locator('#toast span').innerText()) === text, `“${text}”`);
+  const inView = sel => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return r.top >= document.querySelector('.bar').getBoundingClientRect().bottom - 1 && r.top < innerHeight / 2; }, sel);
+  const focused = () => page.evaluate(() => [document.activeElement.tagName, document.activeElement.dataset.key]);
+  const ord = n => n + (Math.floor(n / 10) % 10 === 1 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  // A new bag: the page goes to it, with the focus on its name, and says so.
+  await page.click('text=Add a bag or a list of jobs');
+  await page.fill('.sheet input[type="text"] >> nth=0', 'Camera bag');
+  await page.click('.sheet .btn.primary');
+  await said('Camera bag is in.');
+  const cam = await page.evaluate(() => Object.values(window.carryOn.store.doc.bags).find(b => b.name === 'Camera bag').id);
+  await until(() => inView(`.bag[data-bag="${cam}"]`), 'the new bag in view');
+  assert.deepEqual(await focused(), ['H2', 'head:' + cam], 'its name has the focus');
+  await wait(500);
+  assert.deepEqual(await focused(), ['H2', 'head:' + cam], 'and keeps it once the sheet has gone');
+  // Floss moved to the Day bag: said, with a way to it.
+  const edit = name => page.locator('.edit-row', { has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await edit('Floss').click();
+  await page.selectOption('.sheet select >> nth=0', { label: '🎒 Day bag' });
+  await page.click('.sheet .btn.primary');
+  await said('Floss is in the Day bag now.');
+  await toastUndo(page);
+  await until(() => inView('[data-key="item:s-toiletries-floss"]'), 'Floss in view');
+  assert.deepEqual(await focused(), ['BUTTON', 'item:s-toiletries-floss'], 'See it: Floss, with the focus');
+  // Move up and down say where it is now. Toothpaste is first: Move up can't, and says so.
+  await edit('Toothpaste').click();
+  const up = page.locator('#sheet [aria-label="Move up"]'), down = page.locator('#sheet [aria-label="Move down"]'), where = page.locator('#sheet .moved');
+  const liquids = () => page.locator('.bag.edit[data-bag="s-liquids"] .name').allInnerTexts();
+  const n = (await liquids()).length, was = await liquids();
+  assert.deepEqual([await up.getAttribute('aria-disabled'), await down.getAttribute('aria-disabled'), await where.textContent()], ['true', null, '']);
+  await wait(400); // the sheet slides up as it opens
+  const y0 = (await down.boundingBox()).y;
+  await up.click({ force: true }); // Playwright waits for a button that says it can't
+  assert.equal(await where.textContent(), 'Toothpaste is first in the Liquids bag.');
+  assert.equal((await down.boundingBox()).y, y0, 'the buttons stay put as the line comes, on a phone');
+  assert.deepEqual(await liquids(), was, 'nothing moved');
+  await down.click();
+  assert.equal(await where.textContent(), `Toothpaste is 2nd of ${n} in the Liquids bag.`);
+  assert.deepEqual([await up.getAttribute('aria-disabled'), await down.getAttribute('aria-disabled')], [null, null]);
+  for (let i = 2; i < n; i++) await down.click();
+  assert.equal(await where.textContent(), 'Toothpaste is last in the Liquids bag.');
+  assert.deepEqual([await up.getAttribute('aria-disabled'), await down.getAttribute('aria-disabled')], [null, 'true']);
+  assert.equal((await liquids()).at(-1), 'Toothpaste');
+  await down.click({ force: true });
+  assert.equal((await liquids()).at(-1), 'Toothpaste', 'Move down at the foot moves nothing');
+  await closeSheet(page);
+  // A bag among the bags, and a list of jobs under its heading.
+  const bags = await page.evaluate(() => window.carryOn.M.bags(window.carryOn.store.doc).filter(b => b.kind === 'bag').length);
+  await page.click('[aria-label="Change Camera bag"]');
+  assert.equal(await down.getAttribute('aria-disabled'), 'true', 'the last bag');
+  await up.click();
+  assert.equal(await where.textContent(), `Camera bag is ${ord(bags - 1)} of ${bags} bags.`);
+  await closeSheet(page);
+  await page.click('[aria-label="Change Leaving the house"]');
+  await up.click({ force: true });
+  assert.equal(await where.textContent(), 'Leaving the house is the only one under “Before you leave home”.');
+  await closeSheet(page);
+  // A bag made a list of jobs: under its new heading, which the page goes to.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('[aria-label="Change Camera bag"]');
+  await page.selectOption('.sheet select', 'leave');
+  await page.click('.sheet .btn.primary');
+  await said('Camera bag is under “Before you leave home” now.');
+  await until(() => inView(`.bag[data-bag="${cam}"]`), 'the list of jobs in view');
+  assert.deepEqual(await focused(), ['H2', 'head:' + cam]);
+  await ctx.close();
+}
+
 // ================= Long names =================
 // A name is sized to its longest word, so a long place name fits on the pass and the luggage tag without breaking
 // mid-word, and short ones keep their size. A very long word in Past trips, Go again's heading or Edit trip's way
@@ -4656,7 +4732,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await until(() => inDrive().bags['s-leave'].del, 'the deletion in Drive');
   await b.page.goto(base + '#/list');
   await b.page.click('[aria-label="Change Leaving the hotel"]');
-  await b.page.click('.sheet [aria-label="Move up"]');
+  await b.page.click('.sheet [aria-label="Move up"]', { force: true }); // the only list under its heading: it can't
   await closeSheet(b.page);
   await wait(1500);
   await b.page.click('#cloud');

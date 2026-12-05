@@ -615,6 +615,8 @@ main > h1 + .card { margin-top: 14px; }
    stays a live region a screen reader listens to (hidden, it wouldn't be). */
 .moved { margin: -2px 0 0; font-weight: 600; color: var(--ok); }
 .moved:empty { position: absolute; }
+/* In the buttons' bar, after Move up or down: where it is now, on a line of its own above them, so they stay put. */
+.sheet-actions .moved { flex: 1 0 100%; margin: 0; }
 .stack > .field { margin-bottom: 0; }
 
 @media (min-width: 720px) {

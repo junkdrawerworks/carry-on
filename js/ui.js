@@ -54,7 +54,7 @@ function iconCopy(v) {
 // emptied, so they're heard as new.
 let toastT = null, sayT = null, toastLeft = 0, toastEnd = 0, paused = false;
 // The last toast's action and when it came, for toastKeep, and a toast waiting for one with an Undo to go (toastNext).
-let last = { action: undefined, at: 0 }, next = '';
+let last = { action: undefined, at: 0 }, next = null;
 // What the Undo showing does, for Ctrl+Z (⌘Z on a Mac): from the keyboard, Undo is otherwise past the rest of the
 // page, and the toast goes in eight seconds. Whether the last thing done was with a key or a pointer, so a screen
 // reader using the keyboard hears that it can.
@@ -65,7 +65,7 @@ function hideToast() {
   document.getElementById('toast').hidden = true;
   undoNow = null;
   for (const live of lives()) live.textContent = '';
-  if (next) toast(next);
+  if (next) toast(next.msg, next.action);
 }
 // Into the live region (the sheet's, while one is open), emptied first and filled a moment later so it's heard as new.
 // say() is that without a toast, for words a screen reader needs and the screen shows already; a toast after it wins.
@@ -88,7 +88,7 @@ function pause(on) {
 }
 export function toast(msg, action) {
   last = { action, at: Date.now() };
-  next = '';
+  next = null;
   undoNow = null;
   const el = document.getElementById('toast');
   // The control on the page the keyboard was on as it came, which Undo puts the focus back on.
@@ -138,9 +138,9 @@ document.addEventListener('pointerdown', () => { byKeys = false; }, true);
 
 // A toast that would take an Undo away waits until it goes (its time is up, or Undo is tapped), unless something
 // else is said first: what an edit changed on a trip's list waits for "Socks needs more now… Undo".
-export function toastNext(msg) {
+export function toastNext(msg, action) {
   const el = document.getElementById('toast');
-  if (!el.hidden && el.querySelector('button')) next = msg; else toast(msg);
+  if (!el.hidden && el.querySelector('button')) next = { msg, action }; else toast(msg, action);
 }
 
 // A toast that follows straight on from another, in the same tap, keeps that one's action: when a whole bag packed
