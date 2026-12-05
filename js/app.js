@@ -2147,25 +2147,26 @@ function settingsView() {
 // ---------- saving that fails ----------
 
 // While this browser won't save (its storage is full, or it keeps nothing for sites), a line under the top bar says
-// so, on every screen, where no toast can cover it: till a save goes through, what's changed is only in this page.
-const saveLine = h('p', { class: 'save-fail', role: 'alert', hidden: true });
+// so, on every screen, where no toast can cover it: till a save goes through, what's changed is only in this page. It's
+// an alert, put on the page when it's needed, so a screen reader says it then.
+const saveLine = h('p', { class: 'save-fail', role: 'alert' });
 let saveSaid = '';
 function showSaving() {
   const f = store.failing, at = f && new Date(f.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const said = !f ? '' : f.why === 'full' ? 'full ' + at : 'blocked';
   if (said === saveSaid) return;
   saveSaid = said;
-  saveLine.hidden = !f;
+  if (!f) { saveLine.remove(); return; }
   // The one-file copy can't save a backup.
-  saveLine.replaceChildren(...(!f ? [] : f.why === 'full'
+  saveLine.replaceChildren(...(f.why === 'full'
     ? [`Carry On can’t save in this browser: storage is full. Changes since ${at} go when this page closes.`, single ? '' : [' ', h('a', { href: '#/settings' }, 'Save a backup in Settings'), '.']]
     : ['This browser isn’t letting Carry On keep anything, so changes go when this page closes.']).flat());
+  if (!saveLine.isConnected) document.querySelector('.bar')?.append(saveLine);
 }
 
 // ---------- starting up ----------
 
 setupSheet();
-document.querySelector('.bar')?.append(saveLine);
 drive.chip(document.getElementById('cloud'));
 store.onSave(r => { if (r === 'saved') drive.changed(); showSaving(); });
 // A list arriving from Drive on a phone that had none: say so, and go to the trips.

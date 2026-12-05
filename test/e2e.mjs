@@ -3326,7 +3326,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   });
   await page.waitForSelector('.pass h1');
   const line = page.locator('.bar .save-fail');
-  assert.equal(await line.isHidden(), true, 'no line while saving works');
+  assert.equal(await line.count(), 0, 'no line while saving works');
   // From here on, the list doesn't fit in this browser's storage.
   await page.evaluate(() => {
     const real = window.realSetItem = Storage.prototype.setItem;
@@ -3365,7 +3365,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.evaluate(() => { Storage.prototype.setItem = window.realSetItem; });
   await page.goto(base + '#/trip/full');
   await row(page, 'Belt').locator('.tick').click();
-  await until(() => line.isHidden(), 'the line to go');
+  await until(async () => (await line.count()) === 0, 'the line to go');
   const saved = await page.evaluate(() => { const { M, R } = window.carryOn, d = M.cleanDoc(JSON.parse(localStorage.getItem('carry-on'))); return [M.bags(d).some(b => b.name === 'Electronics'), d.trips.full.marks['p:s-toiletries-toothbrush']?.v, R.units(d)]; });
   assert.deepEqual(saved, [false, 1, 'C'], 'all of it saved');
   await ctx.close();
