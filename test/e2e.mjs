@@ -1793,7 +1793,11 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
     render();
   });
   await tickRow(page, 'Toothbrush');
-  assert.match(await page.locator('#toast span').innerText(), /^All packed but \d+ for the morning: the Dog bag and \d+ jobs in Leaving the house\.$/);
+  // What's left in it, by count, so the words add up to the number before them.
+  const evening = await page.locator('#toast span').innerText();
+  const [, all, jobs] = evening.match(/^All packed but (\d+) for the morning: 2 things in the Dog bag and (\d+) jobs in Leaving the house\.$/) || [];
+  assert.ok(all && jobs, evening);
+  assert.equal(+all, 2 + +jobs, 'the dog bag’s 2 and the jobs');
   assert.match(await page.locator('.progress p').innerText(), /^All packed but \d+ for the morning$/);
   // With the rest this trip, from its ⋯: in its place, and the bags aren't all packed now. Undo puts it back last.
   await page.locator('.bag', { has: page.locator('h2', { hasText: 'Dog bag' }) }).locator('.bag-head .icon-btn').click();

@@ -481,11 +481,11 @@ const goingGroups = p => [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks];
 const packedWords = (p, mode) => (!p.total ? ['Nothing on it yet', ''] : p.done === p.total ? [mode === 'go' ? 'All packed' : 'All back in the bags', '']
   : p.morning ? ['All packed', ` but ${p.morning} for the morning`] : [`${p.done} of ${p.total}`, mode === 'go' ? ' packed' : ' back in the bags']);
 
-// What's left for the morning, once the bags are packed: a whole bag packed last, the last things out the door by
-// name, then the jobs. "the Dog bag, Phone charger and 6 jobs in Leaving the house"; with more than one list of jobs,
-// "6 house jobs".
+// What's left for the morning, once the bags are packed: what's left in a whole bag packed last, the last things out
+// the door by name, then the jobs, so they add up to the count said before them. "2 things in the Dog bag, Phone
+// charger and 6 jobs in Leaving the house"; with more than one list of jobs, "6 house jobs".
 function morningWords(p) {
-  const bagsLeft = p.groups.filter(g => g.last && g.rows.some(r => !r.done)).map(g => theBag(g.bag));
+  const bagsLeft = p.groups.filter(g => g.last).map(g => [g.bag, g.rows.filter(r => !r.done).length]).filter(([, n]) => n).map(([b, n]) => `${plural(n, 'thing')} in ${theBag(b)}`);
   const last = [...bagsLeft, ...(p.last?.rows || []).filter(r => !r.done).map(r => r.name)];
   const lists = p.tasks.map(g => [g.bag, g.rows.filter(r => !r.done).length]).filter(([, n]) => n);
   const jobs = lists.reduce((n, [, k]) => n + k, 0);
