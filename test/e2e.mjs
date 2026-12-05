@@ -1180,6 +1180,34 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Undoing a restore leaves what a sync brought meanwhile =================
+// The file is read a moment after it's picked. What lands from Google Drive in that moment (here, a thing from the
+// other phone) isn't the backup's, so the restore's Undo leaves it.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Save a backup')]);
+  const saved = await download.path();
+  await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.removeItem(d, 's-clothes-socks')); render(); });
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      return read.call(this).then(s => new Promise(done => setTimeout(() => {
+        const { store, M } = window.carryOn;
+        store.take(M.canon(M.putItem(store.doc, { id: 'i-synced', name: 'From the other phone', bag: 's-daybag' })));
+        done(s);
+      }, 200)));
+    };
+  });
+  await page.locator('input[type=file]').setInputFiles(saved);
+  await until(async () => await page.locator('#toast').isVisible() && (await page.locator('#toast span').innerText()) === 'Restored 1 thing.', 'the restore toast');
+  await toastUndo(page);
+  const now = () => page.evaluate(() => { const { store, M } = window.carryOn; const x = id => !!store.doc.items[id] && !M.gone(store.doc.items[id]); return [x('s-clothes-socks'), x('i-synced')]; });
+  assert.deepEqual(await now(), [false, true], 'the backup’s Socks deleted again, the other phone’s thing still there');
+  await ctx.close();
+}
+
 // ================= Back to Trips or My list goes back to where it was =================
 // Back (a phone's swipe or button) to Trips or My list puts it back where it was scrolled to; opening Trips from the
 // logo, or My list from the top bar, starts at the top.

@@ -2571,8 +2571,10 @@ function settingsView() {
           const f = file.files[0];
           if (!f) return;
           // Undo puts back everything it brought or changed (model.js undoReplace), here and, with Drive on, everywhere.
+          // The list as it was is taken once the file is read, so what a sync brought while it was being read isn't
+          // counted as the backup's, and taken away by Undo.
           try {
-            const was = store.current(), n = store.restoreBackup(await f.text()), now = store.doc;
+            const text = await f.text(), was = store.current(), n = store.restoreBackup(text), now = store.doc;
             render(); drive.changed();
             toast(restored(n), Object.values(n).some(Boolean) ? { label: 'Undo', run: () => apply(d => M.undoReplace(d, was, now)) } : undefined);
           } catch (e) { toast(e.message); }
