@@ -2,7 +2,7 @@
 //   node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
@@ -3095,27 +3095,40 @@ const swShell = () => [...readRepo('sw.js').match(/const SHELL = \[([\s\S]*?)\];
 const local = (url, from) => (/^([a-z][\w+.-]*:|\/\/|#)/i.test(url) ? null : posix.normalize(posix.join(posix.dirname(from), url.split(/[?#]/)[0])));
 test('sw.js keeps every file the page needs offline, and nothing else', () => {
   const shell = swShell();
-  // What index.html loads: its stylesheets, icons, manifest and preloaded fonts, its scripts and its images.
-  const page = [];
-  for (const [tag] of readRepo('index.html').matchAll(/<(?:link|script|img)\b[^>]*>/g)) {
-    const rel = (/\brel="([^"]*)"/.exec(tag)?.[1] || '').split(/\s+/);
-    if (tag.startsWith('<link') && !rel.some(r => ['stylesheet', 'icon', 'apple-touch-icon', 'manifest', 'preload', 'modulepreload'].includes(r))) continue;
-    const url = /\b(?:src|href)="([^"]+)"/.exec(tag)?.[1], f = url && local(url, 'index.html');
-    if (f) page.push(f);
+  // An address on this site, which must be relative (the site also runs at junkdrawer.works/carry-on/, where one from
+  // the root would miss): one starting with / fails, naming the file it's in.
+  const here = (url, from) => {
+    assert.ok(!/^\/(?!\/)/.test(url), `${from} has ${url}, from the root of the site: make it relative`);
+    return local(url, from);
+  };
+  const urls = (text, from) => [...text.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map(m => here(m[2], from)).filter(Boolean);
+  // What index.html loads: its stylesheets, icons, manifest and preloaded fonts, its scripts and its images (each of
+  // an img's or a source's srcset too), with attributes in double quotes, single quotes or none; and what a <style>
+  // block or a style="" attribute in it points at.
+  const html = readRepo('index.html'), page = [];
+  for (const [tag] of html.matchAll(/<(?:link|script|img|source)\b[^>]*>/gi)) {
+    const at = Object.fromEntries([...tag.matchAll(/\s(rel|src|href|srcset)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/gi)].map(([, k, v]) => [k.toLowerCase(), v.replace(/^(["'])([\s\S]*)\1$/, '$2')]));
+    const rel = (at.rel || '').toLowerCase().split(/\s+/);
+    if (/^<link/i.test(tag) && !rel.some(r => ['stylesheet', 'icon', 'apple-touch-icon', 'manifest', 'preload', 'modulepreload'].includes(r))) continue;
+    for (const url of [at.src || at.href, ...(at.srcset || '').split(',').map(c => c.trim().split(/\s+/)[0])]) {
+      const f = url && here(url, 'index.html');
+      if (f) page.push(f);
+    }
   }
+  for (const [, text] of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) page.push(...urls(text, 'index.html'));
+  for (const [, , text] of html.matchAll(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/gi)) page.push(...urls(text, 'index.html'));
   // Everything the stylesheets point at (fonts, images), from where each stylesheet is.
-  const css = [];
-  for (const sheet of page.filter(f => f.endsWith('.css'))) {
-    for (const [, , url] of readRepo(sheet).matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) { const f = local(url, sheet); if (f) css.push(f); }
-  }
-  // Every module the page's scripts reach through their imports, in either kind of quotes, from any folder.
+  const css = page.filter(f => f.endsWith('.css')).flatMap(sheet => urls(readRepo(sheet), sheet));
+  // Every module the page's scripts reach through their imports, in either kind of quotes, from any folder. Each must
+  // be relative (./ or ../): one from the root, another site or a bare name fails, naming the file and the import.
   const js = new Set(), todo = page.filter(f => f.endsWith('.js'));
   while (todo.length) {
     const f = todo.pop();
     if (js.has(f)) continue;
     js.add(f);
     for (const [, , spec] of readRepo(f).matchAll(/\b(?:import|export)\s*(?:[\w*{}\s,$]+\bfrom\s*)?\(?\s*(['"])([^'"]+)\1/g)) {
-      if (/^\.\.?\//.test(spec)) todo.push(local(spec, f));
+      assert.match(spec, /^\.\.?\//, `${f} imports ${spec}: make it relative (./ or ../), so it's kept offline and works under junkdrawer.works/carry-on/`);
+      todo.push(local(spec, f));
     }
   }
   // The page itself goes under both its addresses: the site's own, and index.html, which offline falls back to.
@@ -3124,6 +3137,24 @@ test('sw.js keeps every file the page needs offline, and nothing else', () => {
   assert.deepEqual([...shell].sort(), [...want].sort(),
     `sw.js's SHELL isn't what the page loads: add ${JSON.stringify([...want].filter(f => !shell.includes(f)))}, take out ${JSON.stringify(shell.filter(f => !want.has(f)))}`);
   assert.ok(js.size >= 10 && css.filter(f => f.endsWith('.woff2')).length === 2 && page.includes('css/app.css'), `found ${js.size} modules, ${css.length} files in the css and ${page.length} in index.html`);
+});
+
+// The home-screen icons: Chrome's install check is happy with the SVG alone, so nothing else would notice the PNGs
+// going, though Android crops the maskable one into its own shape and the house kit counts a project unfinished
+// without them. Each icon the manifest names is there, a PNG at the size it says (its IHDR: width and height in bytes
+// 16 to 23), the SVG an <svg>, with one maskable 512 x 512 PNG; and Safari's apple-touch-icon is 180 x 180.
+test('every icon the manifest names is there, at its size', () => {
+  const size = f => { const b = readRepo(f, null); assert.equal(b.toString('latin1', 1, 4), 'PNG', `${f} is a PNG`); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
+  const icons = JSON.parse(readRepo('manifest.webmanifest')).icons;
+  for (const icon of icons) {
+    assert.ok(existsSync(new URL('../' + icon.src, import.meta.url)), `${icon.src}, in the manifest, is missing`);
+    if (icon.type === 'image/svg+xml') assert.match(readRepo(icon.src), /^\s*(<\?xml[^>]*>\s*)?<svg\b/, `${icon.src} is an SVG`);
+    else assert.equal(size(icon.src), icon.sizes, `${icon.src} is the size the manifest says`);
+  }
+  assert.deepEqual(icons.filter(i => i.purpose === 'maskable').map(i => [i.type, i.sizes]), [['image/png', '512x512']], 'one maskable PNG, 512 x 512');
+  assert.ok(icons.some(i => i.type === 'image/png' && i.sizes === '192x192' && i.purpose !== 'maskable') && icons.some(i => i.type === 'image/png' && i.sizes === '512x512' && i.purpose !== 'maskable'), 'a 192 and a 512 PNG');
+  const touch = /<link\b[^>]*\brel=["']?apple-touch-icon["']?[^>]*>/i.exec(readRepo('index.html'))?.[0];
+  assert.equal(size(/\bhref=["']?([^"'\s>]+)/.exec(touch)[1]), '180x180', 'the apple-touch-icon is 180 x 180');
 });
 
 // sw.js changes whenever a file it keeps does, so a release replaces the whole offline copy at once: FILES in sw.js is
