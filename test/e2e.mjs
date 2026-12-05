@@ -483,10 +483,12 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
 
 // ================= A forecast that can't be updated =================
 // Looked up again when Open-Meteo has had too many lookups today, a trip keeps its last forecast (it's less than a
-// day old) and says when it's from, instead of turning to typical weather.
-{
+// day old) and says when it's from, instead of turning to typical weather. Just after midnight, a forecast from two
+// hours ago is from yesterday, and it says so: once at the time it is, and once with the page's clock at 00:30.
+for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0); return t; })()]) {
   const { ctx, page } = await phone();
   await ctx.route('https://api.open-meteo.com/**', route => route.fulfill({ status: 429, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ error: true, reason: 'Daily API request limit exceeded. Please try again tomorrow.' }) }));
+  if (clock) { await page.clock.install({ time: clock }); await page.reload(); }
   await page.click('text=Start with a starter list');
   const at = await page.evaluate(() => {
     const { store, M, D } = window.carryOn, t0 = D.today(), at = Date.now() - 2 * 3600e3;
@@ -501,8 +503,13 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.equal(await page.locator('.wx-at').innerText(), 'Updated 2 h ago');
   await page.click('[aria-label="Look up the weather again"]');
   await until(async () => /Couldn’t update the forecast/.test(await page.locator('.wx').innerText()), 'the note');
-  const time = await page.evaluate(at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), at);
-  assert.match(await page.locator('.wx').innerText(), new RegExp(`Couldn’t update the forecast; this one is from ${time}\\.`));
+  // When it's from, by the same rule as the page's (weather.js SHORT.kept): "yesterday, " when that was another day.
+  const from = await page.evaluate(at => {
+    const day = t => new Date(t).toDateString(), time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return `${day(at) === day(Date.now()) ? '' : 'yesterday, '}${time}`;
+  }, at);
+  if (clock) assert.match(from, /^yesterday, 10:30\sPM$/, 'at 00:30, two hours ago was yesterday');
+  assert.match(await page.locator('.wx').innerText(), new RegExp(`Couldn’t update the forecast; this one is from ${from}\\.`));
   assert.equal(await page.locator('.wx-head h2').innerText(), 'FORECAST', 'still the forecast');
   assert.equal(await page.locator('.wx-days li.typ').count(), 0);
   assert.equal(await page.locator('.wx-at').innerText(), 'Updated 2 h ago', 'as new as the forecast it kept');
