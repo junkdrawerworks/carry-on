@@ -59,6 +59,9 @@ function render() {
   const [, page = '', id = ''] = hash.slice(1).split('/');
   const screen = page + '/' + id, moved = screen !== current;
   if (moved) {
+    // A sheet belongs to the screen it was opened on: Back (an iPhone's swipe, a computer's button) closes it with the
+    // screen, as closing it by hand does, rather than leaving it up and still acting on that screen.
+    closeSheet();
     if (awake.trip && !(page === 'trip' && decodeURIComponent(id) === awake.trip)) letSleep();
     if (shownTrip) scrolls.set(shownTrip, tripY);
     shownTrip = '';

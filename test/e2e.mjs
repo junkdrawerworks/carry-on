@@ -767,6 +767,15 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await until(async () => (await heading()) === 'LAKE WEEKEND', 'the trip, saved');
   await back();
   assert.equal(await heading(), 'TRIPS', 'Back after Save goes to Trips');
+  // Back with a sheet open (an iPhone's swipe back) closes it with the trip, and Trips scrolls again.
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  await more(page, 'Floss');
+  await back();
+  assert.equal(await heading(), 'TRIPS');
+  assert.equal(await sheetOpen(page), false, 'the sheet closed with the trip');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden', 'Trips scrolls');
+  assert.equal(await page.title(), 'Carry On');
   // Go again starts with the trip's name, and Back from the new trip doesn't reopen the form either.
   await page.goto(base + '#/again/' + id);
   assert.equal(await heading(), 'LAKE WEEKEND AGAIN');
