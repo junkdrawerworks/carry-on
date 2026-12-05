@@ -481,7 +481,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await toastUndo(page);
   assert.deepEqual(await restoredHere(), [false, false], 'Undo deletes them again');
   await page.locator('input[type=file]').setInputFiles(saved);
-  await until(async () => (await page.locator('#toast span').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast again');
+  // Shown again: Undo hid the toast with these same words in it, and the file is read a moment after it's picked.
+  await until(async () => await page.locator('#toast').isVisible() && (await page.locator('#toast span').innerText()) === 'Restored 1 thing, 6 jobs and 1 list of jobs.', 'the restore toast again');
   assert.deepEqual(await restoredHere(), [true, true], 'back again');
   await page.locator('input[type=file]').setInputFiles(saved);
   await until(async () => (await page.locator('#toast span').innerText()) === 'Nothing in it that isn’t here already.', 'nothing new');
