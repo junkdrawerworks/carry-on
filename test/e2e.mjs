@@ -1992,7 +1992,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const { ctx, page } = await phone();
   const link = `https://carry-on.junkdrawer.works/#list=${await encodeList({ bags: [{ id: 'w1', name: 'Wash bag', icon: '🧴', kind: 'bag' }, { id: 'w2', name: 'Dog bag', icon: '🐶', kind: 'bag' }], items: [{ id: 'v1', name: 'Toothbrush', bag: 'w1' }, { id: 'v2', name: 'Leash', bag: 'w2' }, { id: 'v3', name: 'Poop bags', bag: 'w2' }], tags: [] })}`;
   await page.click('text=Paste my own list');
-  assert.match(await page.locator('.sheet .muted.small').first().innerText(), /A Carry On list link works here too\.$/);
+  assert.match(await page.locator('.sheet .muted.small').first().innerText(), /A Carry On list link works here as well\.$/);
   await page.fill('.sheet textarea', link.slice(0, -12));
   await page.click('.sheet .btn.primary');
   await until(async () => (await page.locator('.sheet .err').innerText()) !== '', 'the error');
