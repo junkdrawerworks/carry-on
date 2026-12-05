@@ -608,9 +608,9 @@ main > h1 + .card { margin-top: 14px; }
   *, *::before, *::after, *::backdrop { transition: none !important; animation: none !important; }
 }
 .sheet .stack + p { margin-top: 12px; }
-/* A phone on its side, or with the keyboard up and little room left: the title and the buttons scroll with the
-   rest, rather than covering most of what's between them. */
-@media (max-height: 460px) {
+/* A phone on its side: the title and the buttons scroll with the rest, rather than covering most of what's between
+   them. A small phone upright with the keyboard up (about 450 tall) keeps them in place, so Save stays in reach. */
+@media (max-height: 400px) {
   .sheet-top, .sheet-actions { position: static; }
   .sheet { scroll-padding: 8px; }
 }

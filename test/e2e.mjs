@@ -3442,6 +3442,16 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.match(await page.locator('#toast').innerText(), /^Swim goggles: only when/);
   assert.ok(said.bottom <= box.top || said.top >= box.bottom, `the toast (${said.top}–${said.bottom}) clear of the box (${box.top}–${box.bottom})`);
   assert.ok(said.top >= await page.evaluate(() => document.querySelector('.bar').getBoundingClientRect().bottom), 'under the top bar');
+  // A thing's editor there, with the keyboard up: Save stays in reach at the foot of the sheet.
+  await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+  await page.locator('.edit-row', { hasText: 'Belt' }).tap();
+  await until(() => sheetOpen(page), 'the item editor');
+  await page.locator('#sheet input[type=text]').first().focus();
+  await wait(200);
+  const save = await page.locator('#sheet .sheet-actions').evaluate(el => [Math.round(el.getBoundingClientRect().bottom), innerHeight, getComputedStyle(el).position]);
+  assert.ok(save[0] <= save[1], `Save in reach (${save[0]} in ${save[1]})`);
+  assert.equal(save[2], 'sticky');
+  await closeSheet(page);
   await keyboard(390, 844);
   await ctx.close();
 }
