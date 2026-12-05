@@ -9,6 +9,11 @@
 // Sign-in: the fake google.accounts.oauth2 answers every requestAccessToken() with the token 'tok-' + the
 // localStorage '__who' value (default 'mark'), so different accounts are different Drives. A token of
 // 'tok-expired' gets 401s. window.__prompts records each request's options and window.__cfg the client config.
+//
+// Refusals: g.refuse({ method: 'PATCH', status: 403, reason: 'storageQuotaExceeded', times: 1 }) answers the next
+// matching request (method and path, a RegExp, both optional; times defaults to every one) as Google does when it
+// refuses one: that status, with Google's error body, whose error.errors[0].reason says why (Drive API v3 guide,
+// "Resolve errors"). g.delay = 400 makes every request take that many milliseconds, as on a slow connection.
 const GIS = `window.google={accounts:{oauth2:{
   initTokenClient:function(cfg){window.__cfg=cfg;return{requestAccessToken:function(o){window.__prompts=(window.__prompts||[]).concat([o||{}]);setTimeout(function(){cfg.callback({access_token:'tok-'+(localStorage.getItem('__who')||'mark'),expires_in:3599,scope:cfg.scope,token_type:'Bearer'});},20);}};},
   hasGrantedAllScopes:function(r,s){return (r.scope||'').indexOf(s)>=0;},
@@ -16,12 +21,20 @@ const GIS = `window.google={accounts:{oauth2:{
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
 
 export function fakeGoogle() {
-  const drive = { files: {}, next: 1 }, calls = [];
+  const drive = { files: {}, next: 1 }, calls = [], refusals = [];
+  const g = { delay: 0 };
   async function handle(route) {
     const req = route.request(), url = new URL(req.url()), m = req.method(), p = url.pathname;
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     calls.push(m + ' ' + p + url.search);
+    if (g.delay) await new Promise(r => setTimeout(r, g.delay));
     const json = (o, status = 200) => route.fulfill({ status, headers: { ...CORS, 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
+    const no = refusals.find(x => x.times > 0 && (!x.method || x.method === m) && (!x.path || x.path.test(p)));
+    if (no) {
+      no.times--;
+      const message = no.message || `The fake Drive refused this: ${no.reason}.`;
+      return json({ error: { code: no.status, message, errors: [{ domain: 'global', reason: no.reason, message }] } }, no.status);
+    }
     const auth = (req.headers()['authorization'] || '').replace('Bearer ', '');
     if (!auth.startsWith('tok-') || auth === 'tok-expired') return json({ error: { code: 401 } }, 401);
     const owner = auth.slice(4), mine = id => drive.files[id] && drive.files[id].owner === owner ? drive.files[id] : null;
@@ -57,9 +70,12 @@ export function fakeGoogle() {
     }
     return json({ error: 'the fake Drive has no ' + m + ' ' + p }, 400);
   }
-  return {
+  return Object.assign(g, {
     drive, calls,
     files: () => Object.entries(drive.files).map(([id, f]) => ({ id, ...f })),
+    refuse({ method = '', path = null, status = 403, reason = '', message = '', times = Infinity } = {}) { refusals.push({ method, path, status, reason, message, times }); },
+    // Every refusal still waiting goes: Drive answers as usual again.
+    stopRefusing() { refusals.length = 0; },
     async install(ctx, { rewrite = {} } = {}) {
       for (const [glob, fn] of Object.entries(rewrite)) {
         await ctx.route(glob, async route => { const r = await route.fetch(); route.fulfill({ response: r, body: fn(await r.text()) }); });
@@ -67,5 +83,5 @@ export function fakeGoogle() {
       await ctx.route('https://accounts.google.com/gsi/client', r => r.fulfill({ contentType: 'application/javascript', body: GIS }));
       await ctx.route('https://www.googleapis.com/**', handle);
     }
-  };
+  });
 }

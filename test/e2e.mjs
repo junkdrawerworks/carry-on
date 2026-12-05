@@ -82,7 +82,12 @@ async function phone({ weather = {}, google = null, sw = 'block', mobile = false
   if (google) await google.install(ctx, { rewrite: { '**/js/sync.js': s => s.replace("['https://carry-on.junkdrawer.works']", `['https://carry-on.junkdrawer.works', '${origin}']`) } });
   const page = await ctx.newPage();
   page.on('pageerror', e => problems.push(e.message));
-  page.on('console', m => { if (m.type() === 'error' && !/status of 401|status of 429|ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push(m.text()); });
+  // Google's refusals that the stand-in Drive is told to give (403, and 503 for a busy Drive) are the browser's errors
+  // too, but they're the test's.
+  page.on('console', m => {
+    const google = m.location()?.url?.startsWith('https://www.googleapis.com/') && /status of (403|50[0-4])\b/.test(m.text());
+    if (m.type() === 'error' && !google && !/status of 401|status of 429|ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push(m.text());
+  });
   page.on('request', r => { const u = r.url(); if (!u.startsWith(base) && !u.startsWith('blob:') && !u.startsWith('data:') && !ALLOWED.test(u)) problems.push('left the site: ' + u); });
   // A request that fails, on the site or to Open-Meteo and Google (anything else has already left the site), but not
   // one made while offline on purpose, or one the page let go of: a search overtaken by the next letter typed, or a
@@ -3735,6 +3740,84 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.waitForSelector('#cloud[data-s="error"]');
   assert.match(await page.locator('.drive p.err').innerText(), /^The file in your Drive isn’t readable, so it was left alone\./);
   assert.doesNotMatch(await page.locator('.drive p').first().innerText(), /readable/, 'not in the paragraph above');
+  await ctx.close();
+}
+
+// ================= Google Drive says what's wrong, and waits out a busy Drive =================
+// Google's storage full (Drive, Gmail and Photos share it) says so, on the card and the cloud, not that the connection
+// is down; any other refusal says Google said no, with its number. A busy Drive (503) is tried again after a wait, with
+// no red on the way, and one that stays busy says so in amber, as something that sorts itself out. And one phone
+// ticking fast on a slow connection never says another device kept saving.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  const cloud = () => page.evaluate(() => document.getElementById('cloud').dataset.s);
+  const inDrive = () => JSON.parse(g.files().find(f => f.appProperties?.carryon === 'sync')?.body || 'null');
+  const err = () => page.evaluate(() => document.querySelector('.drive p.err')?.textContent || '');
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.click('text=Save to Google Drive');
+  await until(async () => (await cloud()) === 'ok' && !!inDrive(), 'the first sync');
+  // Every state the cloud goes through from here on.
+  await page.evaluate(() => {
+    const c = document.getElementById('cloud');
+    window.__states = [];
+    new MutationObserver(() => { if (window.__states.at(-1) !== c.dataset.s) window.__states.push(c.dataset.s); }).observe(c, { attributes: true, attributeFilter: ['data-s'] });
+  });
+  // Storage full: Google refuses the write.
+  g.refuse({ method: 'PATCH', path: /^\/upload\//, status: 403, reason: 'storageQuotaExceeded', message: 'The user’s Drive storage quota has been exceeded.' });
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-retainer', name: 'Retainer', bag: 's-toiletries' })); });
+  await page.waitForSelector('#cloud[data-s="error"]');
+  const full = 'Your Google storage is full, so Drive can’t take your changes; they’re safe here. To sync again, free up space in Google Drive, Gmail or Photos, or get more storage.';
+  assert.equal(await err(), full, 'the card');
+  assert.equal(await page.locator('#cloud').getAttribute('title'), full + ' Tap to try again.', 'the cloud');
+  assert.ok(!inDrive().items['i-retainer'], 'not in Drive');
+  // Any other refusal, in Google's number.
+  g.stopRefusing();
+  g.refuse({ status: 403, reason: 'domainPolicy', times: 1 });
+  await page.click('text=Sync now');
+  await until(async () => (await err()) === 'Google Drive said no (error 403).', 'Google’s refusal in its own number');
+  assert.equal(await page.locator('#cloud').getAttribute('aria-label'), 'Google Drive said no (error 403). Tap to try again.');
+  // Busy once: tried again a moment later, and synced, with no red on the way.
+  g.refuse({ status: 503, reason: 'backendError', times: 1 });
+  await page.evaluate(() => { window.__states = []; });
+  await page.click('text=Sync now');
+  await until(() => !!inDrive().items['i-retainer'], 'the change in Drive after the wait', 10000);
+  await until(async () => (await cloud()) === 'ok', 'synced');
+  assert.deepEqual(await page.evaluate(() => window.__states), ['busy', 'ok'], 'amber, then green, and never red');
+  // Busy three times running: it waits twice, then says so, in amber.
+  g.refuse({ path: /^\/drive\/v3\/files$/, status: 503, reason: 'backendError', times: 3 });
+  const asked = g.calls.length;
+  await page.click('text=Sync now');
+  await until(async () => (await cloud()) === 'wait', 'the busy words', 12000);
+  assert.equal(g.calls.length - asked, 3, 'three tries');
+  const busy = 'Google Drive is busy right now. It tries again in a few minutes.';
+  assert.equal(await page.locator('#cloud').getAttribute('title'), busy);
+  assert.match(await page.locator('.drive p').first().innerText(), new RegExp(busy.replace(/\./g, '\\.')), 'on the card, in its paragraph');
+  assert.equal(await page.locator('.drive p.err').count(), 0, 'not as a problem');
+  assert.ok(!(await page.evaluate(() => window.__states)).includes('error'));
+  await page.click('text=Sync now');
+  await until(async () => (await cloud()) === 'ok', 'synced again');
+
+  // Ticking every 1.5 seconds, each Drive request taking 0.4: every tick lands in Drive, and the cloud never turns red
+  // or says another device kept saving, though most syncs end with a tick saved while they ran.
+  await page.goto(base + '#/');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  g.delay = 400;
+  await page.evaluate(() => {
+    const c = document.getElementById('cloud');
+    window.__states = []; window.__said = [];
+    new MutationObserver(() => { window.__said.push(c.title); }).observe(c, { attributes: true, attributeFilter: ['title'] });
+  });
+  const names = (await page.locator('main .bag li.row:not(.done) .name').allInnerTexts()).map(n => n.replace(/ ×\d+$/, '')).filter(n => !/[()]/.test(n)).slice(0, 12);
+  for (const n of names) { await row(page, n).locator('.tick').click(); await wait(1500); }
+  const tripId = await page.evaluate(() => location.hash.split('/')[2]);
+  const ticked = d => Object.entries(d.trips[tripId].marks).filter(([k, m]) => k.startsWith('p:') && m.v === 1).length;
+  await until(() => ticked(inDrive()) === names.length, `all ${names.length} ticks in Drive`, 20000);
+  await until(async () => (await cloud()) === 'ok', 'synced at the end', 20000);
+  const [states, said] = await page.evaluate(() => [window.__states, window.__said]);
+  assert.ok(!states.includes('error'), `never red: ${states.join(' ')}`);
+  assert.ok(!said.some(t => /Another device/.test(t)), 'never another device');
   await ctx.close();
 }
 

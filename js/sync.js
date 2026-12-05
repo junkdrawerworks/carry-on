@@ -17,8 +17,21 @@ const FOLDER = { name: 'Carry On', mimeType: 'application/vnd.google-apps.folder
 const FILE = { name: 'Carry On.json', mimeType: 'application/json', appProperties: { carryon: 'sync' } };
 // KT is shared by every junkdrawer.works project: one sign-in, good for an hour, serves them all.
 const KS = 'carry-on.sync', KT = 'junkdrawer.google';
-const RETRY = { retry: true };
+const RETRY = { retry: true }, BUSY = { busy: true };
 const OFFLINE = 'You’re offline. Changes are kept here and go to Drive when you’re back online.';
+// What went wrong, in Google's own terms (Drive API v3 guide, "Resolve errors"). A Google account's storage is shared
+// by Drive, Gmail and Photos, so a full one is common, and nothing here can fix it.
+const FULL = 'Your Google storage is full, so Drive can’t take your changes; they’re safe here. To sync again, free up space in Google Drive, Gmail or Photos, or get more storage.';
+function trouble(e) {
+  if (e === BUSY) return 'Google Drive is busy right now. Try again in a few minutes.';
+  if (e?.reason === 'storageQuotaExceeded') return FULL;
+  if (e?.http > 0) return `Google Drive said no (error ${e.http}).`;
+  return 'Couldn’t reach Google Drive. Check the connection and try again.';
+}
+// Google asks for these to be tried again after a wait that grows each time (the same guide: 403 rateLimitExceeded and
+// userRateLimitExceeded, 429, and 500, 502, 503 and 504): Drive is busy, not saying no.
+const busyNow = e => e?.http === 429 || [500, 502, 503, 504].includes(e?.http)
+  || (e?.http === 403 && ['rateLimitExceeded', 'userRateLimitExceeded'].includes(e.reason));
 
 const get = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
@@ -58,11 +71,20 @@ async function api(method, path, body, type, t = tok) {
   if (!t) throw { auth: true };
   const headers = { Authorization: 'Bearer ' + t.token };
   if (type) headers['Content-Type'] = type;
-  const r = await fetch(API + path, { method, headers, body });
+  // A request that got no answer at all (no connection, or cut off) is a connection problem; one Google answered with a
+  // refusal says why in its body: { error: { errors: [{ reason }] } }.
+  let r;
+  try { r = await fetch(API + path, { method, headers, body }); } catch { throw { net: true }; }
   // Google refused the sign-in: forget it here, and for the other projects unless one has a newer one already.
   if (r.status === 401) { if (get(KT)?.token === t.token) put(KT, null); if (tok?.token === t.token) tok = null; throw { auth: true }; }
-  if (!r.ok) throw { http: r.status };
-  return r.status === 204 ? null : r.json();
+  if (!r.ok) {
+    let why = null;
+    try { why = (await r.json())?.error; } catch { /* no reason given */ }
+    throw { http: r.status, reason: String(why?.errors?.[0]?.reason || why?.status || '') };
+  }
+  if (r.status === 204) return null;
+  // The answer cut off as it came is a connection problem too. (One that isn't JSON at all is a SyntaxError.)
+  return r.json().catch(e => { throw e instanceof SyntaxError ? e : { net: true }; });
 }
 const query = meta => {
   const [k, v] = Object.entries(meta.appProperties)[0];
@@ -103,6 +125,20 @@ async function learnAccount(g) {
   if (get(KT)?.token === t.token) put(KT, t);
 }
 
+// A busy Drive (busyNow) is tried again after 2 seconds, then 4, as Google's guide asks, and then given up on till the
+// next sync (BUSY). Stopping saving meanwhile ends it there, giving undefined.
+async function patiently(f, g, waits = 0) {
+  try { return await f(); } catch (e) {
+    if (!busyNow(e) || g !== gen) throw e;
+    if (waits >= 2) throw BUSY;
+    await new Promise(r => setTimeout(r, 2000 * 2 ** waits));
+    if (g !== gen) return undefined;
+    return patiently(f, g, waits + 1);
+  }
+}
+
+// What run() gives when something was saved here while it ran: Drive has the merged copy, and sync() goes round again.
+const AGAIN = { again: true };
 // One sync: read the Drive copy, merge, write back what changed on either side.
 async function run(tries, g) {
   const local = readLocal(), localText = canon(local);
@@ -136,7 +172,9 @@ async function run(tries, g) {
       if (String(after.version) !== String(wrote.version)) throw RETRY;
     }
     if (g !== gen) return false;
-    if (canon(readLocal()) !== localText) throw RETRY; // saved here meanwhile: merge again
+    // Saved here meanwhile, which isn't another device: this run ends, leaving the working copy as it is, and the
+    // next merges the new change with what Drive has now. That's the merged copy, so it isn't a first merge again.
+    if (canon(readLocal()) !== localText) { st.fileId = file.id; saveSt(); return AGAIN; }
     const changed = out !== localText;
     if (changed) { try { localStorage.setItem(KEY, out); } catch { /* keep what's on screen */ } }
     st.fileId = file.id; st.last = Date.now(); saveSt();
@@ -153,8 +191,9 @@ function sync() {
   if (busy) { again = true; return busy; }
   setStatus('busy');
   const g = gen;
-  busy = run(0, g).then(changed => {
+  busy = patiently(() => run(0, g), g).then(changed => {
     if (g !== gen) return false;
+    if (changed === AGAIN) { again = true; return false; }
     setStatus('ok');
     if (changed) ups.forEach(f => { try { f(); } catch (e) { console.error('Carry On: showing synced changes failed', e); } });
     return changed;
@@ -162,9 +201,11 @@ function sync() {
     if (g !== gen) return false;
     if (e?.auth) setStatus('tap');
     else if (e?.unreadable) setStatus('error', 'The file in your Drive isn’t readable, so it was left alone. Save a backup here, then delete that file from the Carry On folder to start it fresh.');
-    // With no connection at all it isn't a problem to fix: it syncs by itself when the connection comes back.
+    // With no connection at all it isn't a problem to fix: it syncs by itself when the connection comes back. Nor is a
+    // busy Drive: the next try is at most five minutes off.
     else if (!navigator.onLine) setStatus('offline', OFFLINE);
-    else setStatus('error', e === RETRY ? 'Another device kept saving. Try again in a moment.' : 'Couldn’t reach Google Drive. Check the connection and try again.');
+    else if (e === BUSY) setStatus('wait', 'Google Drive is busy right now. It tries again in a few minutes.');
+    else setStatus('error', e === RETRY ? 'Another device kept saving. Try again in a moment.' : trouble(e));
     return false;
   }).then(changed => {
     busy = null;
@@ -203,7 +244,7 @@ function gotToken(r) {
   setStatus('busy');
   // Google's window lets someone pick any account, whatever login_hint asked for, so ask Google whose this is
   // before using it, or telling the other junkdrawer.works projects whose it is.
-  account(t).then(who => {
+  patiently(() => account(t), g).then(who => {
     if (g !== gen) return; // saving stopped meanwhile
     if (!who.email) throw { http: 0 };
     if (st.email && !sameAccount(who.email, st.email)) {
@@ -215,7 +256,7 @@ function gotToken(r) {
     st.on = true; if (!st.email) { st.email = who.email; st.name = who.name; } saveSt();
     sync();
   }).catch(e => {
-    if (g === gen) setStatus(st.on ? 'error' : 'off', e?.auth ? 'Google sign-in didn’t finish.' : 'Couldn’t reach Google Drive. Check the connection and try again.');
+    if (g === gen) setStatus(st.on ? 'error' : 'off', e?.auth ? 'Google sign-in didn’t finish.' : trouble(e));
   });
 }
 // Turn it on. With a sign-in from any junkdrawer.works project still good, no Google window at all.
@@ -253,12 +294,13 @@ function title() {
   return status === 'busy' ? 'Syncing with Google Drive'
     : status === 'tap' ? 'Tap to sign in to Google again and sync'
       : status === 'error' ? note + ' Tap to try again.'
-        : status === 'offline' ? note
+        : status === 'offline' || status === 'wait' ? note
           : 'Synced with Google Drive' + (st.last ? ' ' + ago(st.last) : '') + '. Tap to sync now.';
 }
 const CLOUD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.7 9.1 4.7 4.7 0 0 0 7 18.5z"/></svg>';
 
-// The header button: a cloud with a dot, green when synced, amber while syncing or offline, red when it needs a tap.
+// The header button: a cloud with a dot, green when synced, amber while syncing, offline or waiting for a busy Drive,
+// red when it needs a tap.
 function chip(btn) {
   if (!btn) return;
   if (!CLIENT_ID) { btn.hidden = true; return; }
@@ -283,7 +325,7 @@ function card(host, { bring = false } = {}) {
   const line = () => status === 'busy' ? 'Syncing now.'
     : status === 'tap' ? 'Google signs you out after an hour. Tap <b>Sync now</b> to sign back in; your changes are safe here meanwhile.'
       : status === 'error' ? ''
-        : status === 'offline' ? esc(note)
+        : status === 'offline' || status === 'wait' ? esc(note)
           : st.last ? `Last synced ${ago(st.last)}.` : '';
   function draw() {
     if (!host.isConnected) return false; // the screen it was on has gone
@@ -323,8 +365,8 @@ export const drive = {
   chip, card, changed, now, stop,
   onUpdate(f) { ups.push(f); }, // synced data landed in localStorage
   // Drive turned on or off, syncing or synced: f(status), status being 'off', 'busy', 'ok' (a sync has ended well),
-  // 'offline', 'tap' or 'error'. Watching stops once alive() is false (the bit of page has gone), or when f returns
-  // false.
+  // 'offline', 'wait' (Drive was busy; it tries again by itself), 'tap' or 'error'. Watching stops once alive() is
+  // false (the bit of page has gone), or when f returns false.
   watch(f, alive) { if (CLIENT_ID) watch(f, alive); },
   watchers: () => watchers.length, // for the tests
 };
