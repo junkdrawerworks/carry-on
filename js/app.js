@@ -2040,7 +2040,7 @@ function settingsView() {
       const at = document.activeElement, free = !at || at === document.body || at === main || (at.tagName === 'H1' && main.contains(at));
       if (!driveHost.isConnected || (!free && !driveHost.contains(at))) return false;
       driveHost.querySelector('button')?.focus({ preventScroll: true });
-    });
+    }, () => driveHost.isConnected);
   });
   // Erasing this device leaves the Google Drive copy alone, so with Drive on it says so, before and after. Drive can
   // be turned on or off while this is on screen.
@@ -2061,7 +2061,7 @@ function settingsView() {
       on ? h('p', { class: 'muted small' }, 'To remove it from Drive too, delete the Carry On folder there.') : '');
   };
   drawZone();
-  queueMicrotask(() => drive.watch(() => { if (!zone.isConnected) return false; drawZone(); }));
+  queueMicrotask(() => drive.watch(() => { if (!zone.isConnected) return false; drawZone(); }, () => zone.isConnected));
   let file;
   return [
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
@@ -2164,4 +2164,4 @@ if (!linked) reopenKept();
 if ('serviceWorker' in navigator && !single && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // For the tests and the screenshots.
-window.carryOn = { store, M, R, D, render };
+window.carryOn = { store, M, R, D, render, watchers: drive.watchers };

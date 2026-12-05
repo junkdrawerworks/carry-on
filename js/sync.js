@@ -31,6 +31,7 @@ let status = 'off', note = '', busy = null, again = false, client = null, gisLoa
 // Goes up whenever saving stops (Stop, Erase, or either in another tab), so a sync already under way then
 // leaves Drive and this device alone instead of putting back what it read before.
 let gen = 0;
+// watchers: { f, alive } for each bit of page that shows the status, kept while alive() says it's still on the page.
 const ups = [], watchers = [];
 
 const saveSt = () => put(KS, st);
@@ -43,7 +44,15 @@ const sameAccount = (a, b) => !!a && String(a).toLowerCase() === String(b).toLow
 const usable = t => good(t) && (!st.email || sameAccount(t.email, st.email));
 // This page's sign-in, or a newer one another junkdrawer.works project saved, if it's usable.
 const live = () => usable(tok) || (usable(get(KT)) && !!(tok = get(KT)));
-function setStatus(s, n = '') { status = s; note = n; for (const f of [...watchers]) { try { if (f() === false) watchers.splice(watchers.indexOf(f), 1); } catch { watchers.splice(watchers.indexOf(f), 1); } } }
+const unwatch = w => { const i = watchers.indexOf(w); if (i >= 0) watchers.splice(i, 1); };
+// Lets go of the bits of page that have gone (a Settings screen drawn again holds a new card), so they don't pile up,
+// each holding its old screen, while nothing calls setStatus (with Drive off, say).
+const sweep = () => { for (const w of [...watchers]) { let on = false; try { on = w.alive(); } catch { /* gone */ } if (!on) unwatch(w); } };
+function setStatus(s, n = '') {
+  status = s; note = n;
+  sweep();
+  for (const w of [...watchers]) { try { if (w.f() === false) unwatch(w); } catch { unwatch(w); } }
+}
 
 async function api(method, path, body, type, t = tok) {
   if (!t) throw { auth: true };
@@ -296,9 +305,9 @@ function card(host) {
       else { armed = false; stop(); }
     }));
   }
-  watch(draw);
+  watch(draw, () => host.isConnected);
 }
-function watch(f) { watchers.push(f); f(); }
+function watch(f, alive = () => true) { sweep(); watchers.push({ f, alive }); f(); }
 
 // The page saved something: send it along shortly.
 function changed() {
@@ -312,7 +321,10 @@ export const drive = {
   isOn: () => !!CLIENT_ID && st.on,
   chip, card, changed, now, stop,
   onUpdate(f) { ups.push(f); }, // synced data landed in localStorage
-  watch(f) { if (CLIENT_ID) watch(f); }, // Drive turned on or off, or synced; return false to stop watching
+  // Drive turned on or off, or synced. Watching stops once alive() is false (the bit of page has gone), or when f returns
+  // false.
+  watch(f, alive) { if (CLIENT_ID) watch(f, alive); },
+  watchers: () => watchers.length, // for the tests
 };
 
 if (CLIENT_ID) {

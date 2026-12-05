@@ -3414,6 +3414,26 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Settings drawn again and again, with Google Drive off =================
+// Each drawing of Settings watches Google Drive's status for its card and its Erase line. Those of a screen that has
+// gone are let go, rather than piling up, each holding its old screen, while nothing changes the status.
+{
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g });
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/settings');
+  await page.waitForSelector('.card.drive h2');
+  const watching = () => page.evaluate(() => window.carryOn.watchers());
+  const at = await watching();
+  for (let i = 0; i < 50; i++) {
+    await page.click('[data-key="laundry:+"]');
+    await page.click('[data-key="laundry:-"]');
+  }
+  assert.ok((await watching()) <= 3, `watching ${await watching()} after 100 drawings (${at} at first)`);
+  assert.equal(await page.locator('.stepper output').innerText(), '7 days');
+  await ctx.close();
+}
+
 // ================= Google Drive catches up when the connection comes back =================
 // A change made offline waits here, and the cloud says so in amber, not as a problem in red. When the connection
 // comes back it goes to Drive by itself, with nothing tapped. And a page brought back after the hour's sign-in has run
