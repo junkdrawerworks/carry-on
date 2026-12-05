@@ -233,6 +233,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.ok(!(await rowsText(page)).includes('Snacks'));
   assert.equal(await leftSays(), 'On your list, but not what this trip calls for, or that you left off: each says why. Pack any of them anyway.');
   await page.click('.left-head');
+  await drawn(page);
   assert.equal(await page.getByRole('heading', { name: /^Left off this trip/ }).locator('button[aria-expanded="true"]').count(), 1, 'Left off is a heading with its button');
   assert.equal(await page.getByRole('button', { name: 'Pack it, Warm coat', exact: true }).count(), 1, 'each button names its thing');
   const left = page.locator('.left .row', { hasText: 'Snacks' });
@@ -321,13 +322,16 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
 
   // Hide what's done.
   await page.locator('.switch input').check();
+  await drawn(page);
   assert.ok(!(await rowsText(page)).includes('Phone charger'));
   await page.locator('.switch input').uncheck();
+  await drawn(page);
 
   // Coming home: the hotel checklist first, then only what went, without why it went.
   await tickRow(page, 'Plug adapter');
   assert.match(await row(page, 'Plug adapter').locator('small.why').innerText(), /Type C\/F/, 'going, it says why');
   await page.click('text=Coming home');
+  await drawn(page);
   const back = await rowsText(page);
   assert.ok(back.includes('Phone charger') && back.includes('Toothpaste') && back.includes('Plug adapter'));
   assert.ok(!back.includes('Passport'), 'nothing that wasn’t packed');
@@ -372,6 +376,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await page.locator('.edit-row', { hasText: 'Poncho' }).click();
   await page.selectOption('.sheet select >> nth=2', 'all');
   await page.click('.sheet .btn.primary');
+  await drawn(page);
   assert.doesNotMatch(await page.locator('.edit-row', { hasText: 'Poncho' }).innerText(), /Only when/);
   // Delete, and undo.
   await page.locator('.edit-row', { hasText: 'Poncho' }).click();
@@ -1460,6 +1465,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await toastUndo(page);
   assert.match(await page.locator('.bag', { hasText: 'Day bag' }).innerText(), /Sunglasses/, 'Undo puts it back');
   await page.click('.left-head');
+  await drawn(page);
   await page.locator('.left .row', { hasText: 'Warm coat' }).locator('button').click();
   assert.equal(await said(), 'Warm coat is on the list, in Clothes.');
   await toastUndo(page);
@@ -1493,6 +1499,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual((await howMany.locator('option').allInnerTexts()).slice(-3), ['One for each day (up to 5)', 'Two for each day (up to 10)', 'Three for each day (up to 15)']);
   await howMany.selectOption({ label: 'Two for each day (up to 10)' });
   await page.click('.sheet .btn.primary');
+  await drawn(page);
   assert.equal(await page.locator('.edit-row', { hasText: 'Socks' }).locator('.name').innerText(), 'Socks · two a day');
   // A count over 6, as a pasted "Hangers x10" has, shows in How many and stays when something else is changed.
   await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-hangers', name: 'Hangers', bag: 's-clothes', qty: 10 })); render(); });
@@ -1719,8 +1726,10 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await row(page, 'Souvenir mug').count(), 0, 'Undo takes it off');
   // With things ticked going, coming home lists only those: something bought there is listed with them.
   await page.click('text=Going');
+  await drawn(page);
   for (const n of ['Belt', 'Shoes']) await tickRow(page, n);
   await page.click('text=Coming home');
+  await drawn(page);
   const things = () => page.locator('main .bag:not(.jobs) .name').allInnerTexts();
   await addHome('Maple syrup', '👕 Clothes');
   assert.deepEqual((await things()).sort(), ['Belt', 'Maple syrup', 'Shoes']);
@@ -1740,6 +1749,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Something just for this trip, packed going, then put on My list, where it comes one a day: it was packed, so
   // on a trip under way its tick stays, and it comes home too.
   await page.click('text=Going');
+  await drawn(page);
   await page.click('text=Add something for this trip');
   await page.fill('.sheet input[type="text"]', 'Wool socks');
   await page.selectOption('.sheet select', { label: '👕 Clothes' });
@@ -1750,6 +1760,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await row(page, 'Wool socks').locator('.name').innerText(), 'Wool socks ×3');
   assert.equal(await tick('Wool socks').getAttribute('aria-checked'), 'true', 'still packed');
   await page.click('text=Coming home');
+  await drawn(page);
   assert.deepEqual((await things()).sort(), ['Belt', 'Maple syrup', 'Shoes', 'Wool socks ×3']);
   // Not bringing it back says so, with Undo, and so does changing your mind.
   await more(page, 'Shoes');
@@ -2607,6 +2618,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.locator('.sheet .chip', { hasText: 'Wedding (deleted)' }).click();
   await page.locator('.sheet .chip', { hasText: /Dressing up$/ }).first().click();
   await page.click('.sheet .btn.primary');
+  await drawn(page);
   assert.equal(await said('Suit'), 'Suit Only for 👔 dressing up');
   assert.deepEqual(await page.evaluate(() => window.carryOn.store.doc.items['i-suit'].when), ['dressy']);
   // A job that comes only for an occasion is a job, not a thing.
@@ -2921,6 +2933,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
 
   // With Hide done on, two quick taps down the list tick the two things tapped.
   await page.locator('.switch input').check();
+  await drawn(page);
   await row(page, 'Floss').evaluate(el => el.scrollIntoView({ block: 'center' }));
   const [floss, razor] = [await row(page, 'Floss').boundingBox(), await row(page, 'Razor').boundingBox()];
   await page.touchscreen.tap(floss.x + 40, floss.y + floss.height / 2);
@@ -2930,6 +2943,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await row(page, 'Floss').count(), 1, 'still showing right after');
   await until(async () => !(await row(page, 'Razor').count()), 'Hide done to put them away');
   await page.locator('.switch input').uncheck();
+  await drawn(page);
 
   // A tick shows at once on the row tapped, with its bag's count, before the page is drawn again.
   const inPage = (name, fn) => page.evaluate(([n, fn]) => eval(fn)([...document.querySelectorAll('main li.row')].find(li => li.querySelector('.name').textContent === n)), [name, fn.toString()]);
@@ -3025,6 +3039,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await wait(1500);
   assert.deepEqual(await toasts(), ['Everything for Chicago is packed.'], 'just the once');
   await page.click('text=Coming home');
+  await drawn(page);
   await allBut('back', 'Shoes');
   await tickRow(page, 'Shoes');
   assert.deepEqual((await toasts()).slice(1), ['All back in the bags. Safe trip home.']);
@@ -3034,6 +3049,60 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.waitForSelector('.pass h1');
   await wait(300);
   assert.equal(await page.locator('#toast').isHidden(), true);
+  await ctx.close();
+}
+
+// ================= A trip's switches show at once =================
+// Going or Coming home, Hide done, Left off's Show and Hide and a choice in What this trip calls for show what they did
+// at once, and the trip is drawn again just after (app.js drawAfterPaint), as a tick is: on a slow phone with a long
+// list, drawing the trip takes most of a second, and the tap showed only when that was done.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  // Clicked in the page and read straight away, before anything else runs: the control has changed, the list hasn't.
+  const atOnce = sel => page.evaluate(sel => {
+    const b = document.querySelector(sel), list = document.querySelector('main .trip-list');
+    b.click();
+    return { pressed: b.getAttribute('aria-pressed'), expanded: b.getAttribute('aria-expanded'), checked: b.checked, words: b.textContent, kept: b.isConnected, list: list.isConnected };
+  }, sel);
+  let now = await atOnce('[data-key="mode:back"]');
+  assert.deepEqual([now.pressed, now.kept, now.list], ['true', true, true], 'Coming home shows pressed, before the trip is drawn again');
+  await drawn(page);
+  assert.equal(await page.locator('main .bag h2').first().innerText(), 'LEAVING THE HOTEL', 'and just after, the trip coming home');
+  assert.equal(await page.locator('[data-key="mode:go"]').getAttribute('aria-pressed'), 'false');
+  now = await atOnce('[data-key="mode:go"]');
+  assert.deepEqual([now.pressed, now.kept, now.list], ['true', true, true], 'Going, the same');
+  await drawn(page);
+  assert.notEqual(await page.locator('main .bag h2').first().innerText(), 'LEAVING THE HOTEL');
+  now = await atOnce('main .switch input');
+  assert.deepEqual([now.checked, now.kept, now.list], [true, true, true], 'Hide done shows on');
+  await drawn(page);
+  assert.equal(await page.evaluate(() => window.carryOn.store.hide), true);
+  assert.equal(await page.locator('main .switch input').isChecked(), true);
+  await page.locator('main .switch input').uncheck();
+  await drawn(page);
+  now = await atOnce('main .left-head');
+  assert.deepEqual([now.expanded, now.words.endsWith('Hide'), now.kept, now.list], ['true', true, true, true], 'Left off shows open');
+  await drawn(page);
+  assert.ok(await page.locator('main .left .rows .left-row').count() > 0, 'and its list just after');
+  now = await atOnce('main .left-head');
+  assert.deepEqual([now.expanded, now.words.endsWith('Show'), now.kept, now.list], ['false', true, true, true], 'and closed again');
+  await drawn(page);
+  assert.equal(await page.locator('main .left .rows').count(), 0);
+  // What this trip calls for: the sheet shows the choice at once, and the trip under it is drawn just after.
+  await page.click('[data-key="conds"]');
+  await until(() => sheetOpen(page), 'the sheet');
+  const cond = await page.evaluate(() => {
+    const list = document.querySelector('main .trip-list');
+    document.querySelector('#sheet [data-key="cond:hot:on"]').click();
+    return [document.querySelector('#sheet [data-key="cond:hot:on"]').getAttribute('aria-pressed'), list.isConnected];
+  });
+  assert.deepEqual(cond, ['true', true], 'Yes for Hot shows at once, before the trip under the sheet is drawn again');
+  await drawn(page);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'cond:hot:on', 'the focus stays on it');
+  assert.ok(await page.locator('main .needs .chip', { has: page.locator('b', { hasText: /^Hot$/ }) }).count(), 'the trip calls for Hot just after');
+  await closeSheet(page);
   await ctx.close();
 }
 
@@ -3196,11 +3265,13 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await tickRow(page, job);
   assert.deepEqual(await heard(), ['Leaving the house: 1 of 6 done']);
   await page.click('text=Coming home');
+  await drawn(page);
   await page.waitForSelector('.seg.mode [aria-pressed="true"]:has-text("Coming home")');
   await heard();
   await tickRow(page, 'Toothpaste');
   assert.deepEqual(await heard(), ['1 of 7 back in the Liquids bag'], 'coming home');
   await page.click('text=Going');
+  await drawn(page);
   // Everything but one thing packed; its tick finishes the trip, which is all that's said.
   await page.evaluate(() => {
     const { store, M, R, render } = window.carryOn, t = Object.values(store.doc.trips)[0], p = R.plan(store.doc, t, 'go');
@@ -3241,6 +3312,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await fits(page, 'the trip with its bag chips');
   // Coming home, in the order the bags come: the hotel checklist first.
   await page.click('text=Coming home');
+  await drawn(page);
   assert.match(await chips.first().getAttribute('aria-label'), /^Leaving the hotel, 0 of 5 done$/);
   // My list: icons alone, named for a screen reader.
   await page.goto(base + '#/list');
@@ -3367,8 +3439,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await page.locator('main .add-extra').count(), 1, 'Add something stays');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'all-bags', 'the focus on the line');
   await line.click();
+  await drawn(page);
   assert.equal(await line.count(), 0);
   assert.match(await page.locator('main .bag').first().innerText(), /All \d+ packed · show/, 'the bags, folded as before');
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('main .bag [data-key]')), true, 'the focus on the first bag');
   await page.reload();
   await page.waitForSelector('.pass h1');
   assert.equal(await line.count(), 0, 'shown, they stay shown');
@@ -3382,8 +3456,10 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // With Hide done on, the bags shown from the line still show what's in them, with no switch to turn it off.
   await page.evaluate(() => { window.carryOn.store.hide = true; window.carryOn.render(); });
   await line.click();
+  await drawn(page);
   const clothes = page.locator('main .bag', { has: page.locator('h2', { hasText: 'Clothes' }) });
   await clothes.locator('.bag-done').click();
+  await drawn(page);
   assert.ok(await clothes.locator('li.row.done').count() > 1, 'Hide done hides nothing while it’s all packed');
   await clothes.locator('li.row.done .tick').first().click();
   await drawn(page);
@@ -3402,10 +3478,12 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.waitForSelector('.pass h1');
   // Coming home too.
   await page.click('text=Coming home');
+  await drawn(page);
   await allBut('back', '');
   assert.equal(await line.innerText(), 'All back in the bags · show');
   assert.equal(await stamp.innerText(), 'HOME');
   await line.click();
+  await drawn(page);
   assert.equal(await page.locator('main .bag h2').first().innerText(), 'LEAVING THE HOTEL');
   await fits(page, 'the trip, all packed');
   await ctx.close();
@@ -3420,12 +3498,14 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
   await page.locator('.switch input').check();
+  await drawn(page);
   const line = page.locator('main .bag[data-bag="s-toiletries"] .bag-done');
   await tickRow(page, 'Floss');
   assert.equal(await line.count(), 0, 'for the moment the tick stays, and nothing is hidden');
   await until(async () => !(await row(page, 'Floss').count()), 'the tick to go');
   assert.equal(await line.innerText(), '1 packed · show');
   await line.click();
+  await drawn(page);
   assert.equal(await row(page, 'Floss').locator('.tick').getAttribute('aria-checked'), 'true', 'shown again');
   assert.equal(await line.innerText(), 'Hide packed');
   await tickRow(page, 'Floss');
@@ -3437,17 +3517,20 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   assert.equal(await line.innerText(), '1 packed · show');
   // While they're showing, what's ticked stays; Hide packed folds it away, keeping the line where it was.
   await line.click();
+  await drawn(page);
   await tickRow(page, 'Razor');
   await wait(1500);
   assert.equal(await row(page, 'Razor').count(), 1, 'showing, a tick stays');
   await line.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
   const y = await line.evaluate(el => el.getBoundingClientRect().top);
   await line.click();
+  await drawn(page);
   assert.equal(await row(page, 'Razor').count(), 0, 'Hide packed hides them');
   assert.equal(await line.innerText(), '2 packed · show');
   assert.ok(Math.abs(await line.evaluate(el => el.getBoundingClientRect().top) - y) <= 1, 'the line stays where it was');
   // This device's, like Hide done: nothing of it goes in the list or to Google Drive.
   await line.click();
+  await drawn(page);
   assert.ok(await page.evaluate(() => /:done"/.test(localStorage.getItem('carry-on.device')) && !JSON.stringify(window.carryOn.store.doc).includes(':done')), 'kept on this device only');
   // A packed bag folded into its line shows what's in it, and something unticked there leaves the rest showing.
   const docs = page.locator('main .bag[data-bag="s-documents"]');
@@ -3455,6 +3538,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('#sheet >> text=It’s all packed already');
   await until(async () => /^All 5 packed · show$/.test(await docs.locator('.bag-done').innerText()), 'the bag to fold');
   await docs.locator('.bag-done').click();
+  await drawn(page);
   assert.equal(await docs.locator('li.row.done').count(), 5, 'shown, its packed things show');
   await tickRow(page, 'Wallet');
   await wait(1500);
@@ -3474,6 +3558,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
   await page.locator('.switch input').focus();
   await page.keyboard.press('Space');
+  await drawn(page);
   const bag = page.locator('main .bag[data-bag="s-toiletries"]');
   const names = await bag.locator('.row .name').allInnerTexts();
   const ticked = () => page.evaluate(() => { const { store } = window.carryOn, t = Object.values(store.doc.trips)[0]; return Object.keys(t.marks || {}).filter(k => t.marks[k].v === 1).map(k => store.doc.items[k.slice(2)].name); });
@@ -3506,6 +3591,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
   await page.locator('.switch input').check();
+  await drawn(page);
   await row(page, 'Floss').evaluate(el => el.scrollIntoView({ block: 'center' }));
   const b = await row(page, 'Floss').locator('.tick').boundingBox();
   await page.touchscreen.tap(b.x + 40, b.y + b.height / 2);
@@ -3569,6 +3655,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.locator('#sheet .last-pick').click();
   await page.click('#sheet .btn.primary');
   await until(async () => !(await sheetOpen(page)), 'Save');
+  await drawn(page);
   assert.match(await page.locator('.edit-row', { hasText: 'Phone charger' }).innerText(), /Packed last/);
   assert.match(await page.locator('.edit-row', { hasText: 'Headphones' }).innerText(), /^Headphones$/);
   await page.goto(base + '#/');

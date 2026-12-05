@@ -176,9 +176,9 @@ function focusFirst(keys) {
   for (const k of keys) { const x = byKey(main, k); if (x) { x.focus({ preventScroll: true }); return; } }
 }
 
-// A redraw put off until the screen has shown what a tap did (a tick, a bag folding), so the tap shows at once even
-// on a slow phone with a long list: drawing the whole trip again takes most of a second there. One at a time, and
-// none if the page has been drawn meanwhile.
+// A redraw put off until the screen has shown what a tap did (a tick, a bag folding, Going or Coming home, Hide done,
+// a choice in What this trip calls for), so the tap shows at once even on a slow phone with a long list: drawing the
+// whole trip again takes most of a second there. One at a time, and none if the page has been drawn meanwhile.
 let drawPending = false;
 function drawAfterPaint(redraw = render) {
   drawPending = true;
@@ -428,6 +428,12 @@ const theBag = b => (/\b(bag|case|pack|backpack|suitcase|pouch|kit|box|tote|purs
 // Coming home. A pick lasts the day, so a trip switched back to Going while packing opens on Coming home the morning
 // you leave the hotel. Its luggage tag counts the same way.
 const tripMode = t => store.mode(t.id, today()) || (today() >= t.end ? 'back' : 'go');
+// Going or Coming home, tapped: the switch shows it at once, and the trip is drawn the other way just after.
+function pickMode(e, t, to) {
+  for (const b of e.currentTarget.parentNode.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+  store.setMode(t.id, to, today());
+  drawAfterPaint();
+}
 
 // A plan's groups as a trip shows them going: the bags, the last things out the door, then the jobs.
 const goingGroups = p => [...p.groups, ...(p.last ? [p.last] : []), ...p.tasks];
@@ -754,12 +760,12 @@ function tripView(t) {
           h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, info.name), why ? h('small', { id: wid }, why) : null)));
       }))),
     h('div', { class: 'seg mode', role: 'group', 'aria-label': 'Packing to leave or to come home' },
-      h('button', { type: 'button', 'data-key': 'mode:go', 'aria-pressed': String(mode === 'go'), onclick: () => { store.setMode(t.id, 'go', today()); render(); } }, 'Going'),
-      h('button', { type: 'button', 'data-key': 'mode:back', 'aria-pressed': String(mode === 'back'), onclick: () => { store.setMode(t.id, 'back', today()); render(); } }, 'Coming home')),
+      h('button', { type: 'button', 'data-key': 'mode:go', 'aria-pressed': String(mode === 'go'), onclick: e => pickMode(e, t, 'go') }, 'Going'),
+      h('button', { type: 'button', 'data-key': 'mode:back', 'aria-pressed': String(mode === 'back'), onclick: e => pickMode(e, t, 'back') }, 'Coming home')),
     h('div', { class: 'progress' },
       h('div', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':' + mode, p.done, p.total)),
       h('p', { class: complete ? 'all' + (finished ? ' just' : '') : null }, complete ? h('span', { html: ICONS.check }) : null, h('b', {}, packedWords(p, mode)[0]), packedWords(p, mode)[1]),
-      complete ? null : h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-key': 'hide', checked: hide, onchange: e => { store.hide = e.target.checked; render(); } }), h('span', {}, 'Hide done'))),
+      complete ? null : h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-key': 'hide', checked: hide, onchange: e => { store.hide = e.target.checked; drawAfterPaint(); } }), h('span', {}, 'Hide done'))),
     // Each bag, in the order they come, with how much of it is done, to go straight to it on a long list.
     oneLine ? null : jumpRow((mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)).map(g => {
       const done = g.rows.filter(r => r.done).length, jobs = g.bag.kind !== 'bag';
@@ -773,8 +779,7 @@ function tripView(t) {
     // Coming home, the hotel checklist (chargers in the wall, the safe) comes first, then the bags.
     oneLine ? h('button', { type: 'button', class: 'all-bags', 'data-key': 'all-bags', onclick: () => {
       store.setOpen(allKey, true);
-      render();
-      main.querySelector('.bag [data-key]')?.focus({ preventScroll: true });
+      drawAfterPaint(() => { render(); main.querySelector('.bag [data-key]')?.focus({ preventScroll: true }); });
     } }, h('span', { html: ICONS.check }), h('span', {}, mode === 'go' ? `All ${p.total} packed` : 'All back in the bags', h('span', { class: 'muted' }, mode === 'go' ? ' · show the bags' : ' · show'))) : null,
     // The list itself, which prints in two columns.
     h('div', { class: 'trip-list' },
@@ -1023,11 +1028,15 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
     head,
     b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
     all && !open
-      ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { store.setOpen(t.id + ':' + b.id, true); render(); })
+      ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { store.setOpen(t.id + ':' + b.id, true); drawAfterPaint(); })
       : rows.length ? h('ul', { class: 'rows' }, rows.map(r => itemRow(t, g, r, mode, why, jobs, hide))) : h('p', { class: 'muted small pad' }, 'All done here.'),
     all && open && !held && !printing ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, 'Fold it up'), e => foldUp(e.currentTarget, t, g, mode, jobs)) : null,
-    hidden ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, `${hidden} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`, h('span', { class: 'muted' }, ' · show')), () => { store.setOpen(t.id + ':' + b.id + ':done', true); render(); })
-      : peek && !all && done ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, jobs ? 'Hide what’s done' : mode === 'go' ? 'Hide packed' : 'Hide what’s back in'), e => { store.setOpen(t.id + ':' + b.id + ':done', false); holdStill(e.currentTarget.getBoundingClientRect().top, render); }) : null);
+    hidden ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, `${hidden} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}`, h('span', { class: 'muted' }, ' · show')), () => { store.setOpen(t.id + ':' + b.id + ':done', true); drawAfterPaint(); })
+      : peek && !all && done ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'done:' + b.id }, jobs ? 'Hide what’s done' : mode === 'go' ? 'Hide packed' : 'Hide what’s back in'), e => {
+        store.setOpen(t.id + ':' + b.id + ':done', false);
+        const y = e.currentTarget.getBoundingClientRect().top;
+        drawAfterPaint(() => holdStill(y, render));
+      }) : null);
 }
 
 // A packed bag folded into one line: "All 8 packed · show".
@@ -1132,7 +1141,14 @@ function leftOff(t, left, leftBags, mode) {
   };
   return h('section', { class: 'left' },
     // The heading holds the button, so it's found among the headings.
-    h('h2', { class: 'left-title' }, h('button', { type: 'button', class: 'left-head', 'data-key': 'left', 'aria-expanded': String(open), onclick: () => { store.setOpen(t.id + ':left', !open); render(); } },
+    h('h2', { class: 'left-title' }, h('button', { type: 'button', class: 'left-head', 'data-key': 'left', 'aria-expanded': String(open), onclick: e => {
+      // Shown or hidden at once, as the button says, and the list drawn after; a second tap goes by what's shown now.
+      const b = e.currentTarget, now = !store.isOpen(t.id + ':left');
+      store.setOpen(t.id + ':left', now);
+      b.setAttribute('aria-expanded', String(now));
+      b.querySelector(':scope > .small').textContent = now ? 'Hide' : 'Show';
+      drawAfterPaint();
+    } },
       `Left off this trip (${left.length + leftBags.length})`,
       h('span', { class: 'muted small', 'aria-hidden': 'true' }, open ? 'Hide' : 'Show'))),
     // What it is, open or not: not things forgotten, but what this trip doesn't call for (or what was left off).
@@ -1340,13 +1356,13 @@ function condSheet(id, at = '') {
       h('h3', { id: 'condTags' }, 'What’s on'),
       h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'condTags' }, M.tags(doc()).map(g => {
         const on = !!t.set?.[g.id]?.v;
-        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'data-key': 'tag:' + g.id, 'data-k': g.id, 'aria-pressed': String(on), onclick: () => { store.apply(d => M.setCond(d, id, g.id, on ? null : true)); draw(); render(); } }, pic(g.icon, g.name));
+        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'data-key': 'tag:' + g.id, 'data-k': g.id, 'aria-pressed': String(on), onclick: () => { store.apply(d => M.setCond(d, id, g.id, on ? null : true)); draw(); drawAfterPaint(); } }, pic(g.icon, g.name));
       })),
       h('p', { class: 'brings muted small' }, brings(new Set(M.tags(doc()).filter(g => t.set?.[g.id]?.v).map(g => g.id)))),
       h('h3', { id: 'condTravel' }, 'Getting there'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'condTravel' }, M.TRAVEL.map(k => {
         const info = R.CONDITIONS.find(x => x.k === k);
-        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => M.putTrip(d, { id, travel: k })); draw(); render(); } }, pic(info.icon, info.name));
+        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => M.putTrip(d, { id, travel: k })); draw(); drawAfterPaint(); } }, pic(info.icon, info.name));
       })),
       h('h3', {}, 'Place and weather'),
       h('p', { class: 'muted small' }, 'Auto follows the place and the forecast. Yes or No sets it for this trip only.'),
@@ -1359,7 +1375,7 @@ function condSheet(id, at = '') {
         const unknown = (k === 'abroad' || k === 'plug') && R.legs(t).length > 1 ? (notLooked.length ? `, ${andList(notLooked)} ${notLooked.length > 1 ? 'weren’t' : 'wasn’t'} looked up` : '')
           : (k === 'abroad' || k === 'plug') && !t.place?.cc ? (!t.place ? ', no place for this trip' : t.place.lat === undefined ? ', the place wasn’t looked up' : '') : '';
         const autoText = c.auto[k] === undefined ? 'unknown' + unknown : c.auto[k] ? 'yes' : 'no';
-        const pickState = s => { store.apply(d => M.setCond(d, id, k, s === 'auto' ? null : s === 'on')); draw(); render(); };
+        const pickState = s => { store.apply(d => M.setCond(d, id, k, s === 'auto' ? null : s === 'on')); draw(); drawAfterPaint(); };
         return h('li', { 'data-k': k },
           h('span', { class: 'auto-name' }, h('span', { 'aria-hidden': 'true' }, info.icon), ' ', h('b', {}, info.name),
             h('small', { id: 'auto-' + k }, `Automatic: ${autoText}${c.auto[k] && c.why[k] ? ` · ${c.why[k]}` : c.auto[k] === false && c.no[k] ? ` · ${c.no[k]}` : ''}`)),
@@ -1873,7 +1889,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       if (inBag() && last.checked !== !!x?.last?.v) fields.last = last.checked;
       if (!then) close();
       applyCounting(d => M.putItem(d, fields));
-      render();
+      drawAfterPaint();
       if (trip) sayChange({ now: true });
       // Moved to another bag in My list, it's somewhere else on the page now, often far down: said, with a way there.
       // After what a higher How many unticked, which has an Undo.
