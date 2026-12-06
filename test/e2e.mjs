@@ -2627,6 +2627,29 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await row(page, 'Mail and deliveries back on').locator('.tick').click();
   await drawn(page);
   assert.equal(await page.locator('.all-bags').count(), 1, 'unticked: still folded');
+  // On Trips, its luggage tag says so from its last day, and a trip under way before it doesn't; all back in the bags,
+  // the line wraps short of the HOME stamp, on a narrow phone too. The trip that's over has none while you're away again.
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  const tagOf = name => page.locator('.tag-card', { has: page.locator('h2', { hasText: name }) });
+  assert.equal(await tagOf('Last day').locator('.home-jobs').innerText(), '🏡 1 job for when you’re home');
+  assert.equal(await tagOf('Midway').locator('.home-jobs').count(), 0, 'not before the last day');
+  assert.equal(await page.locator('.home-line').count(), 0, 'away again: none under the trip that’s over');
+  // (Where the stamp lands, once it has thumped down.)
+  const clear = () => page.evaluate(() => {
+    const tag = [...document.querySelectorAll('.tag-card')].find(x => x.querySelector('.home-jobs')), stamp = tag.querySelector('.stamp');
+    for (const a of stamp.getAnimations()) a.finish();
+    const s = stamp.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(tag.querySelector('.home-jobs'));
+    return [...range.getClientRects()].every(r => r.right <= s.left || r.bottom <= s.top || r.top >= s.bottom || r.left >= s.right);
+  });
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await clear(), true, `the line clear of the stamp at ${width}`);
+    await fits(page, `Trips with a tag’s jobs for home at ${width}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   // Over: beside Used up, on Coming home, where it opens.
   await page.evaluate(() => {
     const { store, M, render } = window.carryOn;
@@ -2637,6 +2660,23 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.waitForSelector('.used-up');
   assert.equal(await page.evaluate(() => document.querySelector('.used-up').previousElementSibling?.dataset.bag), 's-home');
   await fits(page, 'a trip that’s over with its jobs for home');
+  // Home from it, with no trip under way: on Trips, a line under it above Used up says how many are left, and opens the
+  // trip at them, the list in view below the top bar with the focus on its heading. It goes once they're all ticked.
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.removeTrip(M.removeTrip(d, 'mid'), 'last')); });
+  await page.goto(base + '#/');
+  const homeLine = page.locator('.past li', { hasText: 'Over' }).locator('.home-line');
+  assert.equal(await homeLine.innerText(), '🏡 5 jobs for when you’re home');
+  assert.deepEqual(await page.locator('.past li', { hasText: 'Over' }).locator('.home-line, .used-line').evaluateAll(xs => xs.map(x => x.className)), ['home-line', 'used-line']);
+  await fits(page, 'Trips with jobs for home and what a trip used up');
+  await homeLine.click();
+  await page.waitForSelector('.pass h1');
+  assert.deepEqual(await page.evaluate(() => { const a = document.activeElement, r = a.closest('.bag').getBoundingClientRect(); return [a.textContent, r.top >= document.querySelector('.bar').offsetHeight && a.getBoundingClientRect().bottom <= innerHeight, scrollY > 0]; }), ['Back home', true, true], 'the list in view below the top bar, the focus on its heading');
+  await tickRow(page, 'Water main and water heater back on');
+  await page.goto(base + '#/');
+  assert.equal(await homeLine.innerText(), '🏡 4 jobs for when you’re home');
+  await page.evaluate(() => { const { store, M, R, render } = window.carryOn; store.apply(d => M.markAll(d, 'over', R.plan(d, d.trips.over, 'back').home.flatMap(g => g.rows).map(r => r.key), 1)); render(); });
+  assert.equal(await homeLine.count(), 0, 'all ticked: the line goes');
+  assert.equal(await page.locator('.used-line').innerText(), 'Used up: Toothpaste', 'Used up stays');
   await ctx.close();
 }
 

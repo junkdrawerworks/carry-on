@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, usedGot, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, alsoBy, ways, byWords, clock } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, usedGot, restock, homeLeft, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, alsoBy, ways, byWords, clock } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -1371,6 +1371,35 @@ test('used up, then ticked as packed on a later trip: it counts as got, and the 
   later();
   const theirs = M.mark(older(packed), 'next', 'p:s-clothes-belt', 1);
   for (const m of [M.mergeDocs(packed, theirs), M.mergeDocs(theirs, packed)]) assert.deepEqual(got(m), got(packed));
+});
+
+test('jobs for when you’re home on Trips: under the latest trip that’s over, while you’re home from it, till they’re all ticked', () => {
+  const t0 = '2026-12-05', was = clock.today;
+  clock.today = () => t0;
+  try {
+    const put = (x, id, start, end) => M.putTrip(x, { id, start, end, travel: 'drive', place: { name: 'Chicago', cc: 'US', country: 'United States' } });
+    const trips = x => put(put(put(x, 'old', '2026-10-01', '2026-10-05'), 'last', '2026-11-20', '2026-11-25'), 'soon', '2026-12-10', '2026-12-12');
+    let d = trips(M.addList(M.setPref(starter(), 'home', 'US'), starterHome()));
+    const list = M.bags(d).find(M.isHome), jobs = M.items(d, list.id).map(x => 'r:' + x.id);
+    const h = homeLeft(d, t0);
+    assert.deepEqual([h.trip.id, h.bag.id, h.left.map(r => r.key)], ['last', list.id, jobs], 'the latest that’s over, not one still to come');
+    d = M.markAll(d, 'last', jobs.slice(0, 3), 1);
+    assert.deepEqual(homeLeft(d, t0).left.map(r => r.key), jobs.slice(3), 'what’s ticked isn’t named');
+    assert.equal(homeLeft(M.markAll(d, 'last', jobs, 1), t0), null, 'all ticked: none, though an older trip has them all to do');
+    // Away again: none once another trip has begun since it ended, on its first day, or its last.
+    for (const [start, end] of [['2026-12-03', '2026-12-08'], ['2026-11-25', '2026-12-05'], [t0, t0]]) assert.equal(homeLeft(put(d, 'now', start, end), t0), null, `away ${start} to ${end}`);
+    // A trip with no list for home shows nothing: none on My list, or the list left off it, or not what it calls for.
+    assert.equal(homeLeft(trips(M.setPref(starter(), 'home', 'US')), t0), null, 'none on My list');
+    assert.equal(homeLeft(M.mark(d, 'last', 'x:' + list.id, 'skip'), t0), null, 'left off');
+    assert.equal(homeLeft(M.putBag(d, { id: list.id, when: ['work'] }), t0), null, 'only for work');
+    // Two lists for home: the first with any left is where it opens.
+    const two = M.putItem(M.putBag(M.markAll(d, 'last', jobs, 1), { id: 'home2', name: 'The garden', icon: '🌱', kind: 'back', home: true }), { id: 'i-hose', name: 'Hose back on', bag: 'home2' });
+    assert.deepEqual([homeLeft(two, t0).bag.id, homeLeft(two, t0).left.map(r => r.name)], ['home2', ['Hose back on']]);
+    // Nothing over yet: none.
+    assert.equal(homeLeft(d, '2026-10-01'), null);
+  } finally {
+    clock.today = was;
+  }
 });
 
 test('a trip that’s over keeps the list it had; one still to come or under way follows My list', () => {

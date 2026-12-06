@@ -295,8 +295,10 @@ main > h1 + .card { margin-top: 14px; }
 .tag-card .dates { font-weight: 600; }
 .tag-card .meter { margin: 10px 0 4px; background: color-mix(in srgb, var(--kraft-ink) 14%, transparent); }
 .tag-card .packed { font-size: 14px; font-weight: 600; }
-/* The jobs to do ahead, under the count: "3 jobs to do by Wed". */
-.tag-card .ahead { font-size: 14px; font-weight: 650; color: var(--accent-text); }
+/* The jobs to do ahead, under the count: "3 jobs to do by Wed"; from the last day, "3 jobs for when you’re home". */
+.tag-card .ahead, .tag-card .home-jobs { font-size: 14px; font-weight: 650; color: var(--accent-text); }
+/* All back in the bags, the HOME stamp sits at the foot of the tag: the jobs for home wrap short of it. */
+.tag-card:has(.stamp) .home-jobs { padding-right: 76px; }
 /* With nothing coming up: a blank tag, fainter, for the next trip. */
 .tag-card.blank { background: color-mix(in srgb, var(--kraft) 40%, transparent); box-shadow: none; }
 .tag-card.blank .where { font-weight: 600; }
@@ -311,10 +313,11 @@ main > h1 + .card { margin-top: 14px; }
 .past .again { font-size: 14px; font-weight: 650; color: var(--accent-text); text-decoration: none; padding: 12px 8px; white-space: nowrap; }
 /* The stamp a trip that's over earned, small, beside its name and dates. */
 .stamp.mini { position: static; flex: none; font-size: 14px; padding: 0 6px; border-width: 2px; border-radius: 6px; transform: rotate(-6deg); }
-/* Under the latest trip that's over: what it used up and isn't got yet, a line of its own that opens that list. */
-.past li:has(.used-line) { flex-wrap: wrap; }
-.past .used-line { flex: 1 0 100%; margin-top: -8px; padding: 0 2px 10px; font-size: 14px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
-.past .used-line b { color: var(--accent-text); font-weight: 650; }
+/* Under the latest trip that's over: the jobs for when you're home still to do, and what it used up and isn't got yet,
+   each a line of its own that opens that list. */
+.past li:has(.used-line, .home-line) { flex-wrap: wrap; }
+.past .used-line, .past .home-line { flex: 1 0 100%; margin-top: -8px; padding: 0 2px 10px; font-size: 14px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.past .used-line b, .past .home-line b { color: var(--accent-text); font-weight: 650; }
 
 /* ---------- a luggage tag opening into its boarding pass ----------
    The trip's name moves and grows from the tag to the pass, and the rest fades across, in a quarter of a second, and

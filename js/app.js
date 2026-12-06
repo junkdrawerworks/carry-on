@@ -160,15 +160,16 @@ function render() {
   if (moved) {
     current = screen;
     const at = page === '' || page === 'list' ? history.state?.n || '' : '';
-    // From Trips' Used up line: its list just under the top bar, with the focus on its heading.
-    const used = page === 'trip' && toUsed === decodeURIComponent(id) ? main.querySelector('.used-up h2') : null;
-    toUsed = '';
-    window.scrollTo(0, used ? used.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 12
+    // From Trips' Used up line, or its line for the jobs for when you're home: that list just under the top bar (a list
+    // of jobs from the top of its card), with the focus on its heading.
+    const part = page === 'trip' && toPart?.id === decodeURIComponent(id) ? main.querySelector(toPart.sel) : null;
+    toPart = null;
+    window.scrollTo(0, part ? (part.closest('.bag') || part).getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 12
       : scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : placeYs.get(at) ?? 0);
     tripY = pageY = scrollY;
     pin.shown = false; pin.glide = null; pinStill();
     shownAt = at;
-    (used || h1 || main).focus({ preventScroll: true });
+    (part || h1 || main).focus({ preventScroll: true });
   }
   else if (onTitle) h1?.focus({ preventScroll: true });
   // One drawn again but hidden (a thing Find a thing no longer finds, renamed in its sheet) can't take the focus, which
@@ -463,8 +464,10 @@ function yourTrips() {
 
 // ---------- trips ----------
 
-// Set by Trips' Used up line: the trip it opens goes to its Used up list rather than its top, once.
-let toUsed = '';
+// Set by Trips' Used up line, or its line for the jobs for when you're home: the trip it opens goes to that list
+// rather than its top, once. { id: the trip's, sel: the list's heading } (Not by a click opening a new tab, which
+// leaves this page as it is.)
+let toPart = null;
 function homeView() {
   const t0 = today();
   const all = M.trips(doc());
@@ -474,6 +477,9 @@ function homeView() {
   // Under the latest trip that's over, what it used up that isn't got yet: "Used up: Toothpaste, Poop bags and 4 more",
   // which opens that list. It goes once everything's got, or packed on a later trip.
   const restock = R.restock(doc(), t0), left = restock?.left.map(x => x.name) || [];
+  // Above it, while you're home from that trip, the jobs for when you're home not done yet: "🏡 3 jobs for when you’re
+  // home", which opens the trip at them. It goes once they're all ticked, or another trip has begun.
+  const home = R.homeLeft(doc(), t0);
   return [
     h('div', { class: 'page-head' },
       h('h1', {}, 'Trips'),
@@ -494,7 +500,9 @@ function homeView() {
           earned(t) ? h('span', { class: 'sr-only' }, earned(t) === 'back' ? 'All back in the bags' : 'All packed') : null),
         earned(t) ? h('span', { class: 'stamp mini', 'aria-hidden': 'true' }, earned(t) === 'back' ? 'Home' : 'Packed') : null,
         h('a', { class: 'again', href: `#/again/${t.id}`, 'aria-label': `Go again, ${title(t)}` }, 'Go again'),
-        restock?.trip.id === t.id ? h('a', { class: 'used-line', href: `#/trip/${t.id}`, 'data-key': 'used-line', onclick: () => { toUsed = t.id; } },
+        home?.trip.id === t.id ? h('a', { class: 'home-line', href: `#/trip/${t.id}`, 'data-key': 'home-line', onclick: e => { if (plainClick(e)) toPart = { id: t.id, sel: `.bag[data-bag="${CSS.escape(home.bag.id)}"] h2` }; } },
+          h('span', { 'aria-hidden': 'true' }, home.bag.icon + ' '), h('b', {}, plural(home.left.length, 'job')), ' for when you’re home') : null,
+        restock?.trip.id === t.id ? h('a', { class: 'used-line', href: `#/trip/${t.id}`, 'data-key': 'used-line', onclick: e => { if (plainClick(e)) toPart = { id: t.id, sel: '.used-up h2' }; } },
           h('b', {}, 'Used up: '), left.length > 3 ? `${left.slice(0, 2).join(', ')} and ${left.length - 2} more` : andList(left)) : null)))) : null,
     lately(M.deletedLately(doc()).filter(d => d.kind === 'trip'), 'deleted:trips', 'Deleted in the last 30 days. Each comes back as it was, ticks and all.'),
   ];
@@ -621,6 +629,7 @@ function tagCard(t) {
   // pictures are words for a screen reader, or nothing where the words beside them say it.
   // How it gets there, by its pictures: ✈️, or with Also, ✈️🚗.
   const by = R.ways(t).map(k => R.CONDITIONS.find(x => x.k === k).icon).join('');
+  const homeLeft = t.end <= t0 ? p.home.flatMap(g => g.rows).filter(r => !r.done).length : 0;
   return h('a', { class: 'tag-card' + (now ? ' now' : ''), href: `#/trip/${t.id}`, onclick: e => { if (plainClick(e)) slideFrom(e.currentTarget.querySelector('h2'), `#/trip/${t.id}`, t.id); } },
     h('span', { class: 'hole', 'aria-hidden': 'true' }),
     fitted('h2', t),
@@ -632,7 +641,10 @@ function tagCard(t) {
     // Finished this visit, its stamp thumps down the first time Trips shows it.
     p.done === p.total && p.total ? stamp(mode, tagThumps.delete(t.id + mode)) : null,
     h('span', { class: 'packed' }, packedWords(p, mode).join('')),
-    aheadWords(p) ? h('span', { class: 'ahead' }, h('span', { 'aria-hidden': 'true' }, R.AHEAD.icon + ' '), aheadWords(p)) : null);
+    aheadWords(p) ? h('span', { class: 'ahead' }, h('span', { 'aria-hidden': 'true' }, R.AHEAD.icon + ' '), aheadWords(p)) : null,
+    // From its last day, the jobs for when you're home not done yet, as the trip shows them: "🏡 3 jobs for when you’re
+    // home". (Before the trip it can have jobs to do ahead instead, never both.)
+    homeLeft ? h('span', { class: 'home-jobs' }, h('span', { 'aria-hidden': 'true' }, p.home.find(g => g.rows.some(r => !r.done)).bag.icon + ' '), `${plural(homeLeft, 'job')} for when you’re home`) : null);
 }
 
 // ---------- a luggage tag opening into its boarding pass ----------

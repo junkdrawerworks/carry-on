@@ -657,12 +657,25 @@ export function usedUp(doc, trip) {
   }));
 }
 
+// The trips that are over, the latest first.
+const pastTrips = (doc, t0) => M.trips(doc).filter(x => x.end < t0).sort((a, b) => b.start.localeCompare(a.start) || b.end.localeCompare(a.end) || a.id.localeCompare(b.id));
+
 // What's still to buy again: the latest trip that's over with anything used up, and what of that isn't got yet (nor
 // packed on a later trip), while some of it isn't. Trips shows it under that trip. { trip, left: [as usedUp] } or null.
 export function restock(doc, t0 = today()) {
-  const t = M.trips(doc).filter(x => x.end < t0).sort((a, b) => b.start.localeCompare(a.start) || b.end.localeCompare(a.end) || a.id.localeCompare(b.id)).find(x => usedUp(doc, x).length);
+  const t = pastTrips(doc, t0).find(x => usedUp(doc, x).length);
   const left = t ? usedUp(doc, t).filter(x => !x.got) : [];
   return left.length ? { trip: t, left } : null;
+}
+
+// The jobs for when you're home still to do after the latest trip that's over, as the trip shows them, while you're
+// home from it: none once another trip has begun since it ended, nor for a trip with no list for home. Trips shows them
+// under that trip. { trip, bag (the first list with any left), left: [rows] } or null.
+export function homeLeft(doc, t0 = today()) {
+  const t = pastTrips(doc, t0)[0];
+  if (!t || M.trips(doc).some(x => x.start >= t.end && x.start <= t0 && x.end >= t0)) return null;
+  const lists = plan(doc, t, 'back').home.filter(g => g.rows.some(r => !r.done));
+  return lists.length ? { trip: t, bag: lists[0].bag, left: lists.flatMap(g => g.rows.filter(r => !r.done)) } : null;
 }
 
 // Ticks on too few: the mark keys of things ticked going whose count is higher in after than in before (a longer
