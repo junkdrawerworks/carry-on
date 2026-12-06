@@ -5886,7 +5886,8 @@ for (const hour of [8, 10]) {
 
 // ================= Big enough to tap =================
 // The Web Content Accessibility Guidelines ask for 44 by 44 CSS px (WCAG 2.2, 2.5.5 Target Size, Enhanced); chips and
-// small buttons are 40 tall, as much as the look allows, and everything is well over the 24 of 2.5.8.
+// small buttons look 40 tall, as much as the look allows, but take a tap 44 tall, and everything is well over the 24
+// of 2.5.8.
 {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
@@ -5898,6 +5899,18 @@ for (const hour of [8, 10]) {
     .filter(([, rw, rh]) => rw < w || rh < h), [sel, w, h]);
   assert.deepEqual(await under('main .crumb, main .mode button, main label.switch, main .row .more, main .bag-done', 44, 44), []);
   assert.deepEqual(await under('main .btn.small, main .chip', 0, 40), []);
+  // A tap just inside 44 px tall, centred on one that looks smaller, still reaches it (one that looks 40 tall reaches 2 px
+  // above and below), each brought to the middle of the screen first, as only what's on the screen can be found by where
+  // it is.
+  const missed = sel => page.evaluate(sel => [...document.querySelectorAll(sel)].filter(el => el.getClientRects().length).flatMap(el => {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = el.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 20), out = (44 - r.height) / 2 - 0.25;
+    const hit = y => { const at = document.elementFromPoint(x, y); return at === el || el.contains(at); };
+    return hit(r.top - out) && hit(r.bottom + out) ? [] : [el.getAttribute('aria-label') || el.textContent.trim()];
+  }), sel);
+  assert.deepEqual(await missed('main .jump .chip, main .needs .chip, main .btn.small'), [], 'chips and small buttons on the trip');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await drawn(page);
   // The weather's and each bag's small round buttons look 36 across, but take a tap 44 across.
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('main .icon-btn.small')].map(b => b.offsetWidth - 2 * parseFloat(getComputedStyle(b, '::before').left)).filter(w => w < 44)), []);
   await page.click('.needs-head .btn');
@@ -5905,7 +5918,18 @@ for (const hour of [8, 10]) {
   assert.deepEqual(await under('#sheet .seg.tiny button', 48, 40), [], 'Auto, Yes and No');
   assert.deepEqual(await under('#sheet .seg:not(.tiny) button, #sheet .sheet-top .icon-btn', 0, 44), []);
   assert.deepEqual(await under('#sheet .chip', 0, 40), []);
+  assert.deepEqual(await missed('#sheet .seg.tiny button, #sheet .chip'), [], 'Auto, Yes and No, and the chips, in the sheet');
   await closeSheet(page);
+  // My list: a bag's Change, Add, the occasions, and a bag's icons.
+  await page.goto(base + '#/list');
+  await page.waitForSelector('.bag.edit');
+  assert.deepEqual(await missed('main .jump .chip, main .btn.small, main .chips .chip'), [], 'on My list');
+  await page.locator('.bag.edit .bag-head .btn').first().click();
+  await until(() => sheetOpen(page), 'the bag editor');
+  assert.deepEqual(await missed('#sheet .icon-pick button'), [], 'the icon picker');
+  await closeSheet(page);
+  await page.goBack();
+  await page.waitForSelector('.pass h1');
   await page.click('text=Add something for this trip');
   await until(() => sheetOpen(page), 'the sheet');
   assert.deepEqual(await under('#sheet label.check', 0, 44), [], 'Put it on my list for every trip');

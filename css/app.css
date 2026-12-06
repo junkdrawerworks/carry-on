@@ -158,6 +158,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (hover: hover) { .btn.primary:hover { filter: brightness(1.06); } }
 .btn.big { min-height: 52px; font-size: 17px; padding: 0 20px; }
 .btn.small { min-height: 40px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
+/* Chips, small buttons, Auto/Yes/No and the icon picker look 40 or 42 tall but take a tap 44 tall, the size the Web
+   Content Accessibility Guidelines ask for (WCAG 2.2, 2.5.5 Target Size, Enhanced), from the room around them: the gaps
+   between them are wider than the 2 px each reaches into. (Measured from inside the border, 1.5 px on all but Auto/Yes/No.) */
+.btn.small, .chip, .seg.tiny button, .icon-pick button { position: relative; }
+.btn.small::before, .chip::before, .seg.tiny button::before, .icon-pick button::before { content: ''; position: absolute; inset: -3.5px 0; }
+.seg.tiny button::before { inset: -2px 0; }
+.icon-pick button::before { inset: -2.5px; }
 .btn.danger { border-color: var(--accent-text); color: var(--accent-text); background: none; }
 .btn.danger-quiet { border-color: transparent; color: var(--accent-text); background: none; }
 .btn.quiet { border-color: transparent; color: var(--muted); }
@@ -398,7 +405,8 @@ main > h1 + .card { margin-top: 14px; }
 /* Chips that go straight to a bag: one row that scrolls sideways on a phone, as the weather does, and wraps where
    there's room. */
 .jump { margin: 0 -16px 14px; }
-.jump ul { display: flex; gap: 6px; margin: 0; padding: 0 16px 4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+/* The 2 px of room above the chips is the reach of their taps (.chip::before), which the row would cut off. */
+.jump ul { display: flex; gap: 6px; margin: -2px 0 0; padding: 2px 16px 4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .jump .chip { gap: 4px; padding: 4px 11px 4px 9px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .jump .chip > span:last-child:not(.jump-icon, .jump-name) { display: inline-flex; align-items: center; gap: 2px; }
 .jump .chip.all { color: var(--ok); background: color-mix(in srgb, var(--ok-soft) 45%, var(--paper)); }
@@ -408,7 +416,7 @@ main > h1 + .card { margin-top: 14px; }
 .jump-name { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 720px) {
   .jump { margin: 0 0 14px; }
-  .jump ul { flex-wrap: wrap; padding: 0; }
+  .jump ul { flex-wrap: wrap; margin: -2px 0; padding: 2px 0; }
 }
 /* On a trip, once the row has gone up under the top bar, the browser holds it there (app.js pinDraw says when it's
    held: stuck), with the bar's own backing, and it slides away (tucked) till a scroll up brings it back. Its controls
