@@ -201,6 +201,10 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   for (const c of ['Flying', 'Abroad', 'Different plugs', 'Rain', 'Work']) assert.ok(chips.some(x => x.includes(c)), `${c} chip`);
   // Some sun goes without saying beside Strong sun.
   assert.ok(chips.some(x => x.includes('Strong sun')) && !chips.some(x => x.includes('Some sun')), 'Strong sun, and no Some sun chip');
+  // And under the sunscreen, which comes for both, Strong sun's words once.
+  const sunWhy = await row(page, 'Sunscreen').locator('small.why').innerText();
+  assert.match(sunWhy, /😎 UV up to 7/);
+  assert.doesNotMatch(sunWhy, /🌤️/, sunWhy);
   // A chip opens the conditions sheet at its own row.
   const rainChip = page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Rain$/ }) });
   assert.equal(await rainChip.getAttribute('aria-label'), 'Rain: change');

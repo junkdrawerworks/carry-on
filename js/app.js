@@ -1358,7 +1358,9 @@ function itemRow(t, g, r, mode, whyMap, jobs, hide) {
   // matters, so only its note, where it is, and whether it's coming back are said.
   const id = 'r_' + r.key.replace(/[^\w-]/g, '_'), lines = [], going = mode === 'go';
   const line = (cls, ...text) => { const n = `${id}_${lines.length}`; lines.push(n); return h('small', { id: n, class: cls }, ...text); };
-  const why = !going ? [] : r.hits.map(k => { const info = R.condInfo(doc(), k); return info ? [h('span', { 'aria-hidden': 'true' }, info.icon), ' ', whyMap[k] || info.name] : null; }).filter(Boolean);
+  // Some sun goes without saying beside Strong sun, whose words it has then (as This trip calls for leaves its chip out).
+  const said = r.hits.filter(k => !(k === 'uv' && r.hits.includes('sun')));
+  const why = !going ? [] : said.map(k => { const info = R.condInfo(doc(), k); return info ? [h('span', { 'aria-hidden': 'true' }, info.icon), ' ', whyMap[k] || info.name] : null; }).filter(Boolean);
   const under = [
     r.gone ? line(null, 'Not coming back') : null,
     r.note ? line(null, r.note) : null,
