@@ -934,9 +934,19 @@ export function undoReplace(doc, before, after) {
   return out;
 }
 
+// A thing's rules, as Use their rules (adding a list, below) takes them from a thing coming in onto the one here with
+// its name: when it comes along (Bring it, Leave it home when…, Buy it there when…), how many, and its note. Not its
+// name, its bag or its place, nor Pack it last or Do it ahead, which are how you pack rather than what. The keys as
+// tag() has them; a key that isn't the same as any here never matches.
+const RULES = ['qty', 'per', 'note'];
+const ruleText = (x, tag = k => k) => canon({ ...Object.fromEntries(RULES.map(k => [k, x[k]])), when: x.when.map(tag).sort(), unless: x.unless.map(tag).sort(), buy: buyKeys(x).map(tag).sort(), every: !!plain(x.every) });
+
 // Adds another list to this one. A bag with the same name as one already here is that bag ("Toiletries" is the
 // Toiletries bag); a thing already on the list stays as it is and where it is, in whichever bag (a job, in a list
-// of jobs of the same kind); everything else comes in after what's here. A new bag comes only with something new
+// of jobs of the same kind), unless rules is on (Use their rules for the things you both have): then its rules
+// (ruleText) become theirs, as a change made here, each field with a time of its own only where it changes, so one on
+// another device meanwhile still counts; an occasion they name comes in as for a thing that's new. Everything else
+// comes in after what's here. A new bag comes only with something new
 // in it, so adding the same list twice changes nothing. An occasion with the same name as one here is that one (its
 // Wedding is your Wedding), so what comes for it, or stays home for it, does for yours. An occasion deleted here (a
 // starter one, or one with an id from here: your own list, sent back) comes in only with a bag or thing that comes in
@@ -946,10 +956,12 @@ export function undoReplace(doc, before, after) {
 // each bag's next place kept as they come, so a list of thousands comes in at once rather than taking a while for each
 // thing (it was a page frozen for 39 seconds at 4,750).
 const bagKey = name => norm(name).replace(/ (bag|kit|pouch|case)$/, '');
-export function addList(doc, list) {
+export function addList(doc, list, { rules = false } = {}) {
   const fresh = listDoc(list, 0);
   let next = doc;
-  const added = {};
+  const added = {}, ruled = {}, mine = new Map(), took = new Set();
+  // The things here before anything comes in, by kind and name, for their rules.
+  if (rules) for (const x of items(doc)) { const k = kindOf(doc.bags[x.bag]) + ' ' + norm(x.name); mine.set(k, [...(mine.get(k) || []), x]); }
   const free = (coll, id, prefix) => (next[coll][id] || (coll === 'items' && added[id]) ? newId(prefix) : id);
   const have = new Set(items(next).map(x => kindOf(next.bags[x.bag]) + ' ' + norm(x.name)));
   const onList = (it, kind) => have.has(kind + ' ' + norm(it.name));
@@ -972,7 +984,22 @@ export function addList(doc, list) {
     // tie() first: it can bring an occasion in, which changes next.
     const make = () => { const x = tie(b); bag = free('bags', b.id, 'b'); next = putBag(next, { ...x, ...plainOwn(b), id: bag, order: undefined }); };
     for (const it of its) {
-      if (onList(it, kindOf(b))) continue;
+      if (onList(it, kindOf(b))) {
+        // Their rules, from the first of theirs with the name, onto each here with it whose rules aren't theirs already.
+        const k = kindOf(b) + ' ' + norm(it.name);
+        if (!mine.has(k) || took.has(k)) continue;
+        took.add(k);
+        const theirs = ruleText(it, k => tagMap[k] || (waiting.has(k) ? '\0' + k : k));
+        for (const x of mine.get(k).filter(x => ruleText(x) !== theirs)) {
+          const y = tie(it), fields = { when: y.when, unless: y.unless, qty: y.qty, per: y.per, note: y.note };
+          if (!!plain(y.every) !== !!plain(x.every)) fields.every = !!plain(y.every);
+          if ([...buyKeys(y)].sort().join() !== [...buyKeys(x)].sort().join()) fields.buy = buyKeys(y);
+          const z = cleanItem({ ...x, ...fields, t: stamp(x) }, x.id);
+          delete z.del;
+          ruled[x.id] = z;
+        }
+        continue;
+      }
       if (!bag) make();
       const x = tie(it), id = free('items', it.id, 'i');
       const y = cleanItem({ ...x, id, bag, order: orderIn(bag), ...plainOwn(it), t: stamp(next.items[id]) }, id);
@@ -982,7 +1009,16 @@ export function addList(doc, list) {
     }
     if (!its.length && !bag) make();
   }
-  return Object.keys(added).length ? { ...next, items: { ...next.items, ...added } } : next;
+  return Object.keys(added).length || Object.keys(ruled).length ? { ...next, items: { ...next.items, ...added, ...ruled } } : next;
+}
+
+// The things and jobs in My list's order: the bags, then the lists of jobs before leaving home, before leaving the
+// hotel and for when you're home, each in its order.
+export const listItems = doc => ['bag', 'leave', 'back', 'home'].flatMap(k => bags(doc).filter(b => kindOf(b) === k)).flatMap(b => items(doc, b.id));
+// The things here that adding the list with Use their rules would change (addList, rules), in My list's order.
+export function ruledBy(doc, list) {
+  const after = addList(doc, list, { rules: true });
+  return listItems(doc).filter(x => after.items[x.id] !== x);
 }
 
 // What addList leaves as it is because the list has it already: the things (and jobs) coming in with the name of one

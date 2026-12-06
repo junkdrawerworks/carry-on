@@ -2210,6 +2210,7 @@ test('no change alters the doc it’s given, so each object’s text can be kept
     lastBag: x => M.putBag(x, { id: 's-daybag', last: true }), wash: x => M.setCond(x, 't1', 'laundry', false), got: x => M.mark(x, 't1', 'g:s-clothes-shoes', 1),
     ahead: x => M.putItem(x, { id: 's-clothes-belt', ahead: 3 }), aheadList: x => M.putBag(x, { id: 's-daybag', ahead: 2 }),
     home: x => M.putBag(x, { id: 's-back', home: true }), homeList: x => M.addList(x, starterHome()),
+    theirRules: x => M.addList(x, { bags: [{ id: 'q', name: 'Toiletries bag', kind: 'bag' }], items: [{ id: 'f', name: 'Floss', bag: 'q', unless: ['gym'], note: 'Mint', buy: ['abroad'], per: 'day', every: true }], tags: [] }, { rules: true }),
   };
   for (const [name, change] of Object.entries(changes)) {
     let out;
@@ -2948,6 +2949,55 @@ test('adding a list skips what’s already on it, in whichever bag, and adding i
   assert.deepEqual(fresh(M.addList(doc, parsePaste('Water the plants')), doc), ['Not in a bag: Water the plants']);
   // Twice: nothing more.
   assert.equal(M.canon(M.addList(added, mine)), M.canon(added));
+});
+
+// Use their rules for the things you both have: a link that marks Shampoo and Toothpaste "Leave it home when Long stay"
+// fixes the ones already here, as a change made here, field by field: when it comes along, buying it there, how many
+// and its note, never Pack it last, and only what differs. An occasion it names comes in as for a new thing, a deleted
+// one as a new one. Added again, nothing changes; Undo puts yours back.
+test('adding a list can take its rules for the things you both have, and Undo puts yours back', () => {
+  let doc = M.removeTag(M.putItem(starter(), { id: 's-electronics-phone-charger', last: true, note: 'The long cable' }), 'swim');
+  later();
+  const list = fitList(doc, {
+    bags: [{ id: 'q1', name: 'Liquids bag', kind: 'bag' }, { id: 'q2', name: 'Electronics', kind: 'bag' }, { id: 'q3', name: 'Clothes', kind: 'bag' }, { id: 'q4', name: 'Leaving the house', kind: 'leave' }],
+    items: [
+      { id: 'r1', name: 'Shampoo and conditioner', bag: 'q1', unless: ['o-long'], buy: ['abroad'] },
+      { id: 'r2', name: 'toothpaste', bag: 'q1', unless: ['o-long'] },
+      { id: 'r3', name: 'Deodorant', bag: 'q1' },
+      { id: 'r4', name: 'Phone charger', bag: 'q2' },
+      { id: 'r5', name: 'Socks', bag: 'q3', per: 'day', qty: 2, every: true },
+      { id: 'r6', name: 'Swimsuit', bag: 'q3', when: ['swim'] },
+      { id: 'r7', name: 'Kite', bag: 'q3' },
+      { id: 'r8', name: 'Water the plants', bag: 'q4', note: 'Ask Sam' },
+    ],
+    tags: [{ id: 'o-long', name: 'Long stay', icon: '🏡' }],
+  });
+  const named = (d, n) => M.items(d).find(x => x.name === n);
+  // Left off, as before: each of yours as it was.
+  const plainly = M.addList(doc, list);
+  for (const x of M.items(doc)) assert.equal(plainly.items[x.id], x, `${x.name} as it was`);
+  assert.deepEqual(M.ruledBy(doc, list).map(x => x.name), ['Toothpaste', 'Shampoo and conditioner', 'Phone charger', 'Socks', 'Swimsuit', 'Water the plants'], 'Deodorant is set the same on both');
+  const after = M.addList(doc, list, { rules: true }), long = M.tags(after).find(g => g.name === 'Long stay').id, swim = M.tags(after).find(g => g.name === 'Swimming');
+  assert.deepEqual([named(after, 'Shampoo and conditioner').unless, named(after, 'Shampoo and conditioner').buy.v, named(after, 'Toothpaste').unless], [[long], ['abroad'], [long]]);
+  assert.ok(swim && swim.id !== 'swim' && M.gone(after.tags.swim), 'Swimming comes in as a new one; the deleted one stays deleted');
+  assert.deepEqual(named(after, 'Swimsuit').when, [swim.id]);
+  const socks = named(after, 'Socks');
+  assert.deepEqual([socks.per, socks.qty, socks.every.v], ['day', 2, true]);
+  const charger = named(after, 'Phone charger'), was = doc.items['s-electronics-phone-charger'];
+  assert.deepEqual([charger.note, charger.last], ['', was.last], 'the note goes; Pack it last stays as it was, with its own time');
+  assert.equal(named(after, 'Water the plants').note, 'Ask Sam', 'a job too');
+  assert.equal(after.items['s-liquids-deodorant'], doc.items['s-liquids-deodorant'], 'one set the same isn’t touched');
+  assert.ok(named(after, 'Kite'), 'what’s new comes in as ever');
+  for (const x of M.ruledBy(doc, list)) assert.ok(after.items[x.id].t > x.t && after.items[x.id].bag === x.bag && after.items[x.id].order === x.order, `${x.name}: a change made here, in its own bag and place`);
+  // On a Long stay, Shampoo and Toothpaste stay home now.
+  const d = M.setCond(trip(after, {}), 't1', long, true);
+  assert.ok(!allNames(plan(d, d.trips.t1)).some(n => ['Toothpaste', 'Shampoo and conditioner'].includes(n)));
+  assert.equal(M.canon(M.addList(after, fitList(after, list), { rules: true })), M.canon(after), 'added again, nothing changes');
+  // Undo: yours as they were, and what came in gone again.
+  later();
+  const undone = M.undoReplace(after, doc, after);
+  assert.equal(M.canon(M.listOf(undone)), M.canon(M.listOf(doc)));
+  assert.deepEqual(M.tags(undone).map(g => g.name), M.tags(doc).map(g => g.name));
 });
 
 test('what adding a list leaves as you have it: the things on your list already, by name, a job among jobs', () => {

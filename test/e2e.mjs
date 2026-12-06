@@ -3703,6 +3703,27 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await page.goto(base + '#list=' + theirs);
   await until(() => sheetOpen(page), 'the list offer');
   assert.equal(await page.locator('.sheet .already').innerText(), 'It’s all on your list already, and stays as you have it.');
+  // Their rules for the things you both have, ticked: Toothpaste only when it's cold and Sunscreen on every trip, as
+  // theirs are, with an Undo that puts yours back. Water the plants is set the same on both, so it isn't counted.
+  const rules = page.locator('.sheet .check.rules');
+  assert.equal(await rules.locator('input').isChecked(), false, 'off till ticked');
+  assert.equal((await rules.innerText()).split('\n')[0], 'Use their rules for the 2 that differ');
+  await rules.locator('input').check();
+  assert.equal(await page.locator('.sheet .already').innerText(), 'It’s all on your list already. Toothpaste and Sunscreen take their rules; the rest stays as you have it.');
+  const rulesOf = () => page.evaluate(() => ['Toothpaste', 'Sunscreen', 'Water the plants'].map(n => Object.values(window.carryOn.store.doc.items).find(x => x.name === n).when.join(' ')));
+  const mineWere = await rulesOf();
+  await page.click('text=Add it to my list');
+  await until(async () => (await page.locator('#toast span').innerText()).startsWith('Nothing new'), 'the toast');
+  assert.equal(await page.locator('#toast span').innerText(), 'Nothing new: it’s all on your list already. Toothpaste and Sunscreen now have their rules.');
+  assert.deepEqual(await rulesOf(), ['cold', '', mineWere[2]]);
+  await toastUndo(page);
+  assert.deepEqual(await rulesOf(), mineWere, 'Undo puts yours back');
+  // The same list pasted rather than sent: what it says are first guesses, so no such box.
+  await page.click('text=Paste a list');
+  await page.fill('.sheet textarea', 'Liquids bag:\n- Toothpaste x3\n- Kite');
+  await page.click('.sheet .btn.primary');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) === 'YOUR PASTED LIST', 'the offer');
+  assert.equal(await page.locator('.sheet .check.rules').count(), 0);
   await closeSheet(page);
   await ctx.close();
 }

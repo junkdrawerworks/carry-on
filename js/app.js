@@ -2806,7 +2806,13 @@ function guessLine(list) {
 // What adding a list brought in: "Added 2 things and 1 job (into Leaving the house): Retainer, Camera, Feed the
 // cat.", "Added 4 bags, 1 list of jobs, 83 things, 19 jobs (14 of them into Leaving the house) and 3 occasions."
 // Jobs are counted as jobs, and where some went into a list of jobs of yours, it says which.
-function added(was, now) {
+// And with Use their rules, the things of yours that took them: "Toothpaste now has their rules.", "4 of yours now
+// have their rules." (the sheet named them).
+function added(was, now, took = []) {
+  const n = took.length, rules = !n ? '' : ` ${n > 3 ? `${n} of yours` : andList(took.map(x => x.name))} now ${n === 1 ? 'has' : 'have'} their rules.`;
+  return newOnes(was, now) + rules;
+}
+function newOnes(was, now) {
   const fresh = (coll, list) => list.filter(x => !was[coll][x.id] || M.gone(was[coll][x.id]));
   const bs = fresh('bags', M.bags(now)), its = fresh('items', M.items(now)), gs = fresh('tags', M.tags(now));
   const lists = bs.filter(b => b.kind !== 'bag').length;
@@ -2823,13 +2829,19 @@ function added(was, now) {
 }
 
 // The things coming in that are on your list already, which adding leaves as you have them: "4 are on your list
-// already and stay as you have them: Shampoo and conditioner, Toothpaste, Sunscreen and Pain reliever."
-function alreadySaid(list) {
+// already and stay as you have them: Shampoo and conditioner, Toothpaste, Sunscreen and Pain reliever." With Use their
+// rules ticked, took: the ones of yours that take theirs (model.js ruledBy), all of them ("… and take their rules: …")
+// or some ("Toothpaste and Sunscreen take their rules; the rest stay as you have them.").
+function alreadySaid(list, took = null) {
   const all = M.alreadyOn(doc(), list), on = [...new Set(all.map(x => x.name))], n = on.length;
   if (!n) return null;
-  if (all.length === list.items.length) return 'It’s all on your list already, and stays as you have it.';
-  const names = n > 4 ? `${on.slice(0, 3).join(', ')} and ${n - 3} more` : andList(on);
-  return n === 1 ? `${names} is on your list already and stays as you have it.` : `${n} are on your list already and stay as you have them: ${names}.`;
+  const every = took && took.length >= n, them = names => (names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names));
+  const some = took?.length && !every ? `${them(took.map(x => x.name))} ${took.length === 1 ? 'takes' : 'take'} their rules; the rest ${all.length === list.items.length ? 'stays as you have it' : 'stay as you have them'}.` : '';
+  if (all.length === list.items.length) return every ? 'It’s all on your list already, and takes their rules.' : some ? `It’s all on your list already. ${some}` : 'It’s all on your list already, and stays as you have it.';
+  const names = them(on);
+  if (some) return `${n} are on your list already: ${names}. ${some}`;
+  const stay = every ? ['takes their rules', 'take their rules'] : ['stays as you have it', 'stay as you have them'];
+  return n === 1 ? `${names} is on your list already and ${stay[0]}.` : `${n} are on your list already and ${stay[1]}: ${names}.`;
 }
 
 // A list from a link, its code kept beside where the screen was opened from in this place in the history until it's
@@ -2878,7 +2890,9 @@ function offerList(given, title, { back = null, link = false, code = '' } = {}) 
   const has = M.hasList(doc()), pasted = fitList(doc(), given);
   const sort = back ? sortLoose(pasted) : { placed: 0 };
   const allLoose = !pasted.bags.some(b => b.kind === 'bag' && !isLoose(b));
-  let chose = false, sorted = false;
+  // ruling: Use their rules for the things you both have, ticked (a list someone sent, not one pasted, whose first
+  // guesses would be no more than that).
+  let chose = false, sorted = false, ruling = false;
   // With no trips yet, the toast leads on to planning one. Undo comes first, after using a list instead of one.
   const onward = () => (M.trips(doc()).length ? undefined : { label: 'Plan a trip', run: () => go('#/new') });
   const replace = (close, list) => {
@@ -2895,17 +2909,25 @@ function offerList(given, title, { back = null, link = false, code = '' } = {}) 
     close();
     dropLink();
     let was = null;
-    const now = store.apply(d => M.addList(was = d, fitList(d, list)));
-    toast(added(was, now), onward());
+    const rules = ruling && link;
+    const now = store.apply(d => M.addList(was = d, fitList(d, list), { rules }));
+    // With their rules, what took them, and an Undo for the lot.
+    const took = rules ? M.listItems(was).filter(x => now.items[x.id] !== x) : [];
+    toast(added(was, now, took), took.length ? { label: 'Undo', run: () => apply(d => M.undoReplace(d, was, now)) } : onward());
     go('#/list');
   };
   const draw = () => sheet(title, close => {
     const list = sorted ? sort.list : pasted;
-    const already = has ? alreadySaid(list) : null;
+    // The things of yours whose rules aren't theirs: those Use their rules would change.
+    const differ = has && link ? M.ruledBy(doc(), fitList(doc(), list)) : [];
+    const already = has ? alreadySaid(list, ruling && differ.length ? differ : null) : null, both = new Set(M.alreadyOn(doc(), list).map(x => M.norm(x.name))).size;
     return [
       link ? h('p', { class: 'muted small' }, 'It becomes your own copy on this device. Change anything; theirs stays as it is. Their trips don’t come with it.') : null,
       h('p', {}, listSummary(list)),
-      already ? h('p', { class: 'muted small already' }, already) : null,
+      already ? h('p', { class: 'muted small already', role: 'status' }, already) : null,
+      differ.length ? h('label', { class: 'check rules' }, h('input', { type: 'checkbox', 'data-key': 'their-rules', checked: ruling, onchange: e => { ruling = e.target.checked; draw(); } }),
+        h('span', {}, differ.length === 1 ? `Use their rules for ${differ[0].name}` : differ.length >= both ? `Use their rules for the ${differ.length} you both have` : `Use their rules for the ${differ.length} that differ`,
+          h('small', { class: 'muted' }, 'When it comes along or stays home, how many, and its note, as they have it.'))) : null,
       // Only when the words can place something.
       sort.placed ? [
         h('label', { class: 'check sort' }, h('input', { type: 'checkbox', 'data-key': 'sort-loose', checked: sorted, onchange: e => { sorted = e.target.checked; draw(); } }),

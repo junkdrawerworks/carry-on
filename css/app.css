@@ -559,6 +559,11 @@ main > h1 + .card { margin-top: 14px; }
 /* A pasted list's choice to sort what's not in a bag, and what sorting did, over the preview. */
 .check.sort { margin: -4px 0 8px; }
 .sort-said { margin: -4px 0 12px; }
+/* A list someone sent: their rules for the things you both have, with a line under it on what that takes. */
+.check.rules { align-items: flex-start; margin: -4px 0 12px; }
+.rules input { flex: none; margin: 1px 0 0; }
+.rules > span { display: grid; gap: 2px; }
+.rules small { font-size: 13px; font-weight: 500; }
 /* An occasion's sheet: what comes along for it and stays home, each to open. */
 .occ-added { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--ok-soft); font-weight: 600; }
 .occ-things { margin: 0 0 10px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
