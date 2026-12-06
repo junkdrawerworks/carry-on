@@ -12,5 +12,10 @@
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "docs/phone-trips.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Your trips as luggage tags, with the weather and how much is packed" },
+    { "src": "docs/phone-trip.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "A trip: the forecast, and what it calls for" },
+    { "src": "docs/phone-bags.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Packing by bag, each thing saying why it came" }
   ]
 }
