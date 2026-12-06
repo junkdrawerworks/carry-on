@@ -324,6 +324,80 @@ test('weather: cold, cool and typical weather', () => {
   assert.equal(typ.typical, true); assert.equal(typ.rain, true); assert.equal(typ.sun, false); assert.equal(typ.cool, true);
 });
 
+test('some sun, a UV index of 3 or more, brings sunscreen but not the sun hat', () => {
+  const doc = M.setPref(starter(), 'home', 'US');
+  const go = (days, extra = {}) => {
+    const d = trip(doc, { place: { name: 'Miami', cc: 'US', country: 'United States', lat: 25.77, lon: -80.19 }, start: days[0].d, end: days.at(-1).d, wx: { at: 1, days, v: 2 }, ...extra });
+    return plan(d, d.trips.t1);
+  };
+  const typ = (d, uv) => ({ d, typ: 1, hi: 24, lo: 17, mm: 0, wet: 0, sn: 0, rad: 15, uv });
+  // Miami in January: 24 °C, UV 4.
+  let p = go([day('2027-01-12', 24, 17, { uv: 4.4 }), day('2027-01-13', 24, 18, { uv: 3.8 })]);
+  assert.equal(p.cond.auto.uv, true); assert.equal(p.cond.auto.sun, false); assert.equal(p.cond.auto.hot, false);
+  assert.equal(p.cond.why.uv, 'UV up to 4');
+  assert.ok(allNames(p).includes('Sunscreen'), 'sunscreen from UV 3');
+  assert.deepEqual(p.groups.flatMap(g => g.rows).find(r => r.name === 'Sunscreen').hits, ['uv']);
+  assert.ok(!allNames(p).includes('Sun hat'), 'not the sun hat');
+  assert.equal(p.left.find(l => l.item.name === 'Sun hat').why, 'Only when it’s hot or the sun’s strong');
+  // Past the forecast, by the estimate, rounded down as Strong sun's no is.
+  p = go([typ('2027-01-12', 5.7), typ('2027-01-13', 4.1)]);
+  assert.equal(p.cond.why.uv, 'UV about 5 then'); assert.equal(p.cond.no.sun, 'UV about 5 then');
+  // Strong sun is some sun too, by the same words.
+  p = go([day('2027-01-12', 24, 17, { uv: 8.2 })]);
+  assert.equal(p.cond.auto.uv, true); assert.equal(p.cond.why.uv, 'UV up to 8'); assert.equal(p.cond.why.sun, 'UV up to 8');
+  assert.ok(allNames(p).includes('Sun hat'));
+  // Under UV 3, neither, and it says how strong it got.
+  p = go([day('2027-01-12', 12, 4.5, { uv: 2.9 })]);
+  assert.equal(p.cond.auto.uv, false); assert.equal(p.cond.no.uv, 'UV up to 2');
+  assert.ok(!allNames(p).includes('Sunscreen'));
+  assert.equal(p.left.find(l => l.item.name === 'Sunscreen').why, 'Only when it’s hot or the sun’s strong or there’s some sun, or for swimming');
+  // Turned off by hand, it stays off; on by hand, it's on.
+  p = go([day('2027-01-12', 24, 17, { uv: 4.4 })], { set: { uv: { v: false, t: 1 } } });
+  assert.equal(p.cond.on.uv, false); assert.ok(!allNames(p).includes('Sunscreen'));
+  // A trip that's over, last looked up before there was Some sun, didn't have it.
+  const was = clock.today;
+  try {
+    clock.today = () => '2027-02-01';
+    p = go([day('2027-01-12', 24, 17, { uv: 4.4 })], { wx: { at: 1, days: [day('2027-01-12', 24, 17, { uv: 4.4 })] } });
+    assert.equal(p.cond.auto.uv, false); assert.equal(p.cond.no.uv, 'Looked up before Carry On checked for it');
+    assert.ok(!allNames(p).includes('Sunscreen'));
+    assert.ok(go([day('2027-01-12', 24, 17, { uv: 4.4 })]).cond.auto.uv, 'looked up since, it has it');
+  } finally { clock.today = was; }
+  // With stops, the place it's in.
+  let d = trip(doc, { place: { name: 'Chicago', cc: 'US', lat: 41.85, lon: -87.65 }, start: '2027-01-12', end: '2027-01-14', wx: { at: 1, v: 2, days: [day('2027-01-12', 0, -5, { uv: 1.2 }), day('2027-01-13', 0, -5, { uv: 1.1 }), day('2027-01-14', 0, -5, { uv: 1 })] } });
+  d = M.putStop(d, 't1', { id: 's1', place: { name: 'Miami', cc: 'US', lat: 25.77, lon: -80.19 }, from: '2027-01-13' });
+  d = M.setStopWx(d, 't1', 's1', { at: 1, v: 2, days: [day('2027-01-13', 24, 17, { uv: 4.4 }), day('2027-01-14', 24, 17, { uv: 4 })] });
+  assert.equal(conditions(d, d.trips.t1).why.uv, 'UV up to 4 in Miami');
+});
+
+test('a sunscreen already on a list that came for strong sun comes for some sun too', () => {
+  const before = Date.UTC(2026, 10, 20), since = Date.UTC(2026, 11, 7);
+  const item = (name, when, t = before) => M.cleanItem({ id: 'i1', name, bag: 'b1', when, t });
+  assert.deepEqual(item('Sunscreen', ['hot', 'sun', 'swim']).when, ['hot', 'sun', 'swim', 'uv']);
+  assert.deepEqual(item('SPF 50 lotion', ['sun']).when, ['sun', 'uv']);
+  assert.deepEqual(item('Sunblock', ['sun', 'Long-stay']).when, ['Long-stay', 'sun', 'uv']);
+  // Only for strong sun: one that never came for it, the sun hat, after-sun, and one changed since are as saved.
+  assert.deepEqual(item('Sunscreen', ['hot', 'swim']).when, ['hot', 'swim']);
+  assert.deepEqual(item('Sun hat', ['hot', 'sun']).when, ['hot', 'sun']);
+  assert.deepEqual(item('After-sun', ['sun']).when, ['sun']);
+  assert.deepEqual(item('Sunscreen', ['hot', 'sun', 'swim'], since).when, ['hot', 'sun', 'swim'], 'Some sun taken off it stays off');
+  // The starter list's is already so, untouched; and one edited now keeps what it's given.
+  const s = starter(), sun = Object.values(s.items).find(x => x.name === 'Sunscreen');
+  assert.deepEqual(sun.when, ['hot', 'sun', 'swim', 'uv']); assert.equal(sun.t, 0);
+  const off = M.putItem(s, { id: sun.id, when: ['hot', 'sun', 'swim'] });
+  assert.deepEqual(M.cleanDoc(JSON.parse(JSON.stringify(off))).items[sun.id].when, ['hot', 'sun', 'swim']);
+  // A list saved before: read back, it has Some sun, the same every time, and it wins over the one without in a merge,
+  // whichever side has it (a copy of Carry On from before, saving the list, keeps the key).
+  const old = { ...M.blankDoc(), bags: { b1: { id: 'b1', name: 'Liquids', icon: '🧴', kind: 'bag', order: 0, when: [], unless: [], note: '', t: before } },
+    items: { i1: { id: 'i1', name: 'Sunscreen', bag: 'b1', order: 0, when: ['hot', 'sun', 'swim'], unless: [], qty: 1, per: '', note: '', t: before } } };
+  const read = M.cleanDoc(old);
+  assert.deepEqual(read.items.i1.when, ['hot', 'sun', 'swim', 'uv']);
+  assert.equal(read.items.i1.t, before, 'its change time is as it was');
+  assert.equal(M.canon(M.cleanDoc(JSON.parse(M.canon(read)))), M.canon(read));
+  assert.deepEqual(M.mergeDocs(old, read).items.i1.when, ['hot', 'sun', 'swim', 'uv']);
+  assert.deepEqual(M.mergeDocs(read, old).items.i1.when, ['hot', 'sun', 'swim', 'uv']);
+});
+
 test('a long trip that starts mild and ends cold brings the light jacket as well as the warm coat', () => {
   const doc = M.setPref(starter(), 'home', 'US');
   // A run of days: lows (°C) one a day from the first day.
@@ -3075,7 +3149,7 @@ test('a pasted list from Google Docs: bags, loose things, jobs, and guesses', ()
   assert.deepEqual(l.bags.map(b => b.name), ['Day pack', 'Electronics', 'Attire', 'Office bag', 'Not in a bag', 'Leaving the house']);
   const by = n => l.items.find(x => x.name === n);
   assert.deepEqual(l.items.filter(x => x.bag === l.bags[4].id).map(x => x.name), ['Beach towel', 'Reading glasses']);
-  assert.deepEqual(by('Sunscreen').when, ['sun', 'hot', 'swim']);
+  assert.deepEqual(by('Sunscreen').when, ['sun', 'uv', 'hot', 'swim']);
   assert.deepEqual(by('Rain shell').when, ['rain']);
   assert.deepEqual(by('Badge').when, [], 'the office bag already says work');
   assert.equal(by('Socks').per, 'day');
@@ -3452,7 +3526,10 @@ test('first guesses, name by name: nothing everyday left off a trip by a word in
     Rain jacket|rain
     Umbrella|rain
     Sun hat|sun hot
-    Sunscreen|sun hot swim
+    Sunscreen|sun uv hot swim
+    SPF 50|sun uv hot swim
+    After-sun lotion|sun hot swim
+    Aloe vera gel|sun hot swim
     Neck pillow|fly
     Travel pillow|fly
     Sweatshirt|cool cold

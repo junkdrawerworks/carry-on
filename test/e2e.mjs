@@ -199,6 +199,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   assert.match(await page.locator('.bag', { hasText: 'Liquids bag' }).locator('.bag-note').innerText(), /quart bag, for a carry-on/, 'flying: the airport rule');
   const chips = await page.locator('.needs .chip').allInnerTexts();
   for (const c of ['Flying', 'Abroad', 'Different plugs', 'Rain', 'Work']) assert.ok(chips.some(x => x.includes(c)), `${c} chip`);
+  // Some sun goes without saying beside Strong sun.
+  assert.ok(chips.some(x => x.includes('Strong sun')) && !chips.some(x => x.includes('Some sun')), 'Strong sun, and no Some sun chip');
   // A chip opens the conditions sheet at its own row.
   const rainChip = page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Rain$/ }) });
   assert.equal(await rainChip.getAttribute('aria-label'), 'Rain: change');
@@ -2040,7 +2042,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await more(page, 'Sunscreen');
   await page.click('#sheet >> text=Change it in My list');
   await until(async () => (await page.locator('#sheetTitle').innerText()) === 'SUNSCREEN', 'the editor');
-  for (const c of ['Hot', 'Strong sun']) await page.locator('.sheet .cond-pick .chip', { hasText: new RegExp(` ${c}$`) }).first().click();
+  for (const c of ['Hot', 'Some sun', 'Strong sun']) await page.locator('.sheet .cond-pick .chip', { hasText: new RegExp(` ${c}$`) }).first().click();
   for (const c of ['Swimming']) await page.locator('.sheet .cond-pick .chip[aria-pressed="true"]', { hasText: new RegExp(` ${c}$`) }).first().click();
   await page.locator('.sheet .cond-pick .chip', { hasText: / Cold$/ }).first().click();
   await page.click('.sheet button:text-is("Save")');
@@ -2348,6 +2350,9 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // so, and no adapter comes on its own.
   assert.equal(await page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Abroad$/ }) }).locator('small').innerText(), 'Japan · Two-pin plugs with blades the same width fit; others may need an adapter');
   assert.ok(!(await page.locator('.needs .chip').allInnerTexts()).some(x => x.includes('Different plugs')), 'no Different plugs');
+  // UV 5 there: some sun, which brings the sunscreen, and not strong sun.
+  assert.equal(await page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Some sun$/ }) }).locator('small').innerText(), 'UV up to 5');
+  assert.equal(await page.locator('.needs .chip', { has: page.locator('b', { hasText: /^Strong sun$/ }) }).count(), 0);
   assert.equal(await page.locator('.pass .when').evaluate(el => getComputedStyle(el).color), await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent-text').trim()).then(hex => `rgb(${hex.match(/\w\w/g).map(x => parseInt(x, 16)).join(', ')})`), 'red, under way');
   // Four days gone by, and today.
   const strip = page.locator('.wx-days:not(.wait)');
@@ -3877,11 +3882,13 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
   await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  // Its forecast in first: some sun there (UV 4) brings the sunscreen.
+  await page.waitForSelector('.wx-days:not(.wait) li');
   const chips = page.locator('main .jump .chip');
   const bar = await page.locator('.bar').evaluate(el => el.offsetHeight);
   const atTop = name => until(async () => Math.abs((await page.locator('main .bag', { has: page.locator('h2', { hasText: new RegExp(`^${name}$`, 'i') }) }).boundingBox()).y - bar - 8) <= 1, `${name} under the top bar`);
-  assert.deepEqual(await chips.evaluateAll(cs => cs.map(c => c.getAttribute('aria-label'))), ['Liquids bag, 0 of 6 packed', 'Toiletries bag, 0 of 9 packed', 'Electronics, 0 of 6 packed', 'Documents and money, 0 of 5 packed', 'Clothes, 0 of 8 packed', 'Day bag, 0 of 4 packed', 'Leaving the house, 0 of 6 done']);
-  assert.equal(await chips.first().textContent(), '🧴0/6');
+  assert.deepEqual(await chips.evaluateAll(cs => cs.map(c => c.getAttribute('aria-label'))), ['Liquids bag, 0 of 7 packed', 'Toiletries bag, 0 of 9 packed', 'Electronics, 0 of 6 packed', 'Documents and money, 0 of 5 packed', 'Clothes, 0 of 8 packed', 'Day bag, 0 of 4 packed', 'Leaving the house, 0 of 6 done']);
+  assert.equal(await chips.first().textContent(), '🧴0/7');
   assert.equal(await page.locator('main .jump').evaluate(el => el.previousElementSibling.className), 'progress', 'under the progress line');
   await chips.filter({ hasText: '👕' }).click();
   await atTop('Clothes');

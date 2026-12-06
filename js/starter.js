@@ -9,7 +9,7 @@ const BAGS = [
     Deodorant
     Face wash
     Moisturizer
-    Sunscreen | sun hot swim
+    Sunscreen | sun uv hot swim
     Contact lens solution`],
   ['toiletries', '🪥', 'Toiletries bag', 'bag', '', `
     Toothbrush

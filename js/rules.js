@@ -21,10 +21,11 @@ export const CONDITIONS = [
   { k: 'cold', icon: '❄️', name: 'Cold', phrase: 'it’s cold', group: 'Weather' },
   { k: 'rain', icon: '☔', name: 'Rain', phrase: 'rain’s likely', group: 'Weather' },
   { k: 'snow', icon: '🌨️', name: 'Snow', phrase: 'snow’s likely', group: 'Weather' },
+  { k: 'uv', icon: '🌤️', name: 'Some sun', phrase: 'there’s some sun', group: 'Weather' },
   { k: 'sun', icon: '😎', name: 'Strong sun', phrase: 'the sun’s strong', group: 'Weather' },
 ];
 const BY_KEY = Object.fromEntries(CONDITIONS.map(c => [c.k, c]));
-export const AUTO_KEYS = ['abroad', 'plug', 'hot', 'cool', 'cold', 'rain', 'snow', 'sun'];
+export const AUTO_KEYS = ['abroad', 'plug', 'hot', 'cool', 'cold', 'rain', 'snow', 'uv', 'sun'];
 
 // A condition's name and icon, an occasion's too. Unknown keys (an occasion deleted since) read as gone.
 export function condInfo(doc, k) {
@@ -231,7 +232,7 @@ export function conditions(doc, trip) {
   const parts = multi ? ls.map(l => ({ name: l.place?.name, w: summarize({ days: l.days }) })).filter(x => x.w) : [];
   const where = test => { const x = parts.find(p => test(p.w)); return x ? ` in ${x.name}` : ''; };
   if (w && multi) {
-    for (const k of ['hot', 'cold', 'rain', 'snow', 'sun']) w[k] = parts.some(x => x.w[k]);
+    for (const k of ['hot', 'cold', 'rain', 'snow', 'sun', 'some']) w[k] = parts.some(x => x.w[k]);
     w.cool = !w.cold && parts.some(x => x.w.cool);
   }
   // On a trip of 8 days or more that's cold, with days of light-jacket weather too (3 lows or more between 4 and 13 °C),
@@ -241,6 +242,9 @@ export function conditions(doc, trip) {
   if (both) w.cool = true;
   if (w) {
     for (const k of ['hot', 'cool', 'cold', 'rain', 'snow', 'sun']) auto[k] = w[k];
+    // Some sun: a UV index of 3 or more, strong sun included, which brings sunscreen (not the sun hat). A trip that's over,
+    // last looked up before there was Some sun, didn't have it.
+    auto.uv = rulesNow && (w.some || w.sun);
     // Each in the words of the rule that brought it (weather.js summarize).
     const often = (share, what) => `${what} ${share >= 0.85 ? 'most days' : `on ${inTen(share) || 'about 1 day in 10'}`} this time of year`;
     // Forecast days of rain or snow name their place when they're all in one.
@@ -277,6 +281,9 @@ export function conditions(doc, trip) {
     no.snow = w.forecast ? 'No snow forecast' : inTen(w.sn) ? `Snow on ${inTen(w.sn)}` : 'Hardly any snow then';
     const fcUv = w.forecast && w.uv ? `UV up to ${Math.floor(w.uv)}` : '', tyUv = w.estimated ? `about ${Math.floor(w.tuv)}` : '';
     no.sun = fcUv && tyUv ? `${fcUv}, then ${tyUv}` : fcUv || (tyUv ? `UV ${tyUv} then` : 'Not much sun then');
+    // Some sun as Strong sun says it, or under UV 6, rounded down, as Strong sun's no is, so the two never disagree.
+    why.uv = w.sun ? why.sun : w.forecast && w.uv >= LIMITS.someUv ? `UV up to ${Math.floor(w.uv)}${where(x => x.forecast && x.uv === w.uv)}` : `UV about ${Math.floor(w.tuv)}${where(x => x.tuv === w.tuv)} then`;
+    no.uv = rulesNow ? no.sun : 'Looked up before Carry On checked for it';
   }
   const on = { ...auto };
   for (const [k, m] of Object.entries(trip.set || {})) {

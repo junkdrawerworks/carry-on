@@ -11,7 +11,8 @@ export const API = {
 // in each of the last three years.
 export const AHEAD = 15;
 const YEARS = [1, 2, 3];
-// Which of Carry On's weather rules read a lookup (its v): 2 since cool came along with cold on a long trip. A trip still
+// Which of Carry On's weather rules read a lookup (its v): 2 since cool came along with cold on a long trip, and Some sun
+// came in. A trip still
 // to come or under way goes by the rules as they are now, whatever its lookup says; one that's over keeps the rules of
 // its last lookup, which is never made again (rules.js conditions), so it doesn't change what it called for.
 export const WX_V = 2;
@@ -252,7 +253,8 @@ export function stale(wx, start, end, today, now = Date.now(), place) {
 
 // What the weather means for packing. Thresholds in °C. On a trip of longDays or more, cool comes along with cold when
 // mildDays of its days have a low between cold and cool (rules.js conditions).
-export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, rad: 20, longDays: 8, mildDays: 3 };
+// Some sun is a UV index of someUv or more (the WHO: protection from UV 3), strong sun uv or more.
+export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, someUv: 3, rad: 20, longDays: 8, mildDays: 3 };
 
 // The rain on a day, in mm. Open-Meteo's precipitation total and its chance of precipitation take in snow as well,
 // so a snow day would otherwise bring an umbrella. Days saved before the rain was asked for take the snow off the
@@ -290,6 +292,8 @@ export function summarize(wx) {
     rain: rainDays.length > 0 || (ty.length > 0 && wet >= LIMITS.rainShare),
     snow: snowDays.length > 0 || (ty.length > 0 && sn >= LIMITS.snowShare),
     sun: uv >= LIMITS.uv || tuv >= LIMITS.uv || (unrated.length > 0 && rad >= LIMITS.rad),
+    // Some sun, UV 3 or more: by the forecast's UV or typical weather's estimate (rules.js).
+    some: uv >= LIMITS.someUv || tuv >= LIMITS.someUv,
   };
 }
 
