@@ -163,6 +163,7 @@ function render() {
     window.scrollTo(0, used ? used.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 12
       : scrolls.has(shownTrip) ? scrolls.get(shownTrip) : page === 'trip' ? listTop(id) : placeYs.get(at) ?? 0);
     tripY = pageY = scrollY;
+    pin.shown = false; pin.glide = null; pinStill();
     shownAt = at;
     (used || h1 || main).focus({ preventScroll: true });
   }
@@ -173,6 +174,7 @@ function render() {
     if (caret && back.setSelectionRange) try { back.setSelectionRange(...caret); } catch { /* not a text box */ }
   } else focusFirst(near);
   document.body.dataset.page = page || 'home';
+  pinDraw();
   showSaving();
   sayChange();
   watchStamp();
@@ -964,7 +966,7 @@ function tripView(t) {
     oneLine ? null : jumpRow([...(mode === 'back' ? [...p.tasks, ...p.groups] : goingGroups(p)), ...homeJobs].map(g => {
       const done = g.rows.filter(r => r.done).length, jobs = g.bag.kind !== 'bag';
       return { bag: g.bag, count: `${done}/${g.rows.length}`, all: done === g.rows.length, said: `${done} of ${g.rows.length} ${jobs ? 'done' : mode === 'go' ? 'packed' : 'back in'}` };
-    }), shownTrip),
+    }), shownTrip, { held: true }),
     // Coming home: with nothing ticked going, everything is on it; before the trip, what it is.
     none ? null : mode === 'back' && !Object.keys(t.marks || {}).some(k => k.startsWith('p:') && t.marks[k].v === 1)
       ? h('p', { class: 'muted small hint' }, 'Nothing was ticked going, so this is everything that was on the list.')
@@ -1248,13 +1250,14 @@ function settle() {
 
 // Redraws with the row nearest y kept at the same place on the screen, taking the nearest at or below it first:
 // packing down the list, that's where the next tap goes. render() replaces every row, so the browser can't do this.
+// The row of bags held under the top bar stays put as the page scrolls, so nothing in it can be the row kept still.
 function holdStill(y, redraw) {
-  const was = [...main.querySelectorAll('[data-key]')].map(x => [x.dataset.key, x.getBoundingClientRect().top]).filter(([, top]) => top > 0 && top < innerHeight);
+  const was = [...main.querySelectorAll('[data-key]')].filter(x => !x.closest('.jump.stuck')).map(x => [x.dataset.key, x.getBoundingClientRect().top]).filter(([, top]) => top > 0 && top < innerHeight);
   was.sort(([, a], [, b]) => (a < y) - (b < y) || Math.abs(a - y) - Math.abs(b - y));
   redraw();
   for (const [k, top] of was) {
     const x = byKey(main, k);
-    if (x) { window.scrollBy(0, x.getBoundingClientRect().top - top); return; }
+    if (x) { window.scrollBy(0, x.getBoundingClientRect().top - top); pinStill(); pinDraw(); return; }
   }
 }
 
@@ -1268,7 +1271,7 @@ const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 // phone, the row stays where it was through a redraw (a tick, a forecast landing, a sync, an Add), as the weather
 // does: how far, for each screen this visit (key: the trip and way it's showing, or 'list').
 const jumpX = new Map();
-function jumpRow(list, key) {
+function jumpRow(list, key, { held = false } = {}) {
   if (list.length < 2) return null;
   // A row the page has drawn again since reads as scrolled to its start, by the time the browser says it scrolled.
   const row = h('ul', { onscroll: () => { if (row.isConnected) jumpX.set(key, row.scrollLeft); } }, list.map(({ bag: b, count, all, said }) => h('li', {},
@@ -1276,17 +1279,67 @@ function jumpRow(list, key) {
       h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, b.icon),
       count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null))));
   if (jumpX.get(key)) queueMicrotask(() => { if (row.isConnected && row.scrollWidth > row.clientWidth) row.scrollLeft = jumpX.get(key); });
-  return h('nav', { class: 'jump', 'aria-label': 'Go to a bag' }, row);
+  // On a trip, held under the top bar (below): drawn again, as it was, till pinDraw looks.
+  return h('nav', { class: 'jump' + (held ? ' pin' + (pin.stuck ? ' stuck' : '') + (pin.stuck && !pin.shown ? ' tucked' : '') : ''), 'aria-label': 'Go to a bag' }, row);
 }
+
+// ---------- the row of bags, in reach ----------
+// On a trip, the bags further down a long list are screens away from the row of bag icons near its top. Once the row
+// has gone up under the top bar, scrolling up a little brings it back, held there, and scrolling down takes it away
+// again, as a phone browser's own address bar does, so it takes no room while you pack down the list. A tap on a bag
+// there jumps to it as the row always does, and the row stays. It's the same row, held there by the browser (css
+// .jump.pin, position: sticky), so nothing on the page moves as it comes and goes: what's worked out here is whether
+// it shows (pin.shown) and whether it's held (pin.stuck). The page's own scrolling (a jump to a bag, the list holding
+// still after a tick, a trip opening where it was) leaves it as it was.
+const PIN_PX = 12; // how far a scroll goes one way before the row comes or goes
+const pin = { shown: false, stuck: false, y: 0, run: 0, glide: null };
+const pinNav = () => (document.body.dataset.page === 'trip' ? main.querySelector(':scope > .jump.pin') : null);
+// The top bar's height, for where the row is held (css --bar-h), and the row's own, for what a focused control
+// scrolled into view stays below (--pin-h).
+function pinDraw(nav = pinNav()) {
+  const bar = document.querySelector('.bar')?.offsetHeight || 0, root = document.documentElement.style;
+  root.setProperty('--bar-h', bar + 'px');
+  if (!nav) return;
+  pin.stuck = scrollY > 0 && nav.getBoundingClientRect().top <= bar + 0.5;
+  nav.classList.toggle('stuck', pin.stuck);
+  nav.classList.toggle('tucked', pin.stuck && !pin.shown);
+  root.setProperty('--pin-h', nav.offsetHeight + 'px');
+}
+// After the page scrolls itself: from here on, as if it had been there all along.
+const pinStill = () => { pin.y = Math.max(0, scrollY); pin.run = 0; };
+// The room the row takes under the top bar while it's held there and showing, which a jump from it allows for.
+const pinRoom = () => { const nav = pinNav(); return nav && pin.stuck && pin.shown ? nav.offsetHeight : 0; };
+addEventListener('scroll', () => {
+  const y = Math.max(0, scrollY), dy = y - pin.y, nav = pinNav();
+  pin.y = y;
+  if (!nav) return;
+  // A jump gliding to a bag leaves the row as it was, till it gets there.
+  if (pin.glide) {
+    if (Math.abs(y - pin.glide.to) < 2 || performance.now() > pin.glide.until) pin.glide = null;
+  } else if (dy) {
+    pin.run = (dy < 0) === (pin.run < 0) ? pin.run + dy : dy;
+    if (pin.run <= -PIN_PX) pin.shown = true;
+    else if (pin.run >= PIN_PX) pin.shown = false;
+  }
+  pinDraw(nav);
+}, { passive: true });
+// A finger or a wheel takes over from a glide.
+for (const t of ['touchstart', 'wheel']) addEventListener(t, () => { pin.glide = null; }, { passive: true });
 // The bag's top just under the top bar, gliding there unless less motion is asked for, and the focus on its name, so
 // a screen reader carries on from there.
+// On a trip, from the row held under the top bar, the row stays, and the bag comes just below it; from the row in its
+// own place, the page goes on down past it, and it goes.
 function jumpTo(id) {
   const bag = main.querySelector(`.bag[data-bag="${CSS.escape(id)}"]`);
+  if (!pin.stuck) pin.shown = false;
   if (bag) glideTo(bag, bag.querySelector('h2'));
 }
 function glideTo(el, focus = el) {
-  const top = el.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - 8;
-  window.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const top = Math.max(0, el.getBoundingClientRect().top + scrollY - (document.querySelector('.bar')?.offsetHeight || 0) - pinRoom() - 8);
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  if (smooth) pin.glide = { to: Math.min(top, document.documentElement.scrollHeight - document.documentElement.clientHeight), until: performance.now() + 1500 };
+  else pinStill();
   focus?.focus({ preventScroll: true });
 }
 
@@ -1366,6 +1419,7 @@ function foldUp(btn, t, g, mode, jobs) {
   btn.closest('.bag')?.querySelector(':scope > .rows, :scope > .pad')?.remove();
   btn.replaceChildren(...foldedWords(g, mode, jobs));
   window.scrollBy(0, btn.getBoundingClientRect().top - y);
+  pinStill();
   drawAfterPaint(() => holdStill(y, render));
 }
 

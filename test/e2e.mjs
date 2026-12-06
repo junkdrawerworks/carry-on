@@ -4255,6 +4255,72 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Keep the row of bags in reach on a long list =================
+// Once the row of bag icons has gone up under the top bar, a little scrolling up brings it back, held there, and
+// scrolling down takes it away again; a tap on a bag there jumps to it, just below the row, which stays. The page's
+// own scrolling (a jump, the list holding still after a tick, a redraw) leaves it as it was, and nothing on the page
+// moves as it comes and goes.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  const nav = page.locator('main .jump');
+  const bar = await page.locator('.bar').evaluate(el => el.offsetHeight);
+  const state = () => nav.evaluate(el => ['stuck', 'tucked'].filter(c => el.classList.contains(c)).join(' ') || 'in place');
+  // What a tap just under the top bar lands on: a chip in the row, or the list.
+  const under = () => page.evaluate(b => (document.elementFromPoint(100, b + 20)?.closest('.jump') ? 'the row' : 'the list'), bar);
+  const scroll = async dy => { await page.evaluate(dy => window.scrollBy(0, dy), dy); await drawn(page); await wait(260); };
+  const layout = () => page.evaluate(() => [document.documentElement.scrollHeight, ...[...document.querySelectorAll('main .bag')].map(b => b.offsetTop)].join());
+  const bagTop = name => page.locator('main .bag', { has: page.locator('h2', { hasText: new RegExp(`^${name}$`, 'i') }) }).evaluate(el => Math.round(el.getBoundingClientRect().top));
+  assert.equal(await state(), 'in place');
+  const before = await layout();
+  // Packing down the list, it goes; a little scrolling up brings it back under the top bar.
+  await scroll(1400);
+  assert.equal(await state(), 'stuck tucked');
+  assert.equal(await under(), 'the list', 'scrolling down, the row is away');
+  await scroll(-6);
+  assert.equal(await state(), 'stuck tucked', 'not for a nudge');
+  await scroll(-30);
+  assert.equal(await state(), 'stuck');
+  assert.equal(await under(), 'the row', 'scrolling up, the row is back');
+  assert.equal(Math.round(await nav.evaluate(el => el.getBoundingClientRect().top)), bar, 'just under the top bar');
+  assert.equal(await layout(), before, 'nothing on the page moved');
+  // Drawn again (a forecast landing, a sync), it stays as it was, with no moment drawn otherwise.
+  assert.equal(await page.evaluate(() => { window.carryOn.render(); return document.querySelector('main .jump').className; }), 'jump pin stuck');
+  // A tick, and the list holding still, leave it there.
+  const rowName = await page.evaluate(b => [...document.querySelectorAll('main li.row .name')].find(n => n.getBoundingClientRect().top > b + 120 && n.getBoundingClientRect().bottom < innerHeight - 100).textContent.replace(/ ×\d+$/, ''), bar);
+  const rowAt = () => row(page, rowName).evaluate(el => Math.round(el.getBoundingClientRect().top));
+  const was = await rowAt();
+  await tickRow(page, rowName);
+  await wait(1400);
+  assert.equal(await state(), 'stuck', 'still there after a tick');
+  assert.equal(await rowAt(), was, 'the ticked row where it was');
+  // A tap on a bag there: the bag just below the row, which stays.
+  const navH = await nav.evaluate(el => el.offsetHeight);
+  await nav.locator('.chip', { hasText: '🔌' }).click();
+  await until(async () => Math.abs(await bagTop('Electronics') - bar - navH - 8) <= 1, 'Electronics just below the row');
+  await wait(200);
+  assert.equal(await state(), 'stuck', 'the row stays after a jump from it');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Electronics', 'the focus on its name');
+  await scroll(60);
+  assert.equal(await state(), 'stuck tucked');
+  // Away, a chip with the focus (Tab, say) brings it back.
+  await nav.locator('.chip').first().focus();
+  await wait(260);
+  assert.equal(await nav.locator('ul').evaluate(el => getComputedStyle(el).opacity), '1', 'focused, it shows');
+  await page.evaluate(() => document.activeElement.blur());
+  // From the row in its own place, a jump leaves it away, the bag just under the top bar.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await drawn(page);
+  await nav.locator('.chip', { hasText: '👕' }).click();
+  await until(async () => Math.abs(await bagTop('Clothes') - bar - 8) <= 1, 'Clothes under the top bar');
+  await wait(200);
+  assert.equal(await state(), 'stuck tucked');
+  await fits(page, 'the trip with its row held');
+  await ctx.close();
+}
+
 // ================= A trip opens at its list once packing has started =================
 // With nothing ticked a trip opens at its top. With anything ticked, going or coming home, it opens with the Going /
 // Coming home switch just under the top bar. Left earlier in the same visit, it opens where it was.
