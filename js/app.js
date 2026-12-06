@@ -1298,16 +1298,14 @@ function jumpRow(list, key, { held = false } = {}) {
 const PIN_PX = 12; // how far a scroll goes one way before the row comes or goes
 const pin = { shown: false, stuck: false, y: 0, run: 0, glide: null };
 const pinNav = () => (document.body.dataset.page === 'trip' ? main.querySelector(':scope > .jump.pin') : null);
-// The top bar's height, for where the row is held (css --bar-h), and the row's own, for what a focused control
-// scrolled into view stays below (--pin-h).
+// And the top bar's height, for where the row is held (css --bar-h): the line saying saving fails makes it taller.
 function pinDraw(nav = pinNav()) {
-  const bar = document.querySelector('.bar')?.offsetHeight || 0, root = document.documentElement.style;
-  root.setProperty('--bar-h', bar + 'px');
+  const bar = document.querySelector('.bar')?.offsetHeight || 0;
+  document.documentElement.style.setProperty('--bar-h', bar + 'px');
   if (!nav) return;
   pin.stuck = scrollY > 0 && nav.getBoundingClientRect().top <= bar + 0.5;
   nav.classList.toggle('stuck', pin.stuck);
   nav.classList.toggle('tucked', pin.stuck && !pin.shown);
-  root.setProperty('--pin-h', nav.offsetHeight + 'px');
 }
 // After the page scrolls itself: from here on, as if it had been there all along.
 const pinStill = () => { pin.y = Math.max(0, scrollY); pin.run = 0; };

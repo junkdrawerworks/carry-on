@@ -420,13 +420,12 @@ main > h1 + .card { margin-top: 14px; }
 }
 /* On a trip, once the row has gone up under the top bar, the browser holds it there (app.js pinDraw says when it's
    held: stuck), with the bar's own backing, and it slides away (tucked) till a scroll up brings it back. Its controls
-   stay where Tab finds them, and one with the focus brings it back too. Anything the focus scrolls to stays below it. */
+   stay where Tab finds them, and one with the focus brings it back too. */
 .jump.pin { position: sticky; top: var(--bar-h, 60px); z-index: 9; }
 .jump.pin ul { transition: transform .2s ease, opacity .2s ease; }
 .jump.stuck ul { background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 6px 0 color-mix(in srgb, var(--bg) 92%, transparent), 0 7px 0 var(--line); }
 .jump.tucked:not(:focus-within) { pointer-events: none; }
 .jump.tucked:not(:focus-within) ul { transform: translateY(-100%); opacity: 0; }
-html:has(main > .jump.pin) { scroll-padding-top: calc(var(--bar-h, 60px) + var(--pin-h, 48px) + 8px); }
 
 /* ---------- bags ---------- */
 .bag { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 12px; box-shadow: var(--shadow); overflow: hidden; }
