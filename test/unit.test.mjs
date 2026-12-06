@@ -432,6 +432,11 @@ test('a sunscreen already on a list that came for strong sun comes for some sun 
   assert.deepEqual(item('Sun hat', ['hot', 'sun']).when, ['hot', 'sun']);
   assert.deepEqual(item('After-sun', ['sun']).when, ['sun']);
   assert.deepEqual(item('Sunscreen', ['hot', 'sun', 'swim'], since).when, ['hot', 'sun', 'swim'], 'Some sun taken off it stays off');
+  // The line is when this version was merged (10:25 am Eastern, 6 December 2026): changed on the copy before, up to then.
+  const live = Date.UTC(2026, 11, 6, 15, 25);
+  assert.deepEqual(item('Sunscreen', ['sun'], Date.UTC(2026, 11, 6, 2)).when, ['sun', 'uv'], 'changed the evening before it went live');
+  assert.deepEqual(item('Sunscreen', ['sun'], live - 1).when, ['sun', 'uv']);
+  assert.deepEqual(item('Sunscreen', ['sun'], live).when, ['sun'], 'changed once it was merged');
   // The starter list's is already so, untouched; and one edited now keeps what it's given.
   const s = starter(), sun = Object.values(s.items).find(x => x.name === 'Sunscreen');
   assert.deepEqual(sun.when, ['hot', 'sun', 'swim', 'uv']); assert.equal(sun.t, 0);

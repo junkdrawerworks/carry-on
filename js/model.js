@@ -181,12 +181,13 @@ const plainOwn = x => Object.fromEntries(OWN_KEYS.filter(k => x[k] !== undefined
 export const listOwn = x => Object.fromEntries(OWN_KEYS.map(k => [k, plain(x[k])]).filter(([, v]) => isOn(v)));
 // A record as a list carries it: its own-time fields as listOwn has them, the rest as they are.
 export const listed = x => { const o = { ...x }; for (const k of OWN_KEYS) delete o[k]; return { ...o, ...listOwn(x) }; };
-// Some sun (rules.js 'uv', a UV index of 3 or more) came in at 6 pm Eastern on 5 December 2026, to bring sunscreen,
-// as the starter list's and a pasted list's sunscreen now say. A sunscreen already on a list that came for strong sun,
-// last changed before then, comes for some sun too, as it's read: on every device, the same, and it stays the same, so
-// it merges as one version (a tie, which the one with Some sun wins, having more keys). One changed since is as it was
-// saved: Some sun taken off it stays off. A copy of Carry On from before keeps the key, as it keeps any.
-const SOME_SUN = Date.UTC(2026, 11, 5, 23), SUNSCREEN = /sunscreen|sun ?block|\bspf\b/i;
+// Some sun (rules.js 'uv', a UV index of 3 or more) came in when this version was merged, at 10:25 am Eastern on
+// 6 December 2026, to bring sunscreen, as the starter list's and a pasted list's sunscreen now say. A sunscreen already
+// on a list that came for strong sun, last changed before then, comes for some sun too, as it's read: on every device,
+// the same, and it stays the same, so it merges as one version (a tie, which the one with Some sun wins, having more
+// keys). One changed since is as it was saved: Some sun taken off it stays off. A copy of Carry On from before keeps
+// the key, as it keeps any.
+const SOME_SUN = Date.UTC(2026, 11, 6, 15, 25), SUNSCREEN = /sunscreen|sun ?block|\bspf\b/i;
 const someSun = (when, t, name) => (t < SOME_SUN && when.includes('sun') && !when.includes('uv') && SUNSCREEN.test(name) ? keys([...when, 'uv']) : when);
 export function cleanItem(x, id = x?.id) {
   const name = str(x?.name, 80);
