@@ -2454,7 +2454,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
       const q = qty.value;
       // 'day', 'day2', 'day3': up to the laundry limit; 'all', 'all2', 'all3': every day.
       const every = q.startsWith('all'), daily = every || q.startsWith('day');
-      const fields = { id: x?.id || M.newId('i'), name: n, bag: bag.value, note: note.value.trim(), when: mode.value === 'some' ? [...when] : [], unless: [...unless], per: daily ? 'day' : '', qty: daily ? +q.slice(3) || 1 : +q };
+      const fields = { id: x?.id || M.newId('i'), name: n, bag: bag.value, note: noteText(note.value), when: mode.value === 'some' ? [...when] : [], unless: [...unless], per: daily ? 'day' : '', qty: daily ? +q.slice(3) || 1 : +q };
       // Saved only when it changes, so a thing that never had it still has none.
       if (inBag() && last.checked !== !!x?.last?.v) fields.last = last.checked;
       if (every !== !!x?.every?.v) fields.every = every;
@@ -2495,7 +2495,7 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
         condPicker(unless)),
       buyPick,
       aheadPick,
-      h('label', { class: 'field' }, h('span', {}, 'Note'), note = h('input', { type: 'text', value: x?.note || '', maxlength: 140, placeholder: 'Shows under it on the list', autocomplete: 'off' })),
+      h('label', { class: 'field' }, h('span', {}, 'Note'), note = noteBox(x?.note, 'Shows under it on the list')),
       lastPick,
       h('div', { class: 'sheet-actions' },
         moved, nudge,
@@ -2508,6 +2508,12 @@ function itemEditor(x, { when: when0 = [], then = null, trip = '' } = {}) {
     ];
   }, { wide: true, done: () => unwatchFrom(trip) });
 }
+
+// A thing's or a bag's Note: up to 140 characters, so two lines (or as many as it takes, to four, where the browser
+// sizes a box to what's in it), to read it whole while typing. It's one line on the list, so Enter saves, as in a
+// one-line box (ui.js), and a line break pasted in is a space.
+const noteBox = (value, placeholder) => h('textarea', { class: 'note-box', rows: 2, value: value || '', maxlength: 140, placeholder, autocomplete: 'off', enterkeyhint: 'done', 'data-enter': 'save' });
+const noteText = s => s.replace(/\s+/g, ' ').trim();
 
 // From a trip's ⋯, an editor for its thing or bag watches what's on the trip's list (held while it's open, as What
 // this trip calls for does), and Save says what changed. Closed without saving, the watch goes.
@@ -2558,7 +2564,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
       const aheadNow = kind.value === 'leave' && +ahead.value !== (b?.ahead?.v || 0) ? { ahead: +ahead.value } : {};
       // For when you're home: a hotel's kind of list, marked so (model.js isHome); marked off only where it was on.
       const home = kind.value === 'home', homeNow = home !== M.isHome(b) && (home || b?.home) ? { home } : {};
-      apply(d => M.putBag(d, { id, name: n, kind: home ? 'back' : kind.value, icon: iconPick || bagIcon(n, kind.value), note: note.value.trim(), when: [...when], unless: [...unless], ...lastNow, ...aheadNow, ...homeNow }));
+      apply(d => M.putBag(d, { id, name: n, kind: home ? 'back' : kind.value, icon: iconPick || bagIcon(n, kind.value), note: noteText(note.value), when: [...when], unless: [...unless], ...lastNow, ...aheadNow, ...homeNow }));
       if (trip) sayChange({ now: true });
       then?.(id);
     };
@@ -2577,7 +2583,7 @@ function bagEditor(b, { then = null, trip = '' } = {}) {
         h('option', { value: 'leave', selected: b?.kind === 'leave' }, 'Jobs before leaving home'),
         h('option', { value: 'back', selected: !!b && M.kindOf(b) === 'back' }, 'Jobs before leaving the hotel'),
         h('option', { value: 'home', selected: M.isHome(b) }, 'Jobs for when you’re home'))),
-      h('label', { class: 'field' }, h('span', {}, 'Note'), note = h('input', { type: 'text', value: b?.note || '', maxlength: 140, placeholder: 'Shows under its name', autocomplete: 'off' })),
+      h('label', { class: 'field' }, h('span', {}, 'Note'), note = noteBox(b?.note, 'Shows under its name')),
       h('details', { class: 'unless', open: when.size > 0 },
         h('summary', {}, 'Bring it only when the trip calls for…'), whenBox),
       h('details', { class: 'unless', open: unless.size > 0 },

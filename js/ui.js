@@ -306,11 +306,13 @@ export function setupSheet() {
   // Enter in a text box inside a sheet presses its main button rather than closing it.
   dlg.addEventListener('submit', e => { e.preventDefault(); dlg.querySelector('.sheet-body .btn.primary:not([disabled])')?.click(); });
   // A sheet with more than one text box and no submit button isn't submitted by Enter at all (HTML Living Standard,
-  // 4.10.21.2 Implicit submission), so Enter in a one-line box presses the main button here instead.
+  // 4.10.21.2 Implicit submission), so Enter in a one-line box presses the main button here instead, and in a box of
+  // a few lines for what's one line in the end (a Note: data-enter="save").
   dlg.addEventListener('keydown', e => {
     const t = e.target;
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
-    if (!(t instanceof HTMLInputElement) || (t.type !== 'text' && t.type !== 'search')) return;
+    const line = t instanceof HTMLInputElement ? t.type === 'text' || t.type === 'search' : t instanceof HTMLTextAreaElement && t.dataset.enter === 'save';
+    if (!line) return;
     e.preventDefault();
     dlg.querySelector('.sheet-body .btn.primary:not([disabled])')?.click();
   });

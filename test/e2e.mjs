@@ -5638,7 +5638,7 @@ for (const hour of [8, 10]) {
   await closeSheet(page);
   const tapNote = async () => {
     await until(() => sheetOpen(page), 'the item editor');
-    const note = page.locator('#sheet input[type=text]').nth(1);
+    const note = page.locator('#sheet textarea.note-box');
     await note.tap();
     assert.equal(await page.evaluate(() => document.activeElement.placeholder), 'Shows under it on the list');
   };
@@ -5646,8 +5646,15 @@ for (const hour of [8, 10]) {
   await tapNote();
   await keyboard(390, 508);
   assert.equal(await clear(), 'the field', 'Note clear of the Save bar with the keyboard up');
+  // A long note reads whole while it's typed, two lines or more; Enter still saves it, as one line.
+  const long = 'In the seat pocket on the plane, not the overhead bin, so they come off with you';
+  await page.keyboard.type(long);
+  assert.deepEqual(await page.evaluate(() => { const f = document.activeElement, lh = parseFloat(getComputedStyle(f).lineHeight); return [f.tagName, f.scrollHeight <= f.clientHeight + 1, Math.round((f.clientHeight - 20) / lh) >= 2]; }), ['TEXTAREA', true, true], 'the whole note in view, on two lines or more');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('Enter');
+  await until(async () => !(await sheetOpen(page)), 'Enter to save');
+  assert.equal(await page.locator('.edit-row', { hasText: 'Toothpaste' }).locator('small').first().innerText(), long);
   await keyboard(390, 844);
-  await closeSheet(page);
   // On its side, the keyboard leaves very little room, and the title and the Save bar scroll with the rest.
   await keyboard(844, 390);
   await page.locator('.edit-row', { hasText: 'Toothpaste' }).tap();

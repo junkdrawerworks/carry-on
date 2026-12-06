@@ -175,6 +175,8 @@ input[type="text"], input[type="search"], input[type="date"], select, textarea {
 }
 input[type="date"] { min-width: 0; height: 46px; appearance: none; -webkit-appearance: none; }
 textarea { resize: vertical; line-height: 1.4; }
+/* A Note: two lines, and where the browser sizes a box to what's in it (field-sizing), as many as it takes, to four. */
+textarea.note-box { resize: none; field-sizing: content; min-height: calc(2.8em + 23px); max-height: calc(5.6em + 23px); }
 select { appearance: none; -webkit-appearance: none; padding-right: 34px; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 18px; }
 /* Text boxes and pickers glow; a checkbox or switch gets the ring everything else has. */
 input:not([type="checkbox"]):focus, select:focus, textarea:focus { outline: none; border-color: var(--sky); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sky) 25%, transparent); }
