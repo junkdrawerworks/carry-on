@@ -905,11 +905,12 @@ function tripView(t) {
       h('ul', { class: 'chips' }, onKeys.map(k => {
         const info = R.condInfo(doc(), k);
         // Abroad says too when only some of your plugs fit there.
-        // Another way of getting there, as well as the trip's own, by its words: "Also driving".
-        const name = R.alsoBy(t).includes(k) ? c.why[k] : info.name;
+        // Another way of getting there, as well as the trip's own, by its words: "Also driving". It opens the sheet at
+        // its Also chip, not at the way there of the same name (Driving), where a key would make it the way there.
+        const also = R.alsoBy(t).includes(k), name = also ? c.why[k] : info.name;
         const said = c.why[k] && c.why[k] !== name ? c.why[k] : '', note = k === 'abroad' ? c.plugNote : '';
         const why = [said, note].filter(Boolean).join(' · '), wid = 'why-' + k.replace(/[^\w-]/g, '_');
-        return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, k) },
+        return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, also ? 'also:' + k : k) },
           h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, name), why ? h('small', { id: wid }, why) : null)));
       }))),
     // The morning you move on from one place to the next, the hotel checklist for the place you're leaving.
@@ -1659,7 +1660,7 @@ function condSheet(id, at = '') {
         const info = R.CONDITIONS.find(x => x.k === k);
         return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => { const n = M.putTrip(d, { id, travel: k }); return n.trips[id].set?.[k]?.v ? M.setCond(n, id, k, null) : n; }); draw(); drawAfterPaint(); } }, pic(info.icon, info.name));
       })),
-      alsoChips(t.travel, k => t.set?.[k]?.v === true, k => { store.apply(d => M.setCond(d, id, k, t.set?.[k]?.v === true ? null : true)); draw(); drawAfterPaint(); }),
+      alsoChips(t.travel, k => t.set?.[k]?.v === true, k => { store.apply(d => M.setCond(d, id, k, t.set?.[k]?.v === true ? null : true)); draw(); drawAfterPaint(); }, 'condAlso'),
       h('h3', {}, 'Place and weather'),
       h('p', { class: 'muted small' }, 'Auto follows the place and the forecast. Yes or No sets it for this trip only.'),
       h('ul', { class: 'auto-list' }, R.AUTO_KEYS.map(k => {
@@ -1693,12 +1694,13 @@ function condSheet(id, at = '') {
 
 // Also: the other ways of getting there, to pick as well as the trip's own (a rental car on a flying trip, the drive to
 // the airport), under Getting there: "Also: 🚗 Driving 🚆 Train". has(k): whether it's picked; flip(k, button): tapped.
-function alsoChips(travel, has, flip) {
-  return h('div', { class: 'also', role: 'group', 'aria-labelledby': 'alsoLabel' },
-    h('span', { class: 'small muted', id: 'alsoLabel' }, 'Also:'),
+// label: its words' id, the sheet's its own, as a closed sheet keeps what it showed while the form is on the page.
+function alsoChips(travel, has, flip, label = 'alsoLabel') {
+  return h('div', { class: 'also', role: 'group', 'aria-labelledby': label },
+    h('span', { class: 'small muted', id: label }, 'Also:'),
     M.TRAVEL.filter(k => k !== travel).map(k => {
       const info = R.CONDITIONS.find(x => x.k === k);
-      return h('button', { type: 'button', class: 'chip' + (has(k) ? ' on' : ''), 'data-key': 'also:' + k, 'aria-pressed': String(has(k)), onclick: e => flip(k, e.currentTarget) }, pic(info.icon, info.name));
+      return h('button', { type: 'button', class: 'chip' + (has(k) ? ' on' : ''), 'data-key': 'also:' + k, 'data-k': 'also:' + k, 'aria-pressed': String(has(k)), onclick: e => flip(k, e.currentTarget) }, pic(info.icon, info.name));
     }));
 }
 

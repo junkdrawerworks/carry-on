@@ -1965,6 +1965,11 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.goBack();
   await page.goBack();
   await page.waitForSelector('.pass h1');
+  // Its chip in This trip calls for opens the sheet at its Also chip, not at Driving as the way there.
+  await page.click('.needs [data-key="chip:drive"]');
+  await until(() => sheetOpen(page), 'the sheet');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'also:drive', 'the focus on Also’s Driving');
+  await closeSheet(page);
   // What this trip calls for has it too: taken off there, the car charger goes, and the change is said.
   await page.click('[data-key="conds"]');
   await until(() => sheetOpen(page), 'the sheet');
