@@ -535,6 +535,11 @@ main > h1 + .card { margin-top: 14px; }
 .as-text { font-size: 15px; }
 
 /* ---------- my list ---------- */
+/* Find a thing, with a magnifying glass in it, and how many it found under it. */
+.find { margin: 0 0 14px; }
+.find input { padding-left: 40px; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='M15 15l5 5'/%3E%3C/svg%3E") no-repeat 13px center / 18px; }
+.find-said { margin: -6px 2px 14px; }
+.find-said:empty { margin: 0; }
 .bag.edit .bag-head { padding-right: 10px; }
 .kind-head { margin: 24px 0 10px; font-size: 18px; color: var(--muted); }
 /* No list of jobs under a heading: the starter's checklist to add, and what's in it. */
@@ -753,7 +758,7 @@ main > h1 + .card { margin-top: 14px; }
   }
   body { display: block; min-height: 0; font-size: 11pt; }
   main { max-width: none; padding: 0; }
-  .bar, .jd-foot, .crumb, .toast, .sheet, .icon-btn, .seg, .switch, .jump, .wx, .needs, .hint, .add-extra, .trip-tools, .move-on,
+  .bar, .jd-foot, .crumb, .toast, .sheet, .icon-btn, .seg, .switch, .jump, .wx, .needs, .hint, .add-extra, .trip-tools, .move-on, .find,
   .bag-done, .progress .meter, .left-row .btn, .aside .btn, .left-head .small { display: none !important; }
   .pass { margin: 0 0 8px; border-color: #000; break-inside: avoid; }
   .pass-top { padding: 8px 12px 6px; }

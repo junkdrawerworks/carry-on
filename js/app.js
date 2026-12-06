@@ -127,7 +127,7 @@ function render() {
     shownTrip = shownAt = '';
     // The first drawing after the page loads counts as a move too, but a draft kept through a reload is for it.
     if (current) dropDraft();
-    draft = null; packedSeen = null; cheer = null; peek = ''; linger.clear(); clearTimeout(lingerT); lingerT = null;
+    draft = null; packedSeen = null; cheer = null; peek = ''; finding = ''; linger.clear(); clearTimeout(lingerT); lingerT = null;
     if (!history.state || !('from' in history.state)) remember({ from: lastHash, before: lastFrom, n: history.state?.n || newPlace() });
     else if (!history.state.n) remember({ ...history.state, n: newPlace() });
     lastHash = hash; lastFrom = history.state?.from ?? '';
@@ -225,8 +225,9 @@ function around(el) {
   const own = !box ? [] : box.dataset.bag ? ['fold:' + box.dataset.bag, 'done:' + box.dataset.bag, 'bagmore:' + box.dataset.bag, 'all-bags'] : [box.querySelector('.left-head')?.dataset.key || 'left'];
   return [...(box ? step([...box.querySelectorAll('.rows [data-key]')]) : []), ...own, ...step([...main.querySelectorAll('[data-key]')])];
 }
+// One hidden can't take the focus (a thing Find a thing in My list hasn't found), so it's passed over.
 function focusFirst(keys) {
-  for (const k of keys) { const x = byKey(main, k); if (x) { x.focus({ preventScroll: true }); return; } }
+  for (const k of keys) { const x = byKey(main, k); if (x && !x.closest('[hidden]')) { x.focus({ preventScroll: true }); return; } }
 }
 
 // A redraw put off until the screen has shown what a tap did (a tick, a bag folding, Going or Coming home, Hide done,
@@ -2292,20 +2293,21 @@ const kindHead = kind => KINDS.find(([k]) => k === kind)[1];
 function listView() {
   const all = M.bags(doc());
   const kinds = KINDS;
-  return [
+  const nodes = [
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
     h('div', { class: 'page-head' }, h('h1', {}, 'My list')),
     h('p', { class: 'lede muted' }, 'Everything you might pack, by bag. Something with conditions only comes along when a trip calls for it. Tap anything to change it.'),
     M.trips(doc()).length ? null : h('section', { class: 'card ready' },
       h('p', {}, 'Your list is ready. Plan a trip and it picks what this one calls for.'),
       h('a', { class: 'btn primary', href: '#/new' }, h('span', { html: ICONS.plus }), 'Plan a trip')),
+    M.items(doc()).length ? findBox() : null,
     jumpRow(kinds.flatMap(([kind]) => all.filter(b => M.kindOf(b) === kind)).map(b => ({ bag: b })), 'list'),
     kinds.map(([kind, label]) => {
       const bs = all.filter(b => M.kindOf(b) === kind), none = kind !== 'bag' && !bs.length;
       // No list of jobs of this kind: the starter's to add, unless one was taken off on purpose.
       if (none && M.jobsTakenOff(doc(), kind)) return null;
       return [
-        kind !== 'bag' ? h('h2', { class: 'kind-head' }, label) : null,
+        kind !== 'bag' ? h('h2', { class: 'kind-head', 'data-kind': kind }, label) : null,
         none ? starterJobs(kind) : bs.map(b => listBag(b)),
       ];
     }),
@@ -2323,6 +2325,50 @@ function listView() {
         h('button', { type: 'button', class: 'btn', 'data-key': 'paste', onclick: () => pasteSheet() }, 'Paste a list'))),
     lately(M.deletedLately(doc()).filter(d => d.kind !== 'trip'), 'deleted:list', 'Deleted in the last 30 days. Each comes back as it was, a bag with what went with it.'),
   ];
+  if (!finds()) return nodes;
+  // Drawn again while finding (a sync, a thing saved from its sheet): only what's found, as before.
+  const found = document.createDocumentFragment();
+  found.append(...nodes.flat(Infinity).filter(Boolean));
+  showFound(found);
+  return [...found.childNodes];
+}
+
+// ---------- Find a thing, in My list ----------
+// A box near the top of My list: from two letters, only the things and jobs whose name or note has what's typed show,
+// under their bags, ignoring case and accents, and marks like E-ZPass's hyphen ("ezpass" finds it), with how many
+// there are or that nothing is called that. The rest of the page (the row of bags, the boxes to add a thing, the cards
+// under the list) waits till the box is cleared, Escape is pressed in it or My list is left. What's typed is for this
+// look only: never saved, but kept through a redraw (a sync, a thing saved from its sheet), as the page is drawn
+// again with only what's found. Each key typed shows or hides the rows already there, so the box itself stays put
+// and a phone's keyboard stays up.
+let finding = '';
+const findable = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, '').replace(/\s+/g, ' ').trim();
+const finds = () => findable(finding).length >= 2;
+function findBox() {
+  const input = h('input', { type: 'search', 'data-key': 'find', value: finding, placeholder: 'Find a thing', 'aria-label': 'Find a thing', maxlength: 80, enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false',
+    oninput: () => { finding = input.value; showFound(main); },
+    onkeydown: e => { if (e.key === 'Escape' && input.value) { e.preventDefault(); input.value = finding = ''; showFound(main); } } });
+  return [
+    // Enter (a phone's Search key) goes to the first thing found, which puts the keyboard away.
+    h('form', { class: 'find', role: 'search', onsubmit: e => { e.preventDefault(); main.querySelector('.bag.edit:not([hidden]) .rows > li:not([hidden]) .edit-row')?.focus(); } }, input),
+    h('p', { class: 'muted small find-said', role: 'status' }),
+  ];
+}
+// Shows what's found, in box (the page, or My list being drawn), and says how many: "3 things", "2 things and 1 job",
+// 'Nothing called "ezpas" on your list.' With less than two letters, everything.
+function showFound(box) {
+  const q = findable(finding), on = q.length >= 2, kinds = new Set();
+  let things = 0, jobs = 0;
+  for (const bag of box.querySelectorAll('.bag.edit')) {
+    let n = 0;
+    for (const li of bag.querySelectorAll('.rows > li')) { li.hidden = on && !li.dataset.find.split('\n').some(f => f.includes(q)); if (!li.hidden) n++; }
+    bag.hidden = on && !n;
+    if (on && n) { kinds.add(bag.dataset.kind); if (bag.classList.contains('jobs')) jobs += n; else things += n; }
+  }
+  for (const el of box.querySelectorAll('.kind-head')) el.hidden = on && !kinds.has(el.dataset.kind);
+  for (const el of box.querySelectorAll('.card, .jump, .jobs-offer, .add-extra, .lately, .bag.edit .add-row')) el.hidden = on;
+  const said = box.querySelector('.find-said');
+  if (said) said.textContent = !on ? '' : things || jobs ? andList([things ? plural(things, 'thing') : '', jobs ? plural(jobs, 'job') : ''].filter(Boolean)) : `Nothing called “${finding.trim()}” on your list.`;
 }
 
 // Deleted lately, at the foot of My list (bags and lists of jobs, things and occasions) and of Trips (trips): what went
@@ -2398,7 +2444,7 @@ function listBag(b) {
     again?.scrollIntoView({ block: 'nearest' });
     if (g.when.length || g.per) toast(`${n}: ${g.per ? 'one for each day' : `only ${R.whenWords(doc(), g.when)}`}. Tap it to change that.`);
   };
-  return h('section', { class: 'bag edit' + (b.kind !== 'bag' ? ' jobs' : ''), 'data-bag': b.id },
+  return h('section', { class: 'bag edit' + (b.kind !== 'bag' ? ' jobs' : ''), 'data-bag': b.id, 'data-kind': M.kindOf(b) },
     h('header', { class: 'bag-head' },
       h('span', { class: 'bag-icon', 'aria-hidden': 'true' }, b.icon),
       h('h2', { tabindex: '-1', 'data-key': 'head:' + b.id }, b.name),
@@ -2408,7 +2454,7 @@ function listBag(b) {
     b.ahead?.v && b.kind === 'leave' ? h('p', { class: 'bag-note' }, h('span', { 'aria-hidden': 'true' }, R.AHEAD.icon), ` Its jobs ${daysBefore(b.ahead.v)} you go`) : null,
     b.note ? h('p', { class: 'bag-note' }, b.note) : null,
     its.length ? null : h('p', { class: 'muted small pad bag-empty' }, b.kind === 'bag' ? 'Nothing in it yet.' : 'No jobs in it yet.'),
-    its.length ? h('ul', { class: 'rows' }, its.map(x => h('li', { class: 'row' },
+    its.length ? h('ul', { class: 'rows' }, its.map(x => h('li', { class: 'row', 'data-find': findable(x.name) + '\n' + findable(x.note) },
       h('button', { type: 'button', class: 'edit-row', 'data-key': 'item:' + x.id, onclick: () => itemEditor(x) },
         h('span', { class: 'name' }, x.name, x.per === 'day' ? h('span', { class: 'qty' }, ` · ${perDay(x.qty)} a day${x.every?.v ? ', every day' : ''}`) : x.qty > 1 ? h('span', { class: 'qty' }, ' ×' + x.qty) : null),
         x.note ? h('small', {}, x.note) : null,

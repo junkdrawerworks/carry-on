@@ -2792,6 +2792,98 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Find a thing in My list =================
+// On a long list (the starter list and 83 more, as Mark's long stay brought), two letters in Find a thing show only the
+// things and jobs whose name or note has them, under their bags, ignoring case, accents and E-ZPass's hyphen, and say
+// how many, or that nothing is called that; the rest of the page waits. Escape, clearing the box or leaving My list
+// shows everything again, and nothing typed is saved. Drawn again while finding (a sync, a thing saved from its sheet),
+// it still shows only what's found, with the focus and the caret where they were.
+{
+  const { ctx, page } = await phone({ mobile: true });
+  await page.click('text=Start with a starter list');
+  await page.waitForSelector('text=No trips yet.');
+  await page.evaluate(() => {
+    const { store, M, render } = window.carryOn;
+    store.apply(d => {
+      d = M.putBag(d, { id: 'b-car', name: 'Car bag', icon: '🚗', when: ['drive'], note: 'Behind the passenger seat' });
+      d = M.putItem(d, { id: 'i-ez', name: 'E-ZPass', bag: 'b-car' });
+      d = M.putItem(d, { id: 'i-torch', name: 'Crème brûlée torch', bag: 'b-car' });
+      for (let i = 1; i <= 80; i++) d = M.putItem(d, { id: 'i-x' + i, name: 'Spare ' + i, bag: 'b-car' });
+      return M.putItem(d, { id: 'i-mail', name: 'Stop the mail', bag: 's-leave' });
+    });
+    render();
+  });
+  await page.goto(base + '#/list');
+  const box = page.locator('main .find input'), found = () => page.locator('main .bag.edit .rows > li:visible .name').allInnerTexts();
+  const bags = () => page.locator('main .bag.edit:visible h2').allInnerTexts(), count = () => page.locator('main .find-said').innerText();
+  const all = await page.locator('main .bag.edit .rows > li').count();
+  assert.ok(all > 140, `${all} things and jobs on the list`);
+  assert.equal(await box.getAttribute('placeholder'), 'Find a thing');
+  await box.click();
+  await box.pressSequentially('e');
+  assert.equal((await found()).length, all, 'one letter: everything');
+  assert.equal(await count(), '');
+  await box.pressSequentially('zpas');
+  assert.deepEqual([await found(), await bags(), await count()], [['E-ZPass'], ['CAR BAG'], '1 thing'], 'no hyphen, no capitals');
+  assert.deepEqual(await page.locator('main .card:visible, main .jump:visible, main .add-row:visible, main .add-extra:visible').count(), 0, 'the rest of the page waits');
+  await fits(page, 'my list, finding');
+  await box.fill('CREME BRULEE');
+  assert.deepEqual(await found(), ['Crème brûlée torch'], 'no accents');
+  await box.fill('carry-on');
+  assert.deepEqual([await found(), await count()], [['Prescriptions', 'Power bank'], '2 things'], 'in their notes');
+  await box.fill('chargers');
+  assert.deepEqual([await found(), await count(), await page.locator('main .kind-head:visible').allInnerTexts()],
+    [['Chargers out of the wall', 'Chargers out of the outlets'], '2 jobs', ['BEFORE YOU LEAVE HOME', 'BEFORE YOU LEAVE THE HOTEL']], 'jobs, under their headings');
+  await box.fill('mail');
+  assert.deepEqual([await found(), await count()], [['Stop the mail'], '1 job']);
+  await box.fill('charger');
+  assert.equal(await count(), '4 things and 2 jobs');
+  await box.fill('ezpas zz');
+  assert.deepEqual([await found(), await count()], [[], 'Nothing called “ezpas zz” on your list.']);
+  // Drawn again (a sync landing): still only what's found, with the focus and the caret kept.
+  await box.fill('ezpas');
+  await box.press('ArrowLeft');
+  await page.evaluate(() => { const { store, M, render } = window.carryOn; store.apply(d => M.putItem(d, { id: 'i-x1', note: 'from the other phone' })); render(); });
+  assert.deepEqual([await found(), await count()], [['E-ZPass'], '1 thing']);
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.key, document.activeElement.value, document.activeElement.selectionStart]), ['find', 'ezpas', 4]);
+  // Enter goes to the first thing found; moved to another bag from its sheet, it's found there.
+  await box.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'item:i-ez');
+  await page.keyboard.press('Enter');
+  await until(() => sheetOpen(page), 'its sheet');
+  await page.selectOption('.sheet select >> nth=0', { label: '🛂 Documents and money' });
+  await page.click('.sheet .btn.primary');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  await drawn(page);
+  assert.deepEqual([await found(), await bags(), await box.inputValue()], [['E-ZPass'], ['DOCUMENTS AND MONEY'], 'ezpas']);
+  // One found and deleted: the focus goes on to one still found, not to one hidden. Undo brings it back, still found.
+  await box.fill('spare 1');
+  assert.equal(await count(), '11 things');
+  await page.locator('main .edit-row', { has: page.locator('.name', { hasText: /^Spare 19$/ }) }).click();
+  await until(() => sheetOpen(page), 'its sheet');
+  await page.click('.sheet .btn.danger-quiet');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  assert.deepEqual([await count(), await page.evaluate(() => document.activeElement.dataset.key)], ['10 things', 'item:i-x18']);
+  await toastUndo(page);
+  assert.deepEqual([await count(), (await found()).at(-1)], ['11 things', 'Spare 19']);
+  // Escape shows everything again, and so does clearing the box.
+  await box.press('Escape');
+  assert.deepEqual([(await found()).length, await count(), await box.inputValue()], [all, '', '']);
+  assert.ok(await page.locator('main .card:visible').count() >= 2, 'the cards are back');
+  await box.fill('torch');
+  assert.equal((await found()).length, 1);
+  await box.fill('');
+  assert.equal((await found()).length, all);
+  // Leaving My list forgets it, and nothing was saved.
+  await box.fill('ezpas');
+  await page.click('.bar a[href="#/"]');
+  await page.click('.bar-link');
+  await page.waitForSelector('main .find input');
+  assert.deepEqual([await box.inputValue(), (await found()).length], ['', all]);
+  assert.ok(!(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + JSON.stringify(history.state))).includes('ezpas'), 'nothing saved');
+  await ctx.close();
+}
+
 // ================= Long names =================
 // A name is sized to its longest word, so a long place name fits on the pass and the luggage tag without breaking
 // mid-word, and short ones keep their size. A very long word in Past trips, Go again's heading or Edit trip's way
