@@ -693,6 +693,28 @@ test('snow isn’t rain: no umbrella on a snow day, both on a day of sleet', () 
   assert.equal(p.cond.why.snow, 'Snow likely Fri');
 });
 
+test('typical weather is each day’s week in the last three years, so a weekend planned far ahead doesn’t get the umbrella by chance', async () => {
+  const now = Date.parse('2026-11-02T12:00:00Z');
+  // A weekend in June 2027. In 2026 it rained on those very dates and on none around them; 2025 and 2024 were dry.
+  const wet = new Set(['2026-06-12', '2026-06-13']);
+  const stub = weatherStub(now, () => ({ daily: { precipitation_sum: d => (wet.has(d) ? 6 : 0), rain_sum: d => (wet.has(d) ? 6 : 0), temperature_2m_max: d => (d.startsWith('2026') ? 24 : 22) } }));
+  try {
+    const wx = await tripWeather(PLACE, '2027-06-12', '2027-06-13', '2026-11-02', { now });
+    // Each year is asked for its weekend and three days either side, and each day is read over its week.
+    for (const y of [2024, 2025, 2026]) assert.ok(stub.calls.includes(`archive ${y}-06-09 ${y}-06-16`), stub.calls.join(', '));
+    // By the date alone it rained one year in three, a share of 0.33: rain. By the week, 2 of 21 days: none.
+    assert.deepEqual(wx.days.map(d => Math.round(d.wet * 21)), [2, 2]);
+    assert.equal(summarize(wx).rain, false, 'no umbrella for a dry week that once had a wet weekend');
+    assert.ok(Math.abs(wx.days[0].hi - (24 + 22 + 22) / 3) < 1e-9);
+  } finally { stub.restore(); }
+  // Where it does rain about one day in three, the weekend gets the umbrella.
+  const stub2 = weatherStub(now, () => ({ daily: { precipitation_sum: (d, i) => (i % 3 === 0 ? 6 : 0), rain_sum: (d, i) => (i % 3 === 0 ? 6 : 0) } }));
+  try {
+    const wx = await tripWeather(PLACE, '2027-06-12', '2027-06-13', '2026-11-02', { now });
+    assert.equal(summarize(wx).rain, true);
+  } finally { stub2.restore(); }
+});
+
 test('typical weather: rain days are counted without the snow', async () => {
   const now = Date.parse('2026-11-02T12:00:00Z');
   // Every past year: 5 mm of water on each day, all of it snow (3.5 cm) in two years and rain in the third.
@@ -773,20 +795,30 @@ test('a forecast east of UTC after local midnight asks only for the days Open-Me
 });
 
 test('typical weather lines each past year up by its own dates, 29 February too', async () => {
-  // Each past day's high is its day of the month, and its low its month, so a day read from the wrong row shows.
+  // Each past day's high is its day of the month, and its low its month, so a day read from the wrong row shows. Each
+  // day is its week, the date and three days either side, in each year: the mean of those seven days in three years.
   const byDate = () => ({ daily: { temperature_2m_max: d => +d.slice(8), temperature_2m_min: d => +d.slice(5, 7) } });
-  // A trip over 29 February 2028: the years before have no such day, so it takes 1 March, and 2 March is still there.
+  const week = mid => { const ds = range(add(mid, -3), add(mid, 3)); return [ds.reduce((a, d) => a + +d.slice(8), 0), ds.reduce((a, d) => a + +d.slice(5, 7), 0)]; };
+  const mean = (...mids) => { const s = mids.map(week); return [s.reduce((a, x) => a + x[0], 0) / 21, s.reduce((a, x) => a + x[1], 0) / 21].map(x => Math.round(x * 1e6) / 1e6); };
+  const got = wx => wx.days.map(d => [d.d, Math.round(d.hi * 1e6) / 1e6, Math.round(d.lo * 1e6) / 1e6]);
+  // A trip over 29 February 2028: the years before have no such day, so it takes 1 March's week, as 1 March does.
   let now = Date.parse('2027-12-01T12:00:00Z'), stub = weatherStub(now, byDate);
   try {
     const wx = await tripWeather(PLACE, '2028-02-27', '2028-03-02', '2027-12-01', { now });
-    assert.deepEqual(wx.days.map(d => [d.d, d.hi, d.lo]), [['2028-02-27', 27, 2], ['2028-02-28', 28, 2], ['2028-02-29', 1, 3], ['2028-03-01', 1, 3], ['2028-03-02', 2, 3]]);
+    assert.ok(stub.calls.includes('archive 2027-02-24 2027-03-05'), stub.calls.join(', '));
+    const days = got(wx);
+    assert.deepEqual(days[2].slice(1), days[3].slice(1), '29 February reads as 1 March');
+    assert.deepEqual(days[2].slice(1), mean('2027-03-01', '2026-03-01', '2025-03-01'));
+    assert.deepEqual(days[1].slice(1), mean('2027-02-28', '2026-02-28', '2025-02-28'));
   } finally { stub.restore(); }
-  // A 2027 trip over the end of February: three years back is 2024, whose 29 February isn't 1 March.
+  // A 2027 trip over the end of February: three years back is 2024, whose week round 28 February has its 29th.
   now = Date.parse('2026-12-01T12:00:00Z'); stub = weatherStub(now, byDate);
   try {
     const wx = await tripWeather(PLACE, '2027-02-26', '2027-03-03', '2026-12-01', { now });
-    assert.ok(stub.calls.includes('archive 2024-02-26 2024-03-03'), stub.calls.join(', '));
-    assert.deepEqual(wx.days.map(d => [d.d, d.hi, d.lo]), [['2027-02-26', 26, 2], ['2027-02-27', 27, 2], ['2027-02-28', 28, 2], ['2027-03-01', 1, 3], ['2027-03-02', 2, 3], ['2027-03-03', 3, 3]]);
+    assert.ok(stub.calls.includes('archive 2024-02-23 2024-03-06'), stub.calls.join(', '));
+    const days = got(wx);
+    assert.deepEqual(days.find(d => d[0] === '2027-02-28').slice(1), mean('2026-02-28', '2025-02-28', '2024-02-28'));
+    assert.equal(mean('2026-02-28', '2025-02-28', '2024-02-28')[0], Math.round((112 + 112 + 138) / 21 * 1e6) / 1e6, '2024 counts its 29th');
   } finally { stub.restore(); }
 });
 
@@ -799,7 +831,7 @@ test('a lookup that half fails says so, fills its gaps with typical weather, and
     assert.deepEqual(wx.days.map(d => d.d), range('2026-11-12', '2026-11-22'), 'every day is there');
     assert.ok(wx.days.every(d => d.typ));
     assert.equal(wx.err, 'Couldn’t get the forecast, so these days show typical weather.');
-    assert.ok(stub.calls.includes('archive 2025-11-12 2025-11-17') && stub.calls.includes('archive 2025-11-18 2025-11-22'), stub.calls.join(', '));
+    assert.ok(stub.calls.includes('archive 2025-11-09 2025-11-20') && stub.calls.includes('archive 2025-11-15 2025-11-25'), stub.calls.join(', '));
     assert.equal(M.cleanWx(wx).err, wx.err, 'the saved copy keeps the note');
     assert.equal(stale(wx, '2026-11-12', '2026-11-22', today, now + 60e3, PLACE), false, 'not straight away');
     assert.equal(stale(wx, '2026-11-12', '2026-11-22', today, now + soon, PLACE), true, 'but after half an hour');
@@ -817,7 +849,7 @@ test('a lookup that half fails says so, fills its gaps with typical weather, and
   try {
     const wx = await tripWeather(PLACE, '2026-11-04', '2026-11-06', today, { now });
     assert.deepEqual(wx.days.map(d => [d.d, !!d.typ]), [['2026-11-04', false], ['2026-11-05', true], ['2026-11-06', false]]);
-    assert.ok(stub.calls.includes('archive 2025-11-05 2025-11-05'), stub.calls.join(', '));
+    assert.ok(stub.calls.includes('archive 2025-11-02 2025-11-08'), stub.calls.join(', '));
     assert.equal(wx.err, 'The forecast left out some days, so they show typical weather.');
   } finally { stub.restore(); }
   // A forecast that comes back in a shape it can't read counts as one that failed.
@@ -931,7 +963,8 @@ test('a forecast that can’t be updated keeps the last one for up to a day, and
   assert.equal(wx.err, said(was));
   assert.doesNotMatch(wx.err, /yesterday/);
   assert.equal(wx.fcAt, was);
-  assert.ok(!calls.some(c => c.startsWith('archive 2025-11-12')), calls.join(', '));
+  assert.ok(!calls.some(c => c.startsWith('archive 2025-11-09')), calls.join(', '));
+  assert.ok(calls.includes('archive 2025-11-15 2025-11-25'), calls.join(', '));
   assert.equal(summarize(wx).hot, false, 'the kept forecast counts as a forecast');
   assert.equal(M.cleanWx(wx).fcAt, was, 'the saved copy keeps when it’s from');
   assert.equal(stale(wx, '2026-11-12', '2026-11-22', today, now + soon, PLACE), true, 'and it tries again after half an hour');

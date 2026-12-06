@@ -715,13 +715,13 @@ function weatherStrip(t, c) {
   const label = !days.length ? 'Weather' : fc && ty ? 'Forecast, then typical' : fc ? 'Forecast' : 'Typical weather';
   const u = c.units;
   // Each day as a sentence for a screen reader, in place of the short words and numbers shown: "Friday, October 30:
-  // rain, high 81°, low 63°, 70% chance of rain"; "Saturday, October 31, typical for these dates: often wet, high
-  // 64°, low 52°". A forecast's chance is of rain or snow (Open-Meteo's chance of precipitation): on a snow day, it's
-  // snow.
+  // rain, high 81°, low 63°, 70% chance of rain"; "Saturday, October 31, typical for the week: often wet, high 64°,
+  // low 52°, rain on 57% of days that week in recent years". A forecast's chance is of rain or snow (Open-Meteo's chance
+  // of precipitation): on a snow day, it's snow.
   const chanceOf = d => (W.snowCode(d.code) ? 'snow' : 'rain');
   const said = d => {
-    const words = W.dayWords(d), wet = d.typ ? (d.wet >= 0.3 ? `rain in ${Math.round(d.wet * 100)}% of recent years` : '') : d.pop >= 30 ? `${d.pop}% chance of ${chanceOf(d)}` : '';
-    return `${d.d === t0 ? 'Today, ' : ''}${D.dayLong(d.d)}${multi ? `, in ${legOf.get(d).place.name}` : ''}${d.typ ? ', typical for these dates' : ''}: ${[words, `high ${W.temp(d.hi, u)}`, `low ${W.temp(d.lo, u)}`, wet].filter(Boolean).join(', ')}`;
+    const words = W.dayWords(d), wet = d.typ ? (d.wet >= 0.3 ? `rain on ${Math.round(d.wet * 100)}% of days that week in recent years` : '') : d.pop >= 30 ? `${d.pop}% chance of ${chanceOf(d)}` : '';
+    return `${d.d === t0 ? 'Today, ' : ''}${D.dayLong(d.d)}${multi ? `, in ${legOf.get(d).place.name}` : ''}${d.typ ? ', typical for the week' : ''}: ${[words, `high ${W.temp(d.hi, u)}`, `low ${W.temp(d.lo, u)}`, wet].filter(Boolean).join(', ')}`;
   };
   // Each day's weekday, and on a trip of more than a week, where a weekday comes round again, its date under it: "MON"
   // over "2", the first day and each 1st of the month with the month, "NOV 1".
@@ -736,7 +736,7 @@ function weatherStrip(t, c) {
   // What the blue % means, which is different on typical days.
   const fcPct = days.filter(d => !d.typ && d.pop >= 30), pctTy = days.some(d => d.typ && d.wet >= 0.3);
   const of = [...new Set(fcPct.map(chanceOf))].sort().join(' or ');
-  const pct = fcPct.length && pctTy ? `Blue % is the chance of ${of}, or on the dashed days, how many recent years had rain that day.` : fcPct.length ? `Blue % is the chance of ${of}.` : pctTy ? 'Blue % is how many recent years had rain that day.' : '';
+  const pct = fcPct.length && pctTy ? `Blue % is the chance of ${of}, or on the dashed days, how often it rained that week in recent years.` : fcPct.length ? `Blue % is the chance of ${of}.` : pctTy ? 'Blue % is how often it rained that week in recent years.' : '';
   // Unless typical weather is standing in for a forecast that didn't come back, why there's typical weather at all.
   // Standing in: a typical day before the last day its place's forecast had, or, where that lookup says the forecast
   // didn't (all) come back, any typical day the forecast should reach. The forecast's last day or two often come back
@@ -746,7 +746,7 @@ function weatherStrip(t, c) {
     const upTo = l.wx?.err && l.wx.err !== W.SHORT.years ? edge : (l.wx?.days || []).reduce((a, d) => (!d.typ && d.d > a ? d.d : a), '');
     return l.days.some(d => d.typ && d.d <= upTo);
   });
-  const typNote = !ty || standIn ? '' : fc || days.some(d => d.typ && d.d <= edge) ? 'Past the forecast, the days show what the same dates were like in recent years.' : 'Too far off for a forecast, so these are the same dates in recent years. It switches to the forecast about two weeks out.';
+  const typNote = !ty || standIn ? '' : fc || days.some(d => d.typ && d.d <= edge) ? 'Past the forecast, the days show what the same weeks were like in recent years.' : 'Too far off for a forecast, so these are the same weeks in recent years. It switches to the forecast about two weeks out.';
   // No days, nothing on its way and nothing gone wrong: a trip that's over isn't looked up (its dates were changed
   // after it, say, which cleared its weather), and one still to come will be once there's a connection.
   const empty = !days.length && !busy && !err, over = t.end < t0;

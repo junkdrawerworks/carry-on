@@ -364,8 +364,8 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
   await planTrip(page, { where: 'Reyk', from: 40, to: 43, by: 'Flying' });
   await page.waitForSelector('.wx-days:not(.wait) li.typ');
   assert.equal(await page.locator('.wx-head h2').innerText(), 'TYPICAL WEATHER');
-  assert.match(await page.locator('.wx-days:not(.wait) li .sr-only').first().textContent(), /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+, typical for these dates: snowy, high \d+°, low -?\d+°/);
-  assert.match(await page.locator('.wx').innerText(), /Blue % is how many recent years had rain that day\./);
+  assert.match(await page.locator('.wx-days:not(.wait) li .sr-only').first().textContent(), /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+, typical for the week: snowy, high \d+°, low -?\d+°/);
+  assert.match(await page.locator('.wx').innerText(), /Blue % is how often it rained that week in recent years\./);
   assert.equal(calls.filter(c => c.startsWith('archive')).length, 3, 'three past years');
   names = await rowsText(page);
   for (const n of ['Warm coat', 'Gloves and hat', 'Snow boots', 'Passport']) assert.ok(names.includes(n), `${n} for Iceland`);
@@ -580,7 +580,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual(await page.locator('.wx-days:not(.wait) li').evaluateAll(els => els.map(el => el.classList.contains('typ'))), [false, false, true, true], 'the last day of the forecast and the day after it are typical');
   let text = await page.locator('.wx').innerText();
   assert.doesNotMatch(text, /left out some days/);
-  assert.match(text, /Past the forecast, the days show what the same dates were like in recent years\./);
+  assert.match(text, /Past the forecast, the days show what the same weeks were like in recent years\./);
   const asked = calls.filter(c => c.startsWith('forecast')).length;
   await page.evaluate(() => window.carryOn.render());
   await tickRow(page, 'Passport');

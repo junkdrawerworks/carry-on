@@ -7,7 +7,7 @@ export const API = {
   forecast: 'https://api.open-meteo.com/v1/forecast',
   archive: 'https://archive-api.open-meteo.com/v1/archive',
 };
-// The forecast reaches 16 days ahead, today included. Past that, a trip gets the weather the same days had
+// The forecast reaches 16 days ahead, today included. Past that, a trip gets the weather the same weeks had
 // in each of the last three years.
 export const AHEAD = 15;
 const YEARS = [1, 2, 3];
@@ -105,14 +105,17 @@ export function uvEstimate(lat, day, elev, rad) {
   return 12.5 * mu ** 2.42 * (1 + 0.1 * Math.max(0, elev) / 1000) * cloud;
 }
 
-// Typical weather for some days (in order): the same dates in each of the last three years, averaged. Each year
-// is read by its own dates, so 29 February, which most years don't have, reads 1 March. A year that fails adds
-// its error to errors, and the days are made from the others. Each day has an estimate of its UV (uvEstimate),
-// from the place's height as the archive gives it, which goes in found.elev.
+// Typical weather for some days (in order): each day's week, the same date and three days either side, in each of the
+// last three years, averaged. One date in three years can only have rained in none, one, two or all three of them, so
+// a weekend planned far ahead would get the umbrella or not by which years happened to rain on those dates; its week, 21
+// days, says how often it rains then. Each year is read by its own dates, so 29 February, which most years don't have,
+// reads 1 March. A year that fails adds its error to errors, and the days are made from the others. Each day has an
+// estimate of its UV (uvEstimate), from the place's height as the archive gives it, which goes in found.elev.
+const WEEK = 3;
 async function typical(place, keys, today, signal, errors, found = {}) {
-  // The archive runs about a week behind, so only years whose dates are already in it.
-  const years = YEARS.filter(n => yearsBack(keys.at(-1), n) <= add(today, -7));
-  const got = await Promise.allSettled(years.map(n => reach(archiveUrl(place, yearsBack(keys[0], n), yearsBack(keys.at(-1), n)), signal, 'the weather service')));
+  // The archive runs about a week behind, so only years whose weeks are already in it.
+  const years = YEARS.filter(n => add(yearsBack(keys.at(-1), n), WEEK) <= add(today, -7));
+  const got = await Promise.allSettled(years.map(n => reach(archiveUrl(place, add(yearsBack(keys[0], n), -WEEK), add(yearsBack(keys.at(-1), n), WEEK)), signal, 'the weather service')));
   const sets = [];
   let elev = 0;
   got.forEach((g, i) => {
@@ -123,10 +126,10 @@ async function typical(place, keys, today, signal, errors, found = {}) {
   });
   const out = {};
   for (const k of keys) {
-    const rows = sets.map(({ n, s, row }) => {
-      const j = row.get(yearsBack(k, n));
+    const rows = sets.flatMap(({ n, s, row }) => range(add(yearsBack(k, n), -WEEK), add(yearsBack(k, n), WEEK)).map(day => {
+      const j = row.get(day);
       return j === undefined ? null : { hi: s.temperature_2m_max?.[j], lo: s.temperature_2m_min?.[j], mm: s.precipitation_sum?.[j], rain: s.rain_sum?.[j], sn: s.snowfall_sum?.[j], rad: s.shortwave_radiation_sum?.[j] };
-    }).filter(r => r && r.hi != null && r.lo != null);
+    })).filter(r => r && r.hi != null && r.lo != null);
     if (!rows.length) continue;
     const mean = f => rows.reduce((a, r) => a + (r[f] ?? 0), 0) / rows.length;
     out[k] = {
@@ -160,7 +163,7 @@ const KEEP_MS = 86400e3;
 const forecastAt = wx => wx.fcAt || (KEPT.test(wx.err || '') ? 0 : wx.at || 0);
 
 // The weather for each day of a trip: the forecast for the days it reaches, and for the rest the average of
-// the same days in the last three years. Days long gone get nothing (a past trip keeps what it had).
+// the same weeks in the last three years (typical). Days long gone get nothing (a past trip keeps what it had).
 // Days the forecast should have had but didn't (it failed, or left a day out) get typical weather instead, and a
 // lookup that didn't all come back says so in err. Its last day or two often come back empty, though (Open-Meteo's
 // European model reaches 15 days, not 16, and the others fill the 16th later in the day): days missing at the very end
