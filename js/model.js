@@ -29,7 +29,12 @@
 //           ahead: for a job before leaving the house, Do it ahead: how many days before a trip it's due, over its
 //           list's: { v: days, 0 for as its list says, t }, with its own change time, as last has. A copy of Carry On
 //           from before it counts the job for the morning, as before.
-//   tag   { id, name, icon, order, t, del? }   an occasion a trip can have: work, the gym, a wedding
+//   tag   { id, name, icon, order, t, del?, nights? }   an occasion a trip can have: work, the gym, a wedding
+//           nights: Pick it by itself on trips of this many nights or more (a long stay on trips of 14): Plan a trip picks
+//           it once the dates reach it (app.js tripForm): { v: nights, 0 for off, t }, with its own change time, as a
+//           thing's last has. A list or a link doesn't carry it, so one used instead keeps it here. A copy of Carry On
+//           from before it drops it when it reads an occasion, and doesn't pick it by itself; its saving the occasion
+//           doesn't take it away.
 // Settings: prefs { home, units, laundry } → { v, t }, v null for one put back to none (a backup's, undone). A copy of
 // Carry On from before null reads it as none, as it reads one it never had.
 // A trip:
@@ -148,9 +153,13 @@ const cleanBuy = (v, t) => (Array.isArray(v) ? { v: keys(v), t } : v && typeof v
 // Whole days, up to two weeks.
 const aheadDays = v => Math.round(numOk(v, 0, 14));
 const cleanAhead = (v, t) => (typeof v === 'number' && Number.isFinite(v) ? { v: aheadDays(v), t } : v && typeof v === 'object' && typeof v.v === 'number' && Number.isFinite(v.v) ? { v: aheadDays(v.v), t: tOk(v.t) } : null);
-const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []], ahead: [cleanAhead, 0], home: [cleanFlag, false] };
+// Pick it by itself on trips of so many nights or more: { v: nights, t } as saved, or the nights as a change gives them,
+// which take the occasion's own time. Whole nights, up to 90, the longest trip; 0 for off.
+const longNights = v => Math.round(numOk(v, 0, 90));
+const cleanNights = (v, t) => (typeof v === 'number' && Number.isFinite(v) ? { v: longNights(v), t } : v && typeof v === 'object' && typeof v.v === 'number' && Number.isFinite(v.v) ? { v: longNights(v.v), t: tOk(v.t) } : null);
+const OWN = { last: [cleanFlag, false], every: [cleanFlag, false], buy: [cleanBuy, []], ahead: [cleanAhead, 0], home: [cleanFlag, false], nights: [cleanNights, 0] };
 const OWN_KEYS = Object.keys(OWN);
-const ITEM_OWN = ['last', 'every', 'buy', 'ahead'], BAG_OWN = ['last', 'ahead', 'home'];
+const ITEM_OWN = ['last', 'every', 'buy', 'ahead'], BAG_OWN = ['last', 'ahead', 'home'], TAG_OWN = ['nights'];
 // A list of jobs for when you're home: kind 'back' with home on, as saved or as a list has it.
 export const isHome = b => b?.kind === 'back' && (b.home === true || b.home?.v === true);
 // What a bag holds, as My list sorts them: 'bag', 'leave', 'back' (the hotel), or 'home'.
@@ -193,7 +202,7 @@ export function cleanItem(x, id = x?.id) {
 export function cleanTag(x, id = x?.id) {
   const name = str(x?.name, 30);
   if (!name) return null;
-  return rec(x, id, { name, icon: str(x.icon, 8) || '🏷️', order: numOk(x.order, -1e9, 1e9) ?? 0 });
+  return withOwn(rec(x, id, { name, icon: str(x.icon, 8) || '🏷️', order: numOk(x.order, -1e9, 1e9) ?? 0 }), x, TAG_OWN);
 }
 
 export function cleanPlace(p) {
@@ -857,9 +866,10 @@ export function replaceList(doc, list) {
   const flat = x => canon({ ...x, t: 0, ...Object.fromEntries(OWN_KEYS.map(k => [k, canon(plain(x[k]) ?? OWN[k][1])])) });
   const same = (old, x) => old && !gone(old) && old.t > 0 && flat(old) === flat(x);
   const sameTag = (old, x) => old && !gone(old) && old.name === x.name && old.icon === x.icon;
+  // An occasion's Pick it by itself, which a list doesn't carry, stays as it was here.
   const take = (coll, from, alike = same) => {
     const out = { ...next[coll] };
-    for (const [id, x] of Object.entries(from)) if (!alike(out[id], x)) out[id] = { ...x, t: Math.max(stamp(out[id]), now) };
+    for (const [id, x] of Object.entries(from)) if (!alike(out[id], x)) out[id] = { ...x, ...(coll === 'tags' && out[id]?.nights ? { nights: out[id].nights } : {}), t: Math.max(stamp(out[id]), now) };
     return out;
   };
   return { ...next, bags: take('bags', fresh.bags), items: take('items', fresh.items), tags: take('tags', fresh.tags, sameTag) };

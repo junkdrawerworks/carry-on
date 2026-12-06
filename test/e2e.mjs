@@ -1928,6 +1928,80 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= Long stay picks itself on long trips =================
+// In an occasion's editor, Pick it by itself on trips of so many nights or more: on Plan a trip, its chip turns on
+// once the dates reach it, saying why, and off again if they go back under, till it's tapped; tapped, it stays as
+// tapped. Editing, only dates that newly reach it turn it on.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => { const { store, M } = window.carryOn; store.apply(d => M.putItem(M.putTag(d, { id: 'long', name: 'Long stay', icon: '🏡' }), { name: 'Extra towels', bag: 's-clothes', when: ['long'] })); });
+  await page.goto(base + '#/list');
+  await page.click('[data-key="occ:long"]');
+  const self = page.locator('.sheet [data-key="occ-self"]');
+  assert.equal(await self.evaluate(s => s.options[s.selectedIndex].text), 'Off', 'off till it’s set');
+  assert.deepEqual(await self.locator('option').allInnerTexts(), ['Off', 'On trips of 7 nights or more', 'On trips of 14 nights or more', 'On trips of 21 nights or more', 'On trips of 28 nights or more']);
+  await fits(page, 'an occasion’s editor');
+  await self.selectOption('14');
+  await page.click('.sheet .btn.primary');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  assert.equal(await page.evaluate(() => window.carryOn.store.doc.tags.long.nights.v), 14);
+  await page.click('[data-key="occ:long"]');
+  assert.equal(await self.evaluate(s => s.options[s.selectedIndex].text), 'On trips of 14 nights or more', 'opened again, as saved');
+  await closeSheet(page);
+  // Plan a trip: off for a week; on at 14 nights, saying why; off again under 14, as it wasn't tapped.
+  await page.goto(base + '#/new');
+  await page.waitForSelector('.form');
+  const chip = page.locator('.form [data-key="tag:long"]'), line = page.locator('.form .brings');
+  await page.fill('#where', 'Lisb');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 10));
+  await page.fill('#end', await day(page, 17));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'a week: off');
+  await page.fill('#end', await day(page, 24));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'true', '14 nights: on');
+  assert.equal(await line.innerText(), 'Long stay: on for trips of 14 nights or more. Long stay brings Extra towels.');
+  await page.fill('#end', await day(page, 20));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'under 14 again, before a tap: off');
+  assert.match(await line.innerText(), /^Occasions, if any/);
+  await page.fill('#end', await day(page, 30));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'true');
+  // Tapped, it stays as tapped, though the dates change; a reload keeps that.
+  await chip.click();
+  await page.fill('#end', await day(page, 12));
+  await page.fill('#end', await day(page, 31));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'tapped off: stays off');
+  await page.reload();
+  await page.waitForSelector('.form');
+  await page.fill('#end', await day(page, 15));
+  await page.fill('#end', await day(page, 32));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'and after a reload');
+  await chip.click();
+  assert.equal(await line.innerText(), 'Long stay brings Extra towels.', 'on by hand: nothing to explain');
+  await fits(page, 'Plan a trip with Long stay picked');
+  await page.click('text=Make my list');
+  await page.waitForSelector('.pass h1');
+  assert.ok((await rowsText(page)).includes('Extra towels'));
+  // Editing a long trip with it taken off: other dates that are still long leave it off.
+  await page.click('[data-key="conds"]');
+  await until(() => sheetOpen(page), 'the sheet');
+  await page.click('.sheet [data-key="tag:long"]');
+  await closeSheet(page);
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('.form');
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false');
+  await page.fill('#end', await day(page, 33));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'still long: as it was');
+  // Shortened under 14, then long again in the same form: on, as the dates newly reach it.
+  await page.fill('#end', await day(page, 13));
+  await page.fill('#end', await day(page, 25));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'true', 'newly long: on');
+  await page.click('text=Save');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.evaluate(() => Object.values(window.carryOn.store.doc.trips)[0].set.long.v), true);
+  await ctx.close();
+}
+
 // ================= A whole bag packed last =================
 // Pack it last on a bag in My list, or for one trip from its ⋯: the whole bag comes after the others, "Dog bag · last
 // out the door", and counts toward the morning.

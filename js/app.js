@@ -50,13 +50,13 @@ let draft = null;
 // Without what only works while the page is open: a place search's timer, its abort controller and its draw function.
 // keepDraft() after a change; readDraft(key) gives the kept one for the form with that key, or null; dropDraft().
 const DRAFT = 'carry-on.draft';
-const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless', 'len', 'endAuto', 'wash'];
+const PLAIN = ['key', 'place', 'start', 'end', 'travel', 'name', 'stops0', 'n', 'dates0', 'placeless', 'len', 'endAuto', 'wash', 'longN'];
+// The sets on a draft, kept as lists.
+const SETS = ['tags', 'also', 'picked', 'tapped', 'autoOn'];
 function keepDraft() {
   if (!draft) return;
   const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
-  if (draft.tags) kept.tags = [...draft.tags];
-  if (draft.also) kept.also = [...draft.also];
-  if (draft.picked) kept.picked = [...draft.picked];
+  for (const k of SETS) if (draft[k]) kept[k] = [...draft[k]];
   kept.typed = draft.main?.typed || '';
   kept.stops = draft.stops.map(({ key, id, place, from, was, moves, after, auto, typed }) => ({ key, id, place, from, was, moves, after, auto, typed }));
   try { sessionStorage.setItem(DRAFT, JSON.stringify(kept)); } catch { /* no room, or no storage here: it lasts while the page is open */ }
@@ -65,8 +65,9 @@ function readDraft(key) {
   let kept = null;
   try { kept = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { /* nothing kept */ }
   if (kept?.key !== key || !Array.isArray(kept.stops)) return null;
-  const { typed, tags, also, picked, ...rest } = kept;
-  return { ...rest, main: { typed }, err: '', ...(tags ? { tags: new Set(tags) } : {}), ...(also ? { also: new Set(also) } : {}), picked: new Set(picked || []) };
+  const { typed, ...rest } = kept;
+  for (const k of SETS) if (Array.isArray(rest[k])) rest[k] = new Set(rest[k]); else delete rest[k];
+  return { ...rest, main: { typed }, err: '', picked: rest.picked || new Set() };
 }
 function dropDraft() {
   try { sessionStorage.removeItem(DRAFT); } catch { /* nothing kept */ }
@@ -1784,12 +1785,15 @@ function placeBox(fd, o) {
 // Under the occasions picked for a trip, what each brings, in a line: "Work brings the Work bag. Swimming brings
 // Sunscreen, Swimsuit and Sandals.", and what My list's Buy it there when… buys there for it: "Long stay: Shampoo and
 // Toothpaste are bought there." One that does neither yet says so, and where to change that. With none picked, what
-// they're for, and that there needn't be any ('' when there are none to pick).
-function brings(picked) {
+// they're for, and that there needn't be any ('' when there are none to pick). self: those Plan a trip picked by
+// themselves on a long trip, each saying so first: "Long stay: on for trips of 14 nights or more."
+function brings(picked, self = new Set()) {
   const said = [], none = [], on = M.tags(doc()).filter(g => picked.has(g.id));
   if (!on.length) return M.tags(doc()).length ? 'Occasions, if any: pick what you’ll be doing, and the things for it come along.' : '';
   const few = names => (names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names));
   for (const g of on) {
+    // Picked by itself, on a long trip: why.
+    if (self.has(g.id)) said.push(`${g.name}: on for trips of ${plural(g.nights.v, 'night')} or more.`);
     const names = R.occasionThings(doc(), g.id).comes.map(x => (x.bag ? theBag(x.bag) : x.item.name));
     const bought = M.items(doc()).filter(x => doc().bags[x.bag]?.kind === 'bag' && x.buy?.v?.includes(g.id)).map(x => x.name);
     if (names.length) said.push(`${g.name} brings ${few(names)}.`);
@@ -1874,7 +1878,33 @@ function tripForm(t, again = false) {
       const x = stopsBox.querySelector('#' + CSS.escape('night-' + s.key));
       if (x) { x.value = s.from; nightRange(x); }
     }
+    autoPick();
     keepDraft();
+  };
+  // Occasions that pick themselves on long trips (Pick it by itself, in an occasion's editor: a long stay on trips of 14
+  // nights or more). Each turns on once the dates reach it, and off again if they go back under before it's tapped
+  // (dates still being typed, say); tapped on this form, it stays as tapped (tapped). Only dates that newly reach it turn
+  // it on (longN: the trip's nights as last seen, -1 for no dates), so editing a long trip with it left off keeps it off.
+  // autoOn: the ones it turned on.
+  dr.tapped ||= new Set();
+  dr.autoOn ||= new Set();
+  dr.longN ??= editing ? D.nights(t.start, t.end) : -1;
+  const tripNights = () => (D.isDay(st.start) && D.isDay(st.end) && st.end >= st.start ? D.nights(st.start, st.end) : -1);
+  // The ones on for that reason, which the line under the occasions says: "Long stay: on for trips of 14 nights or more."
+  const selfPicked = () => new Set(M.tags(doc()).filter(g => g.nights?.v && st.tags.has(g.id) && !dr.tapped.has(g.id) && tripNights() >= g.nights.v).map(g => g.id));
+  const autoPick = () => {
+    const n = tripNights(), was = dr.longN;
+    if (n === was) return;
+    dr.longN = n;
+    for (const g of M.tags(doc())) {
+      const at = g.nights?.v || 0;
+      if (!at || dr.tapped.has(g.id)) continue;
+      if (n >= at && was < at && !st.tags.has(g.id)) { st.tags.add(g.id); dr.autoOn.add(g.id); } else if (n < at && dr.autoOn.delete(g.id)) st.tags.delete(g.id);
+    }
+    set('tags', st.tags);
+    for (const b of tagChips.querySelectorAll('[data-k]')) { const on = st.tags.has(b.dataset.k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    const said = brings(st.tags, selfPicked());
+    if (broughtLine.textContent !== said) broughtLine.textContent = said;
   };
   const stopRow = s => {
     const pickNight = e => { s.from = e.target.value; s.auto = s.moves = false; changed(); };
@@ -1926,8 +1956,20 @@ function tripForm(t, again = false) {
     b.classList.toggle('on', st.also.has(k)); b.setAttribute('aria-pressed', String(st.also.has(k)));
   });
   let alsoRow = alsoBox();
+  // The occasions, each picked or not with a tap, which it then stays as (autoPick).
+  const tagChips = h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'whatsOn' }, M.tags(doc()).map(g => {
+    const b = h('button', { type: 'button', class: 'chip' + (st.tags.has(g.id) ? ' on' : ''), 'data-key': 'tag:' + g.id, 'data-k': g.id, 'aria-pressed': String(st.tags.has(g.id)), onclick: () => {
+      if (st.tags.has(g.id)) st.tags.delete(g.id); else st.tags.add(g.id);
+      dr.tapped.add(g.id);
+      dr.autoOn.delete(g.id);
+      set('tags', st.tags);
+      b.classList.toggle('on', st.tags.has(g.id)); b.setAttribute('aria-pressed', String(st.tags.has(g.id)));
+      broughtLine.textContent = brings(st.tags, selfPicked());
+    } }, pic(g.icon, g.name));
+    return b;
+  }));
   // What the occasions picked bring, said again as they're picked.
-  const broughtLine = h('p', { class: 'brings muted small', role: 'status' }, brings(st.tags));
+  const broughtLine = h('p', { class: 'brings muted small', role: 'status' }, brings(st.tags, selfPicked()));
   const save = () => {
     st.start = startIn.value; st.end = endIn.value;
     if (!st.place && dr.main.typed?.trim()) { err('Pick a place from the list, or use what you typed.'); dr.main.draw(); return; }
@@ -2006,15 +2048,7 @@ function tripForm(t, again = false) {
         })),
         alsoRow),
       h('div', { class: 'field' }, h('span', { class: 'label', id: 'whatsOn' }, 'What’s on?'),
-        h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'whatsOn' }, M.tags(doc()).map(g => {
-          const b = h('button', { type: 'button', class: 'chip' + (st.tags.has(g.id) ? ' on' : ''), 'aria-pressed': String(st.tags.has(g.id)), onclick: () => {
-            if (st.tags.has(g.id)) st.tags.delete(g.id); else st.tags.add(g.id);
-            set('tags', st.tags);
-            b.classList.toggle('on', st.tags.has(g.id)); b.setAttribute('aria-pressed', String(st.tags.has(g.id)));
-            broughtLine.textContent = brings(st.tags);
-          } }, pic(g.icon, g.name));
-          return b;
-        })),
+        tagChips,
         broughtLine),
       extras.length ? h('div', { class: 'field' }, h('span', { class: 'label', id: 'lastAdded' }, 'Last time you added'),
         h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'lastAdded' }, extras.map(x => {
@@ -2455,7 +2489,9 @@ function occasionAsk(g) {
 // focus: the key of the thing to put the focus on, coming back from it.
 function tagEditor(g, { added = false, focus = '' } = {}) {
   const isNew = !g;
-  let name, iconPick = g?.icon || '🏷️';
+  let name, self, iconPick = g?.icon || '🏷️';
+  // Pick it by itself on trips of so many nights or more (model.js), 0 for off.
+  const selfNow = g?.nights?.v || 0;
   // Back here after changing or adding one of its things, at that one.
   const again = id => { const x = doc().tags[g.id]; if (x && !M.gone(x)) tagEditor(x, { focus: 'occ-thing:' + id }); else closeSheet(); };
   sheet(isNew ? 'Add an occasion' : `${g.icon} ${g.name}`, close => {
@@ -2468,7 +2504,9 @@ function tagEditor(g, { added = false, focus = '' } = {}) {
       if (!n) { name.focus(); return; }
       const id = g?.id || M.newId('o');
       if (!isNew) close();
-      apply(d => M.putTag(d, { id, name: n, icon: iconPick }));
+      // Saved only when it changes, so an occasion that never had it still has none.
+      const nights = +self.value;
+      apply(d => M.putTag(d, { id, name: n, icon: iconPick, ...(nights !== selfNow ? { nights } : {}) }));
       if (isNew) tagEditor(doc().tags[id], { added: true });
     };
     // Each thing or bag, to open: a thing says which bag it's in, a bag how much is in it.
@@ -2481,6 +2519,10 @@ function tagEditor(g, { added = false, focus = '' } = {}) {
       added ? h('p', { class: 'occ-added', role: 'status' }, `${g.name} is in. Add the things that come only for it.`) : null,
       h('label', { class: 'field' }, h('span', {}, 'Name'), name = h('input', { type: 'text', value: g?.name || '', maxlength: 30, autofocus: isNew, autocomplete: 'off', placeholder: 'Wedding' })),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Icon'), icons),
+      // A long stay, picked on long trips without remembering it.
+      h('label', { class: 'field' }, h('span', {}, 'Pick it by itself'),
+        self = h('select', { 'data-key': 'occ-self', 'aria-describedby': 'selfHelp' }, [...new Set([0, 7, 14, 21, 28, selfNow])].sort((a, b) => a - b).map(n => h('option', { value: n, selected: n === selfNow }, n ? `On trips of ${n} nights or more` : 'Off'))),
+        h('small', { id: 'selfHelp', class: 'muted' }, 'On Plan a trip, it turns on once the dates reach that, and stays as you tap it from then on.')),
       isNew ? null : [
         h('h3', {}, 'Comes along for it'),
         comes.length ? things(comes) : h('p', { class: 'muted small' }, 'Nothing yet.'),

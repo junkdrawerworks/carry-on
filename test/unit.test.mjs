@@ -4151,6 +4151,47 @@ test('also: a second way of getting there brings what comes for it, saying so, a
   for (const m of [M.mergeDocs(rental, off), M.mergeDocs(off, rental)]) assert.equal(m.trips.t1.set.drive.v, null, 'taken off later wins');
 });
 
+test('an occasion can pick itself on long trips: kept with its own time, through an older copy, a list used instead and Undo', () => {
+  let doc = M.putTag(starter(), { id: 'long', name: 'Long stay', icon: '🏡' });
+  assert.equal('nights' in doc.tags.long, false, 'none till it’s set');
+  doc = M.putTag(doc, { id: 'long', nights: 14 });
+  assert.deepEqual(doc.tags.long.nights, { v: 14, t: doc.tags.long.t });
+  assert.deepEqual(M.cleanTag(JSON.parse(JSON.stringify(doc.tags.long))).nights, doc.tags.long.nights, 'read back as saved');
+  assert.equal(M.cleanTag({ ...doc.tags.long, nights: { v: 400, t: 5 } }).nights.v, 90, 'at most the longest trip');
+  assert.equal(M.cleanTag({ ...doc.tags.long, nights: 'x' }).nights, undefined);
+  assert.equal(M.putTag(doc, { id: 'long', name: 'Long stays' }).tags.long.nights.v, 14, 'a new name keeps it');
+  assert.equal(M.cleanDoc(JSON.parse(M.canon(doc))).tags.long.nights.v, 14, 'a backup or the Drive copy keeps it');
+  // A copy of Carry On from before it drops it as it reads the occasion, and saves it so: it stays.
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (k === 'nights' ? undefined : v));
+  assert.equal('nights' in older(doc).tags.long, false);
+  for (const [what, change] of [['saved as it was', x => x], ['a new name', x => M.putTag(x, { id: 'long', name: 'Months away' })]]) {
+    later();
+    const b = change(older(doc));
+    for (const first of [false, true]) {
+      for (const m of [M.mergeDocs(doc, b, { first }), M.mergeDocs(b, doc, { first })]) {
+        assert.equal(m.tags.long.nights?.v, 14, what);
+        assert.equal(m.tags.long.name, b.tags.long.name, what);
+        assert.equal(M.mergeDocs(m, older(m)).tags.long.nights?.v, 14, what);
+      }
+    }
+  }
+  later();
+  const off = M.putTag(doc, { id: 'long', nights: 0 });
+  for (const m of [M.mergeDocs(doc, off), M.mergeDocs(off, doc)]) assert.equal(m.tags.long.nights.v, 0, 'off, later, wins');
+  // A list or a link doesn't carry it, so a list used instead that changes the occasion keeps it here; Undo too.
+  const list = M.listOf(doc);
+  assert.equal('nights' in list.tags.find(g => g.id === 'long'), false);
+  later();
+  const used = M.replaceList(doc, { ...list, tags: list.tags.map(g => (g.id === 'long' ? { ...g, icon: '🏠' } : g)) });
+  assert.deepEqual([used.tags.long.icon, used.tags.long.nights.v], ['🏠', 14]);
+  later();
+  const undone = M.undoReplace(used, doc, used);
+  assert.deepEqual([undone.tags.long.icon, undone.tags.long.nights.v], ['🏡', 14]);
+  // Deleted and brought back, it has it still.
+  later();
+  assert.equal(M.restoreTag(M.removeTag(doc, 'long'), 'long').tags.long.nights.v, 14);
+});
+
 test('qty', () => {
   let doc = M.setPref(starter(), 'laundry', 3);
   doc = trip(doc, {});
@@ -4264,7 +4305,7 @@ function fuzz(seed, steps) {
       case 'thing': if (bagsL.length) { const b = chance(0.85) && packing.length ? pick(packing) : pick(bagsL); next = counting(doc, d => M.putItem(d, { id: id('i'), name: pick(FUZZ_THINGS), bag: b.id, qty: chance(0.2) ? int(1, 3) : 1, per: chance(0.15) ? 'day' : '', ...(chance(0.08) ? { last: true } : {}), ...rule(), ...buyRule(), ...everyDay() })); } break;
       case 'editThing': if (itemsL.length) { const x = pick(itemsL); next = counting(doc, d => M.putItem(d, { id: x.id, ...(chance(0.3) ? { name: pick(FUZZ_THINGS) } : {}), ...(chance(0.25) ? { bag: pick(bagsL).id } : {}), ...(chance(0.3) ? { qty: int(1, 4), per: chance(0.5) ? 'day' : '' } : {}), ...(chance(0.3) ? rule() : {}), ...buyRule(), ...everyDay() })); } break;
       case 'nudge': if (itemsL.length && bagsL.length) next = M.nudge(doc, ...(chance(0.3) ? ['bags', pick(bagsL).id] : ['items', pick(itemsL).id]), chance(0.5) ? 1 : -1); break;
-      case 'tag': next = M.putTag(doc, { id: id('o'), name: pick(['Long stay', 'Dogs', 'Wedding', 'Work']), icon: '🏷️' }); break;
+      case 'tag': next = tagsL.length && chance(0.3) ? M.putTag(doc, { id: pick(tagsL).id, nights: pick([0, 7, 14, 21]) }) : M.putTag(doc, { id: id('o'), name: pick(['Long stay', 'Dogs', 'Wedding', 'Work']), icon: '🏷️', ...(chance(0.2) ? { nights: 14 } : {}) }); break;
       case 'trip': { const s = add('2026-11-01', int(-20, 60)), tid = id('t'); next = M.putTrip(doc, { id: tid, place: pick(FUZZ_PLACES), start: s, end: add(s, int(0, 12)), travel: pick(M.TRAVEL), name: chance(0.3) ? 'Trip' : '' }); if (tagsL.length && chance(0.4)) next = M.setCond(next, tid, pick(tagsL).id, true); break; }
       case 'dates': if (t) {
         // app.js tripForm's save: the weather goes, and when Leave and Back both move the same way, the stops move with Leave.
