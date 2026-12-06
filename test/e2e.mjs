@@ -2127,6 +2127,72 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await ctx.close();
 }
 
+// ================= A new trip says what its list picked =================
+// Once its forecast is in, Make my list (and Go again, and Plan another like this) says what the new list is: how many
+// to pack, and up to three things on it only for the weather or the place, in the list's order. Once per trip made:
+// leaving the trip before the forecast lands lets it go, and so does something else said meanwhile.
+{
+  const { ctx, page } = await phone();
+  let open = () => {}, gate = null;
+  const hold = () => { gate = new Promise(r => { open = () => { gate = null; r(); }; }); };
+  await ctx.route('https://api.open-meteo.com/**', async route => { if (gate) await gate; await route.fallback(); });
+  await page.click('text=Start with a starter list');
+  await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+  const said = () => page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.querySelector('span')?.textContent || ''; });
+  hold();
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await wait(300);
+  assert.equal(await said(), '', 'nothing till the forecast is in');
+  open();
+  await until(async () => /list is ready/.test(await said()), 'what the list picked');
+  const total = (await page.locator('.progress p').innerText()).match(/of (\d+)/)[1];
+  assert.equal(await said(), `Lisbon’s list is ready: ${total} to pack, with Sunscreen, Plug adapter and Passport for this trip.`);
+  // Once: drawn again, or with the weather looked up again, it says nothing more.
+  await page.evaluate(() => { document.getElementById('toast').hidden = true; window.carryOn.render(); });
+  await page.click('[data-key="wx"]');
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  await wait(300);
+  assert.equal(await said(), '', 'said once');
+  // Plan another like this says it too.
+  await page.click('.pass .icon-btn');
+  await page.click('text=Plan another like this');
+  await page.waitForSelector('main h1:has-text("again")');
+  await page.fill('#start', await day(page, 20));
+  await page.fill('#end', await day(page, 22));
+  await page.click('button:text-is("Make my list")');
+  await page.waitForSelector('.pass h1');
+  await until(async () => /^Lisbon’s list is ready: \d+ to pack, with /.test(await said()), 'Plan another like this');
+  // With nothing only for the weather or the place (a place typed in, not looked up): how many, at once.
+  await page.click('main .crumb');
+  await planTrip(page, { where: 'Faraway', typed: true, from: 5, to: 6 });
+  await until(async () => /^Faraway’s list is ready: \d+ to pack\.$/.test(await said()), 'with nothing picked for the weather or the place');
+  // Left before the forecast lands: nothing.
+  await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+  await page.click('main .crumb');
+  hold();
+  await planTrip(page, { where: 'Tok', from: 8, to: 10 });
+  await page.click('main .crumb');
+  await page.waitForSelector('.tag-card');
+  open();
+  await until(() => page.evaluate(() => [...document.querySelectorAll('.tag-card')].some(c => /TOKYO/.test(c.innerText) && /°/.test(c.innerText))), 'the forecast on Trips');
+  await page.locator('.tag-card', { hasText: 'Tokyo' }).click();
+  await page.waitForSelector('.pass h1');
+  await wait(300);
+  assert.equal(await said(), '', 'left before the forecast: nothing');
+  // Something else said before the forecast lands: that stays, and this isn't said after it.
+  await page.click('main .crumb');
+  hold();
+  await planTrip(page, { where: 'Port', from: 12, to: 14 });
+  await page.click('main >> text=Add to my calendar');
+  await until(async () => /^Saved Porto\.ics/.test(await said()), 'the calendar file saved');
+  open();
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  await wait(300);
+  assert.match(await said(), /^Saved Porto\.ics/, 'what was said stays');
+  await fits(page, 'a new trip');
+  await ctx.close();
+}
+
 // ================= Changing a trip says what changed =================
 // After Save on Edit trip, once the new forecast is in, and on closing What this trip calls for: what's on the list
 // now and what's off, three names and "and 2 more" after that. Nothing changed, nothing's said.

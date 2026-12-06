@@ -10,7 +10,7 @@ import { starterList, starterHome } from './starter.js';
 import { tripCalendar, googleCalendarLink } from './calendar.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, sortLoose, listText, fitList } from './share.js';
 import { PLUGS, countryName } from './plugs.js';
-import { h, ICONS, toast, toastKeep, toastNext, say, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped, newScreen } from './ui.js';
+import { h, ICONS, toast, toastKeep, toastNext, toastedAt, say, sheet, closeSheet, setupSheet, confirmBtn, pressedKey, byKey, tapped, newScreen } from './ui.js';
 
 export const SITE = 'https://carry-on.junkdrawer.works/';
 const main = document.getElementById('app');
@@ -627,14 +627,20 @@ function maybeWeather(t, force = false) {
 // it says what the list settles on; leaving the trip meanwhile lets it go. Nothing changed, nothing's said.
 // While What this trip calls for is open, the page redraws under it after every tap there, so what changed waits
 // (held) until it closes, and says everything changed in it at once.
-let change = null; // { id, before: [[thing's id, name], …] in the list's order, held }
+// A trip just made (Make my list, on Plan a trip or Go again) says instead what its list picked, once its forecast is
+// in: "Lisbon’s list is ready: 57 to pack, with Sunscreen, Plug adapter and Passport for this trip." (made: when the
+// last toast before it came; anything said since, the person has moved on, and it isn't said.) Leaving the trip, or
+// changing it, before then lets it go.
+let change = null; // { id, before: [[thing's id, name], …] in the list's order, held } or { id, made }
 const onList = t => { const p = R.plan(doc(), t, 'go'); return goingGroups(p).flatMap(g => g.rows.map(r => [r.id, r.name])); };
 // Before a change: what's on the list. A change still waiting for its forecast keeps what was on it before that one.
 function watchChange(id, { held = false } = {}) {
   const t = doc().trips[id];
-  if (change?.id !== id) change = t ? { id, before: onList(t) } : null;
+  if (change?.id !== id || change.made !== undefined) change = t ? { id, before: onList(t) } : null;
   if (change) change.held = held;
 }
+// What's on a new trip's list only for its weather or its place, in the list's order: those the ready message names.
+const pickedFor = p => [...new Set([...p.groups, ...(p.last ? [p.last] : [])].flatMap(g => g.rows).filter(r => r.hits.length && r.hits.every(k => R.AUTO_KEYS.includes(k))).map(r => r.name))];
 function sayChange({ now = false } = {}) {
   if (!change || (change.held && !now)) return;
   change.held = false;
@@ -642,11 +648,17 @@ function sayChange({ now = false } = {}) {
   if (!t || M.gone(t)) { change = null; return; }
   if (!now) {
     const [, page = '', id = ''] = (location.hash || '#/').slice(1).split('/');
-    if (decodeURIComponent(id) !== change.id || page !== 'trip') { if (page !== 'edit') change = null; return; }
+    if (decodeURIComponent(id) !== change.id || page !== 'trip') { if (page !== 'edit' || change.made !== undefined) change = null; return; }
   }
   // Each place's forecast in, unless it isn't to be looked up (a place typed in, a trip that's over).
   const waiting = R.legDays(t).some(l => l.place?.lat !== undefined && (wxBusy[wxKey(t, l)] || (!l.days.length && W.stale(l.wx, t.start, t.end, today(), undefined, l.place))));
   if (waiting) return;
+  if (change.made !== undefined) {
+    const at = change.made, p = R.plan(doc(), t, 'go'), names = pickedFor(p).slice(0, 3);
+    change = null;
+    if (toastedAt() === at && p.total) toastNext(`${title(t)}’s list is ready: ${p.total} to pack${names.length ? `, with ${andList(names)} for this trip` : ''}.`);
+    return;
+  }
   const before = new Map(change.before), after = onList(t), still = new Set(after.map(([id]) => id));
   change = null;
   const on = after.filter(([id]) => !before.has(id)).map(([, name]) => name), off = [...before].filter(([id]) => !still.has(id)).map(([, name]) => name);
@@ -2018,6 +2030,8 @@ function tripForm(t, again = false) {
     });
     draft = null;
     dropDraft();
+    // A new trip says what its list picked, once its forecast is in.
+    if (!editing) change = { id, made: toastedAt() };
     if (moved || !editing || put.length || off.length) for (const k of Object.keys(wxTried)) if (k === id || k.startsWith(id + ':')) delete wxTried[k];
     // Back to the trip, as if Back was pressed, when that's where Edit was opened from; otherwise the trip takes the
     // form's place, so Back from it doesn't open the form again.

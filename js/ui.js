@@ -124,6 +124,9 @@ export function toast(msg, action) {
   speak(undo && byKeys ? `${msg} ${mac ? 'Command' : 'Control'} Z undoes it.` : msg);
 }
 
+// When the last toast came, so something waiting to be said can tell whether something else was said since.
+export const toastedAt = () => last.at;
+
 // Ctrl+Z (⌘Z) presses the Undo showing, unless something's being typed, where it undoes the typing as usual.
 document.addEventListener('keydown', e => {
   byKeys = true;
