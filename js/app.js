@@ -272,11 +272,12 @@ const missing = id => {
     h('p', {}, known || own ? 'It may have been deleted on another device.' : 'It isn’t saved in this browser. If you planned it in Carry On on your home screen, open it from there.'),
     h('a', { class: 'btn primary', href: '#/' }, 'All trips'));
 };
-// go(hash, { replace: true }) takes the place of this screen in the history, keeping where it was opened from.
+// go(hash, { replace: true }) takes the place of this screen in the history, keeping where it was opened from, and
+// saying it took another's place (a trip just planned, in the form's), so ‹ Trips knows it wasn't opened from there.
 function go(hash, { replace = false } = {}) {
   if (replace) {
     const from = history.state?.from ?? '', before = history.state?.before ?? '';
-    if (remember({ from, before }, hash)) render(); else location.replace(hash);
+    if (remember({ from, before, replaced: true }, hash)) render(); else location.replace(hash);
   } else if (location.hash === hash) render();
   else location.hash = hash;
 }
@@ -854,7 +855,11 @@ function tripView(t) {
   if (pop) cheer.check = false;
   const jobs = p.tasks.map(g => bagCard(t, g, mode, hide, c.why, true));
   return [
-    h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
+    // ‹ Trips on a trip opened from Trips is a step back, as Back is, to Trips where it was scrolled, at the tag tapped.
+    // Opened some other way (a calendar alert's link, or just planned, in the form's place), it opens Trips afresh, at
+    // its top, as the logo always does. Edit trip's ‹ does the same for its trip.
+    // (A click with a key held, to open it in a new tab or window, still does that.)
+    h('a', { class: 'crumb', href: '#/', onclick: e => { if (history.state?.from === '#/' && !history.state.replaced && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); history.back(); } } }, h('span', { html: ICONS.back }), 'Trips'),
     h('section', { class: 'pass' },
       h('div', { class: 'pass-top' },
         // The name first, where the focus lands on opening the trip, then when (shown above it, css .pass .when).

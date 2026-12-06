@@ -1292,12 +1292,28 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.goBack();
   await page.waitForSelector('.tags');
   assert.ok(Math.abs((await y()) - onTrips) <= 2, `Back to Trips: where it was (${onTrips} → ${await y()})`);
+  // ‹ Trips on a trip opened from Trips is that same step back: Trips where it was, and no new step in the history.
+  const steps = await page.evaluate(() => history.length);
+  await tapTag();
+  await page.waitForSelector('.pass h1');
+  await page.click('main .crumb');
+  await page.waitForSelector('.tags');
+  assert.ok(Math.abs((await y()) - onTrips) <= 2, `‹ Trips: where it was (${onTrips} → ${await y()})`);
+  assert.equal(await page.evaluate(() => history.length), steps, '‹ Trips steps back');
   // The logo opens Trips afresh, at the top.
   await tapTag();
   await page.waitForSelector('.pass h1');
   await page.click('.brand');
   await page.waitForSelector('.tags');
   assert.equal(await y(), 0, 'the logo opens Trips at the top');
+  // A trip just planned, in the form's place, wasn't opened from Trips: its ‹ Trips opens Trips afresh, a new step.
+  await planTrip(page, { where: 'Lisb', from: 2, to: 4 });
+  const planned = await page.evaluate(() => history.length);
+  await page.click('main .crumb');
+  await page.waitForSelector('.tags');
+  assert.deepEqual([await page.evaluate(() => history.length), await y()], [planned + 1, 0], 'a trip just planned: Trips afresh, at the top');
+  await page.goBack();
+  await page.waitForSelector('.pass h1');
   // My list, through Settings and back; My list from the top bar starts at the top.
   await page.click('.bar-link');
   await page.waitForSelector('.bag.edit');
