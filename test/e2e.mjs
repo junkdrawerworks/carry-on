@@ -6187,6 +6187,10 @@ for (const hour of [8, 10]) {
     const hit = y => { const at = document.elementFromPoint(x, y); return at === el || el.contains(at); };
     return hit(r.top - out) && hit(r.bottom + out) ? [] : [el.getAttribute('aria-label') || el.textContent.trim()];
   }), sel);
+  // Opening Left off scrolled down, which tucks the row of bags away under the top bar, untappable on purpose, and
+  // the scrolls above all happen before the page hears of any: so from the top, with the row back in its place.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await until(() => page.evaluate(() => !document.querySelector('main .jump').matches('.tucked, .stuck')), 'the row of bags in its place');
   assert.deepEqual(await missed('main .jump .chip, main .needs .chip, main .btn.small'), [], 'chips and small buttons on the trip');
   await page.evaluate(() => window.scrollTo(0, 0));
   await drawn(page);
