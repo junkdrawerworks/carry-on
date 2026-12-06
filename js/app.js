@@ -1913,23 +1913,26 @@ function tripForm(t, again = false) {
   };
   // Occasions that pick themselves on long trips (Pick it by itself, in an occasion's editor: a long stay on trips of 14
   // nights or more). Each turns on once the dates reach it, and off again if they go back under before it's tapped
-  // (dates still being typed, say); tapped on this form, it stays as tapped (tapped). Only dates that newly reach it turn
-  // it on (longN: the trip's nights as last seen, -1 for no dates), so editing a long trip with it left off keeps it off.
-  // autoOn: the ones it turned on.
+  // (dates still being typed, say); tapped on this form, it stays as tapped (tapped). Editing, only dates that reach it
+  // from a trip saved shorter turn it on (base: the trip's nights as saved, -1 planning), so a long trip with it off
+  // stays off whatever its dates do on the way, a digit at a time on a computer's date box too. longN: the trip's
+  // nights as last seen, -1 for no dates. autoOn: the ones it turned on.
   dr.tapped ||= new Set();
   dr.autoOn ||= new Set();
   dr.longN ??= editing ? D.nights(t.start, t.end) : -1;
+  const base = editing ? D.nights(t.start, t.end) : -1;
   const tripNights = () => (D.isDay(st.start) && D.isDay(st.end) && st.end >= st.start ? D.nights(st.start, st.end) : -1);
-  // The ones on for that reason, which the line under the occasions says: "Long stay: on for trips of 14 nights or more."
-  const selfPicked = () => new Set(M.tags(doc()).filter(g => g.nights?.v && st.tags.has(g.id) && !dr.tapped.has(g.id) && tripNights() >= g.nights.v).map(g => g.id));
+  // The ones it turned on, which the line under the occasions says: "Long stay: on for trips of 14 nights or more." One
+  // already on (by hand, or going again as last time) says nothing of the kind.
+  const selfPicked = () => new Set(M.tags(doc()).filter(g => g.nights?.v && dr.autoOn.has(g.id) && st.tags.has(g.id) && tripNights() >= g.nights.v).map(g => g.id));
   const autoPick = () => {
-    const n = tripNights(), was = dr.longN;
-    if (n === was) return;
+    const n = tripNights();
+    if (n === dr.longN) return;
     dr.longN = n;
     for (const g of M.tags(doc())) {
       const at = g.nights?.v || 0;
       if (!at || dr.tapped.has(g.id)) continue;
-      if (n >= at && was < at && !st.tags.has(g.id)) { st.tags.add(g.id); dr.autoOn.add(g.id); } else if (n < at && dr.autoOn.delete(g.id)) st.tags.delete(g.id);
+      if (n >= at && base < at && !st.tags.has(g.id)) { st.tags.add(g.id); dr.autoOn.add(g.id); } else if (n < at && dr.autoOn.delete(g.id)) st.tags.delete(g.id);
     }
     set('tags', st.tags);
     for (const b of tagChips.querySelectorAll('[data-k]')) { const on = st.tags.has(b.dataset.k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }

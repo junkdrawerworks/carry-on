@@ -1989,7 +1989,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
 // ================= Long stay picks itself on long trips =================
 // In an occasion's editor, Pick it by itself on trips of so many nights or more: on Plan a trip, its chip turns on
 // once the dates reach it, saying why, and off again if they go back under, till it's tapped; tapped, it stays as
-// tapped. Editing, only dates that newly reach it turn it on.
+// tapped. Editing, only dates that reach it from a trip saved shorter turn it on.
 {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
@@ -2050,13 +2050,27 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await chip.getAttribute('aria-pressed'), 'false');
   await page.fill('#end', await day(page, 33));
   assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'still long: as it was');
-  // Shortened under 14, then long again in the same form: on, as the dates newly reach it.
+  // Under 14 and long again on the way (a date typed a digit at a time on a computer): still off, as the trip was saved
+  // long.
   await page.fill('#end', await day(page, 13));
   await page.fill('#end', await day(page, 25));
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false', 'saved long with it off: stays off');
+  // Saved short, then edited long: on, as the new dates reach it, saying why.
+  await page.fill('#end', await day(page, 13));
+  await page.click('text=Save');
+  await page.waitForSelector('.pass h1');
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('.form');
+  await page.fill('#end', await day(page, 25));
   assert.equal(await chip.getAttribute('aria-pressed'), 'true', 'newly long: on');
+  assert.equal(await line.innerText(), 'Long stay: on for trips of 14 nights or more. Long stay brings Extra towels.');
   await page.click('text=Save');
   await page.waitForSelector('.pass h1');
   assert.equal(await page.evaluate(() => Object.values(window.carryOn.store.doc.trips)[0].set.long.v), true);
+  // Edited again, already on: nothing to explain.
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('.form');
+  assert.equal(await line.innerText(), 'Long stay brings Extra towels.', 'on already: no why');
   await ctx.close();
 }
 
