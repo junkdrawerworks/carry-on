@@ -2314,7 +2314,7 @@ function listView() {
     h('button', { type: 'button', class: 'btn add-extra', 'data-key': 'bag:new', onclick: () => bagEditor(null) }, h('span', { html: ICONS.plus }), 'Add a bag or a list of jobs'),
     h('section', { class: 'card' },
       h('h2', {}, 'Occasions'),
-      h('p', { class: 'muted small' }, 'Pick these when you plan a trip. Things can come along only for some of them.'),
+      h('p', { class: 'muted small' }, 'Pick these when you plan a trip. Things can come along only for some of them. Packing for two? Make an occasion for each person and give them their own bag.'),
       h('div', { class: 'chips pick' },
         M.tags(doc()).map(g => h('button', { type: 'button', class: 'chip', 'data-key': 'occ:' + g.id, onclick: () => tagEditor(g) }, pic(g.icon, g.name))),
         h('button', { type: 'button', class: 'chip add', 'data-key': 'occ:new', onclick: () => tagEditor(null) }, '+ Add one'))),
