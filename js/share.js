@@ -117,6 +117,8 @@ const ICONS = [
   [/\b(dog|cat|pet)s?\b/i, '🐶'],
   [/snack|food/i, '🍫'],
   [/camera|photo/i, '📷'],
+  // A bag for the car (not a carry-on): what rides in it on a drive.
+  [/\bcar\b|road ?trip|\btrunk\b/i, '🚗'],
 ];
 export function bagIcon(name, kind = 'bag') {
   if (kind === 'leave') return '🏠';

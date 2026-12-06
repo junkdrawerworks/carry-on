@@ -400,10 +400,12 @@ main > h1 + .card { margin-top: 14px; }
 .jump { margin: 0 -16px 14px; }
 .jump ul { display: flex; gap: 6px; margin: 0; padding: 0 16px 4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .jump .chip { gap: 4px; padding: 4px 11px 4px 9px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.jump .chip > span:last-child:not(.jump-icon) { display: inline-flex; align-items: center; gap: 2px; }
+.jump .chip > span:last-child:not(.jump-icon, .jump-name) { display: inline-flex; align-items: center; gap: 2px; }
 .jump .chip.all { color: var(--ok); background: color-mix(in srgb, var(--ok-soft) 45%, var(--paper)); }
 .jump .chip svg { width: 15px; height: 15px; }
 .jump-icon { font-size: 19px; line-height: 1; }
+/* The bag's name, where two bags share a picture, cut short where it's long. */
+.jump-name { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 720px) {
   .jump { margin: 0 0 14px; }
   .jump ul { flex-wrap: wrap; padding: 0; }

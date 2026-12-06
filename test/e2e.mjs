@@ -4321,6 +4321,35 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   await ctx.close();
 }
 
+// ================= Bags that share a picture say their names in the row =================
+// Pasted bags called Carry-on and Suitcase both get the suitcase: in the row of bags, each has its name beside it. A
+// bag called Car gets the car, in the row and the icon picker.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Paste my own list');
+  await page.fill('.sheet textarea', 'Carry-on:\n- Laptop\n- Book\nSuitcase:\n- Shirts\nCar:\n- Snacks\n- Water\nToiletries:\n- Toothbrush');
+  await page.click('.sheet .btn.primary');
+  await until(async () => (await page.locator('#sheetTitle').innerText()) !== 'PASTE A LIST', 'the list offer');
+  await page.click('text=Use this list');
+  await page.waitForSelector('.bag.edit');
+  const chips = page.locator('main .jump .chip');
+  assert.deepEqual(await chips.allTextContents(), ['🧳Carry-on', '🧳Suitcase', '🚗', '🪥']);
+  assert.deepEqual(await chips.evaluateAll(cs => cs.map(c => c.getAttribute('aria-label'))), ['Carry-on', 'Suitcase', 'Car', 'Toiletries']);
+  await page.locator('.bag.edit', { has: page.locator('h2', { hasText: /^Car$/i }) }).locator('.bag-head .btn').click();
+  await until(() => sheetOpen(page), 'the bag editor');
+  assert.equal(await page.locator('#sheet .icon-pick button[aria-pressed="true"]').innerText(), '🚗');
+  await closeSheet(page);
+  await page.click('.crumb');
+  await planTrip(page, { where: 'Chic', from: 2, to: 4, by: 'Driving' });
+  assert.deepEqual(await chips.allTextContents(), ['🧳Carry-on0/2', '🧳Suitcase0/1', '🚗0/2', '🪥0/1']);
+  // A long name is cut short, and the row still fits the screen.
+  await page.evaluate(() => { const { store, M, render } = window.carryOn; const b = M.bags(store.doc).find(x => x.name === 'Suitcase'); store.apply(d => M.putBag(d, { id: b.id, name: 'Big checked suitcase for the hold' })); render(); });
+  const name = page.locator('main .jump .jump-name').nth(1);
+  assert.ok(await name.evaluate(el => el.scrollWidth > el.clientWidth && el.clientWidth < 120), 'cut short');
+  await fits(page, 'the row with names');
+  await ctx.close();
+}
+
 // ================= A trip opens at its list once packing has started =================
 // With nothing ticked a trip opens at its top. With anything ticked, going or coming home, it opens with the Going /
 // Coming home switch just under the top bar. Left earlier in the same visit, it opens where it was.

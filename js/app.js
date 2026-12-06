@@ -47,7 +47,7 @@ const pic = (icon, words) => h('span', {}, h('span', { 'aria-hidden': 'true' }, 
 // would keep the thing home on every trip. With Swimming deleted, a snorkel comes on every trip, a swimsuit when it's hot.
 const liveOnly = g => ({ ...g, when: (g.when || []).filter(k => R.condInfo(doc(), k)), unless: (g.unless || []).filter(k => R.condInfo(doc(), k)) });
 const guessHere = (name, forBag) => liveOnly(guess(name, forBag));
-const BAG_ICONS = ['🧳', '🧴', '🪥', '💊', '🔌', '🛂', '👜', '🎒', '👕', '👟', '💼', '🏋️', '🧸', '🍼', '📷', '🎮', '⛳', '🏕️', '🎿', '🏖️', '🐶', '📚', '🍫', '🏠', '🏨', '🏡'];
+const BAG_ICONS = ['🧳', '🧴', '🪥', '💊', '🔌', '🛂', '👜', '🎒', '👕', '👟', '💼', '🏋️', '🧸', '🍼', '📷', '🎮', '⛳', '🏕️', '🎿', '🏖️', '🚗', '🐶', '📚', '🍫', '🏠', '🏨', '🏡'];
 const TAG_ICONS = ['🏷️', '💼', '🏋️', '🏊', '👔', '🥾', '💍', '🎉', '⛳', '🎿', '🏕️', '👶', '🐶', '🎭', '🏖️', '🎸', '🚴', '🎣'];
 
 // ---------- drawing ----------
@@ -1273,10 +1273,14 @@ const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 const jumpX = new Map();
 function jumpRow(list, key, { held = false } = {}) {
   if (list.length < 2) return null;
+  // A picture that two bags share (pasted bags called Carry-on and Suitcase both get the suitcase) has each bag's name
+  // beside it, cut short where it's long, so the row isn't a run of the same suitcase.
+  const twice = new Set(list.map(x => x.bag.icon).filter((icon, i, all) => all.indexOf(icon) !== i));
   // A row the page has drawn again since reads as scrolled to its start, by the time the browser says it scrolled.
   const row = h('ul', { onscroll: () => { if (row.isConnected) jumpX.set(key, row.scrollLeft); } }, list.map(({ bag: b, count, all, said }) => h('li', {},
     h('button', { type: 'button', class: 'chip' + (all ? ' all' : ''), 'data-key': 'jump:' + b.id, 'aria-label': said ? `${b.name}, ${said}` : b.name, onclick: () => jumpTo(b.id) },
       h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, b.icon),
+      twice.has(b.icon) ? h('span', { class: 'jump-name', 'aria-hidden': 'true' }, b.name) : null,
       count ? h('span', { 'aria-hidden': 'true' }, all ? h('span', { html: ICONS.check }) : null, count) : null))));
   if (jumpX.get(key)) queueMicrotask(() => { if (row.isConnected && row.scrollWidth > row.clientWidth) row.scrollLeft = jumpX.get(key); });
   // On a trip, held under the top bar (below): drawn again, as it was, till pinDraw looks.

@@ -3647,6 +3647,11 @@ test('bags: which kind, and which icon', () => {
   const icons = { 'Toiletries': '🪥', 'Toiletries bag': '🪥', 'Liquids': '🧴', 'Liquid toiletries': '🧴', 'Wash bag': '🧴', 'Workout bag': '🏋️', 'Gym bag': '🏋️', 'Work bag': '💼', 'Homework': '🧳', 'Footwear': '👟', 'Clothes': '👕', 'Meds': '💊', 'Camping gear': '🏕️', 'Golf': '⛳', 'Ski gear': '🎿', 'Skin care': '🧳', 'Certificates': '🧳', 'Communication': '🧳', 'Dog stuff': '🐶', 'Tech': '🔌', 'Docs': '🛂' };
   for (const [n, icon] of Object.entries(icons)) assert.equal(bagIcon(n), icon, n);
   assert.equal(bagIcon('Leaving the vacation rental', bagKind('Leaving the vacation rental')), '🏨');
+  // A bag for the car gets the car; a carry-on, a car charger and the car's snacks don't.
+  for (const n of ['Car', 'Car bag', 'In the car', 'Road trip', 'Trunk']) assert.equal(bagIcon(n), '🚗', n);
+  assert.equal(bagIcon('Carry-on'), '🧳');
+  assert.equal(bagIcon('Car chargers'), '🔌');
+  assert.equal(bagIcon('Car snacks'), '🍫');
 });
 
 test('a list survives a link', async () => {
