@@ -399,7 +399,12 @@ const safariWords = (link = false) => ['Safari clears what websites keep when yo
 function safariLine() {
   if (!inSafari() || store.isShut('safari')) return null;
   return h('div', { class: 'notice' }, h('p', {}, safariWords(true)),
-    h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'safari:shut', 'aria-label': 'Don’t show this again', html: ICONS.close, onclick: () => { store.shut('safari'); render(); } }));
+    h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'safari:shut', 'aria-label': 'Don’t show this again', html: ICONS.close, onclick: () => {
+      store.shut('safari');
+      render();
+      // Put away, the focus goes to Trips just above where it was, not to whatever comes next further down.
+      main.querySelector('h1')?.focus({ preventScroll: true });
+    } }));
 }
 // Carry On on the Home Screen (or in a Mac's Dock), before there's a list: it keeps its own, apart from Safari's, so
 // what was started in Safari comes over by hand. A list link carries the list (Paste my own list takes one) but not the

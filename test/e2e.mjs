@@ -6054,9 +6054,11 @@ for (const hour of [8, 10]) {
   await confirmTwice(page.locator('.card.drive .btn.quiet'), 'Tap again to stop');
   await until(async () => (await page.locator('.card.drive h2').innerText()) === 'SAVE ACROSS DEVICES', 'Drive off');
   await page.click('.brand');
-  // Put away, it stays away on this device.
-  await line.locator('button').click();
+  // Put away, it stays away on this device. Put away from the keyboard, the focus goes to Trips, just above it.
+  await line.locator('button').focus();
+  await page.keyboard.press('Enter');
   await until(async () => (await line.count()) === 0, 'the line to go');
+  assert.equal(await page.evaluate(() => `${document.activeElement.tagName} ${document.activeElement.textContent}`), 'H1 Trips', 'the focus on Trips');
   await page.reload();
   await page.waitForSelector('text=No trips yet.');
   assert.equal(await line.count(), 0, 'still away after a reload');
