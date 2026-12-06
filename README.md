@@ -11,7 +11,7 @@
   &nbsp;
   <img src="docs/phone-bags.png" alt="Packing the Electronics bag: phone charger and headphones ticked, the power bank's note saying it goes in a carry-on, never a checked bag, and a plug adapter on the list because Portugal's sockets are type C and F at 230 volts" width="200">
   &nbsp;
-  <img src="docs/phone-item.png" alt="Changing Sunscreen in My list: just one, in the Liquids bag, and only when the trip calls for hot weather, strong sun or swimming" width="200">
+  <img src="docs/phone-item.png" alt="Changing Sunscreen in My list: just one, in the Liquids bag, and only when the trip calls for hot weather, some sun, strong sun or swimming" width="200">
 </p>
 
 ## How it works
