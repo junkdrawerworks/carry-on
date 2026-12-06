@@ -316,6 +316,14 @@ main > h1 + .card { margin-top: 14px; }
 .past .used-line { flex: 1 0 100%; margin-top: -8px; padding: 0 2px 10px; font-size: 14px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
 .past .used-line b { color: var(--accent-text); font-weight: 650; }
 
+/* ---------- a luggage tag opening into its boarding pass ----------
+   The trip's name moves and grows from the tag to the pass, and the rest fades across, in a quarter of a second, and
+   back again (app.js slideFrom). Each name is as wide as its words (fit-content, which looks the same, as they start at
+   the left), so the picture of it grows with the type rather than with the room beside it. */
+::view-transition-group(trip-name), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(trip-name), ::view-transition-new(trip-name) { animation-duration: .25s; }
+.tag-card h2, .pass h1 { width: fit-content; max-width: 100%; }
+
 /* ---------- one trip: the boarding pass ---------- */
 /* Under it, a stop outside the trip's dates. */
 .stop-out { margin: -4px 2px 14px; font-size: 14px; font-weight: 600; color: var(--accent-text); }

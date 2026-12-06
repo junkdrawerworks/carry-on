@@ -142,6 +142,9 @@ const middle = async locator => { const b = await locator.boundingBox(); return 
 // drawAfterPaint): drawn() waits for that, and tickRow() ticks a row and waits for it.
 const drawn = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r))));
 const tickRow = async (page, name) => { await row(page, name).locator('.tick').click(); await drawn(page); };
+// A luggage tag slides open into its trip (a view transition), and till it's open, a tap or a look at what's at a
+// point on the screen finds only the page itself: slid() waits for it to be open.
+const slid = page => page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
 
 async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [], typed = false }) {
   await page.click('text=Plan a trip');
@@ -1357,7 +1360,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.click('main .crumb');
   await page.waitForSelector('.tags');
   assert.ok(Math.abs((await y()) - onTrips) <= 2, `‹ Trips: where it was (${onTrips} → ${await y()})`);
-  assert.equal(await page.evaluate(() => history.length), steps, '‹ Trips steps back');
+  assert.equal(await page.evaluate(() => history.length), steps, '‹ Trips steps back, adding no step');
   // The logo opens Trips afresh, at the top.
   await tapTag();
   await page.waitForSelector('.pass h1');
@@ -1517,6 +1520,7 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.click('.tag-card');
   await page.waitForSelector('.pass h1');
   assert.equal(await scrolled(), y, 'opened from Trips where it was left');
+  await slid(page);
   assert.equal(await atMiddle(), before[0]);
   await page.click('header.bar a[href="#/list"]');
   await page.waitForSelector('.bag.edit');
@@ -5884,6 +5888,85 @@ for (const hour of [8, 10]) {
   await ctx.close();
 }
 
+// ================= A luggage tag opens into its boarding pass =================
+// Tapping a luggage tag, the trip's name slides and grows from the tag into the boarding pass while the rest fades
+// across, about a quarter of a second, and back on ‹ Trips: a view transition. A redraw on its own during it (a
+// forecast landing) waits till it's over. Back, other screens and less motion are a cut, as before.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await planTrip(page, { where: 'Lisb', from: 3, to: 7 });
+  await page.waitForSelector('.wx-days:not(.wait) li');
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  // Each view transition the page starts: what moved in it, and for how long.
+  await page.evaluate(() => {
+    window.slides = [];
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = cb => {
+      const t = start(cb), s = { t, moved: [] };
+      window.slides.push(s);
+      t.ready.then(() => { s.readyAt = performance.now(); s.moved = [...new Set(document.getAnimations().map(a => a.effect.pseudoElement).filter(Boolean))].sort(); }, () => { s.skipped = true; });
+      t.finished.then(() => { s.doneAt = performance.now(); });
+      return t;
+    };
+  });
+  const slides = () => page.evaluate(() => window.slides.map(s => ({ moved: s.moved, ms: s.doneAt && s.readyAt ? Math.round(s.doneAt - s.readyAt) : null, skipped: !!s.skipped })));
+  const over = n => until(async () => (await page.evaluate(n => window.slides.length >= n && !!window.slides[n - 1].doneAt, n)), `slide ${n} over`);
+  // Named to move on its own (the page itself is always 'root').
+  const named = () => page.evaluate(() => [...document.querySelectorAll('body *')].filter(el => getComputedStyle(el).viewTransitionName !== 'none').length);
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  const steps = await page.evaluate(() => history.length);
+  await over(1);
+  let s = (await slides())[0];
+  assert.ok(s.moved.includes('::view-transition-group(trip-name)') && s.moved.includes('::view-transition-old(root)'), `the name moves and the rest fades (${s.moved})`);
+  assert.ok(!s.skipped && s.ms >= 200, `about a quarter of a second (${s.ms} ms)`);
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.tagName, document.activeElement.textContent]), ['H1', 'Lisbon'], 'the focus on the name, as before');
+  assert.equal(await named(), 0, 'nothing named once it’s over');
+  // ‹ Trips: back into the tag, a step back as before.
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  await over(2);
+  s = (await slides())[1];
+  assert.ok(s.moved.includes('::view-transition-group(trip-name)') && !s.skipped && s.ms >= 200, `back into the tag (${JSON.stringify(s)})`);
+  assert.equal(await page.evaluate(() => history.length), steps, '‹ Trips steps back');
+  // A forecast landing as it opens is drawn once it's open, not over it.
+  await page.click('.tag-card');
+  await until(() => page.evaluate(() => window.slides.length === 3), 'the third slide');
+  const drawnLate = await page.evaluate(async () => {
+    const t = window.slides[2].t;
+    await t.ready;
+    const h1 = document.querySelector('.pass h1');
+    window.carryOn.redraw();
+    await t.finished;
+    const same = h1.isConnected;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return [same, !h1.isConnected];
+  });
+  assert.deepEqual(drawnLate, [true, true], 'not drawn over the slide, and drawn after it');
+  await over(3);
+  s = (await slides())[2];
+  assert.ok(!s.skipped && s.ms >= 200, `the slide ran its course (${s.ms} ms)`);
+  // Back is a cut (an iPhone's swipe slides the page itself), and so are other screens.
+  await page.goBack();
+  await page.waitForSelector('.tag-card');
+  await page.click('.bar-link');
+  await page.waitForSelector('.bag.edit');
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.equal((await slides()).length, 3, 'no slide for Back or My list');
+  // With less motion asked for, the tag cuts to the trip.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  await page.click('.crumb');
+  await page.waitForSelector('.tag-card');
+  assert.equal((await slides()).length, 3, 'no slide with less motion');
+  assert.equal(await named(), 0);
+  await ctx.close();
+}
+
 // ================= Big enough to tap =================
 // The Web Content Accessibility Guidelines ask for 44 by 44 CSS px (WCAG 2.2, 2.5.5 Target Size, Enhanced); chips and
 // small buttons look 40 tall, as much as the look allows, but take a tap 44 tall, and everything is well over the 24
@@ -6531,7 +6614,9 @@ for (const hour of [8, 10]) {
 
   // Every bag deleted and synced, then a fresh start from the starter list: the next sync keeps it.
   await a.page.evaluate(() => { const { store, M, render } = window.carryOn; for (const b of M.bags(store.doc)) store.apply(d => M.removeBag(d, b.id)); render(); });
-  await until(() => !Object.values(inDrive().bags).some(x => !x.del), 'the deletions in Drive');
+  // Live, as the model has it: never deleted, or brought back since (model.js gone).
+  const live = x => !(x.del >= x.t);
+  await until(() => !Object.values(inDrive().bags).some(live), 'the deletions in Drive');
   await a.page.goto(base + '#/');
   await a.page.click('text=Start with a starter list');
   await wait(1500);
@@ -6555,7 +6640,7 @@ for (const hour of [8, 10]) {
   assert.equal(await a.page.locator('.sheet .stack p').innerText(), 'Using it instead keeps your trips. Their ticks still count for things on both lists. With Google Drive on, it becomes your list on every device.');
   await a.page.click('text=Use it instead of my list');
   await a.page.waitForSelector('.bag.edit');
-  await until(() => Object.values(inDrive().bags).filter(x => !x.del).length === 2, 'the new list in Drive', 15000);
+  await until(() => Object.values(inDrive().bags).filter(live).length === 2, 'the new list in Drive', 15000);
   await synced(a.page);
   await b.page.click('#cloud');
   await until(async () => (await bagCount(b.page)) === 2, 'the new list on the other phone');

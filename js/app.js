@@ -105,6 +105,9 @@ const newPlace = () => Date.now().toString(36) + Math.random().toString(36).slic
 try { history.scrollRestoration = 'manual'; } catch { /* the browser keeps its own */ }
 addEventListener('scroll', () => { if (shownTrip) tripY = scrollY; if (shownAt) pageY = scrollY; }, { passive: true });
 function render() {
+  // Drawn by a tap while a luggage tag is still opening into its trip (or closing back into it): the slide ends at
+  // once, as what it slides to is drawn afresh.
+  if (sliding && !inSlide) sliding.skipTransition();
   drawn++;
   drawPending = false;
   const hash = location.hash || '#/';
@@ -610,7 +613,7 @@ function tagCard(t) {
   // pictures are words for a screen reader, or nothing where the words beside them say it.
   // How it gets there, by its pictures: ✈️, or with Also, ✈️🚗.
   const by = R.ways(t).map(k => R.CONDITIONS.find(x => x.k === k).icon).join('');
-  return h('a', { class: 'tag-card' + (now ? ' now' : ''), href: `#/trip/${t.id}` },
+  return h('a', { class: 'tag-card' + (now ? ' now' : ''), href: `#/trip/${t.id}`, onclick: e => { if (plainClick(e)) slideFrom(e.currentTarget.querySelector('h2'), `#/trip/${t.id}`, t.id); } },
     h('span', { class: 'hole', 'aria-hidden': 'true' }),
     fitted('h2', t),
     h('span', { class: 'when' }, whenText(t)),
@@ -622,6 +625,43 @@ function tagCard(t) {
     p.done === p.total && p.total ? stamp(mode, tagThumps.delete(t.id + mode)) : null,
     h('span', { class: 'packed' }, packedWords(p, mode).join('')),
     aheadWords(p) ? h('span', { class: 'ahead' }, h('span', { 'aria-hidden': 'true' }, R.AHEAD.icon + ' '), aheadWords(p)) : null);
+}
+
+// ---------- a luggage tag opening into its boarding pass ----------
+// Tapping a luggage tag on Trips, the trip's name slides and grows from the tag into the boarding pass while the rest
+// fades across, in about a quarter of a second, and back again on ‹ Trips: a view transition (document
+// .startViewTransition: Chrome 111, Safari 18, per MDN's browser compatibility data), which draws the new screen and
+// then moves pictures of the two (css ::view-transition). Only that pair of screens: everything else is a cut, and so
+// is this where the browser can't do it, when the phone asks for less motion, and on Back (an iPhone's swipe back
+// slides the page itself). The tap names what's to slide (slide: the address it goes to, the trip, when), and the
+// address changing does it; a redraw on its own (a forecast landing, a sync) waits till it's over (redraw), and one
+// from a tap ends it (render). The focus goes where it goes without it.
+let slide = null, sliding = null, inSlide = false;
+const SLIDE_NAME = 'trip-name';
+const plainClick = e => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.button;
+const canSlide = () => !!document.startViewTransition && !printing && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const onScreen = el => { const r = el?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; };
+function unname() { for (const el of document.querySelectorAll('[data-slide]')) { el.style.viewTransitionName = ''; delete el.dataset.slide; } }
+function nameIt(el) { if (onScreen(el)) { el.style.viewTransitionName = SLIDE_NAME; el.dataset.slide = ''; } }
+function slideFrom(el, to, id) {
+  unname();
+  slide = null;
+  if (!canSlide()) return;
+  nameIt(el);
+  slide = { to, id, at: Date.now() };
+}
+function onHash() {
+  const s = slide;
+  slide = null;
+  if (!s || decodeURIComponent(location.hash || '#/') !== decodeURIComponent(s.to) || Date.now() - s.at > 1000 || !canSlide()) { unname(); render(); return; }
+  sliding?.skipTransition();
+  const t = sliding = document.startViewTransition(() => {
+    inSlide = true;
+    try { unname(); render(); } finally { inSlide = false; }
+    nameIt(s.to === '#/' ? [...main.querySelectorAll('.tag-card')].find(a => a.getAttribute('href') === `#/trip/${s.id}`)?.querySelector('h2') : main.querySelector('.pass h1'));
+  });
+  t.ready.catch(() => {});
+  t.finished.finally(() => { if (sliding === t) { sliding = null; unname(); } });
 }
 
 // Printing (the browser's Print, or Share then Print on a phone): a trip is drawn for the paper first, every bag open
@@ -720,6 +760,8 @@ function redraw() {
   requestAnimationFrame(() => {
     redrawSoon = false;
     if (drawn !== at) return;
+    // A luggage tag opening into its trip: once it's open.
+    if (sliding) { const t = sliding; t.finished.finally(() => { if (drawn === at) redraw(); }); return; }
     if (document.body.dataset.page === 'trip' && scrollY > 0) holdStill(innerHeight / 2, render);
     else render();
   });
@@ -917,7 +959,12 @@ function tripView(t) {
     // Opened some other way (a calendar alert's link, or just planned, in the form's place), it opens Trips afresh, at
     // its top, as the logo always does. Edit trip's ‹ does the same for its trip.
     // (A click with a key held, to open it in a new tab or window, still does that.)
-    h('a', { class: 'crumb', href: '#/', onclick: e => { if (history.state?.from === '#/' && !history.state.replaced && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); history.back(); } } }, h('span', { html: ICONS.back }), 'Trips'),
+    // A trip still to come, or under way, has its luggage tag on Trips, which its name slides back into.
+    h('a', { class: 'crumb', href: '#/', onclick: e => {
+      if (!plainClick(e)) return;
+      if (t.end >= today()) slideFrom(main.querySelector('.pass h1'), '#/', t.id);
+      if (history.state?.from === '#/' && !history.state.replaced) { e.preventDefault(); history.back(); }
+    } }, h('span', { html: ICONS.back }), 'Trips'),
     h('section', { class: 'pass' },
       h('div', { class: 'pass-top' },
         // The name first, where the focus lands on opening the trip, then when (shown above it, css .pass .when).
@@ -3109,7 +3156,7 @@ drive.onUpdate(() => {
 window.addEventListener('storage', e => { if (e.key === 'carry-on' || e.key === 'carry-on.device') { store.reload(); redraw(); } });
 // Back to a page the browser kept in memory (after the footer's links, say): it missed whatever was saved meanwhile.
 window.addEventListener('pageshow', e => { if (e.persisted) { store.reload(); render(); } });
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', onHash);
 // A new day can change which trips are coming up, and old weather gets looked up again. Going into the background
 // (or away), a trip half planned is kept, with whatever's half typed in its place boxes.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); askAwake(); } else keepDraft(); });
@@ -3128,4 +3175,4 @@ if (!linked) reopenKept();
 if ('serviceWorker' in navigator && !single && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // For the tests and the screenshots.
-window.carryOn = { store, M, R, D, render, watchers: drive.watchers };
+window.carryOn = { store, M, R, D, render, redraw, watchers: drive.watchers };
