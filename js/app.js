@@ -15,8 +15,11 @@ import { h, ICONS, toast, toastKeep, toastNext, say, sheet, closeSheet, setupShe
 export const SITE = 'https://carry-on.junkdrawer.works/';
 const main = document.getElementById('app');
 const single = document.documentElement.hasAttribute('data-single');
-// An Android phone: its calendar is usually Google Calendar, which imports a calendar file only on a computer.
-const android = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
+// An iPhone or iPad, whose Calendar opens a calendar file itself. (An iPad's Safari says it's a Mac, but a Mac has no
+// touch screen.) Everywhere else, Google Calendar may need a link to the trip: an Android phone's calendar is usually
+// Google Calendar, which imports a file only on a computer; a computer opens the file in its own calendar app, and Google
+// Calendar takes it only from its settings' Import; and a Chromebook's calendar is Google Calendar.
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const doc = () => store.doc;
 const today = () => D.today();
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -940,8 +943,8 @@ function tripView(t) {
       none ? null : h('button', { type: 'button', class: 'btn small', 'data-key': 'copy-text', onclick: () => copyText(t, mode) }, 'Copy as text'),
       // A trip still to come, where a file can be saved (not the one-file copy).
       !single && t.start > today() ? h('button', { type: 'button', class: 'btn small', 'data-key': 'calendar', onclick: () => saveCalendar(t) }, 'Add to my calendar') : null,
-      // On an Android phone, whose Google Calendar may not open the file, Google Calendar with the trip filled in too.
-      !single && android && t.start > today() ? h('a', { class: 'btn small', 'data-key': 'google-calendar', href: googleCalendarLink(t, { name: title(t), url: tripLink(t) }), target: '_blank', rel: 'noopener' }, 'Open in Google Calendar') : null),
+      // Everywhere but an iPhone or iPad, Google Calendar with the trip filled in too, to save with one tap.
+      !single && !apple && t.start > today() ? h('a', { class: 'btn small', 'data-key': 'google-calendar', href: googleCalendarLink(t, { name: title(t), url: tripLink(t) }), target: '_blank', rel: 'noopener' }, 'Open in Google Calendar') : null),
   ];
 }
 
@@ -2723,10 +2726,10 @@ function homeSelect(attrs, cc, then = () => {}, guess = false) {
     countries.map(([c, n]) => h('option', { value: c, selected: !guess && c === cc }, n)));
 }
 
-// What else can leave this browser, from what this one offers: Google Drive where it's ready, and on an Android phone
-// Open in Google Calendar, which sends Google the trip (the trip screen shows it there).
+// What else can leave this browser, from what this one offers: Google Drive where it's ready, and everywhere but an
+// iPhone or iPad, Open in Google Calendar, which sends Google the trip (the trip screen shows it there).
 const aboutUnless = () => {
-  const ways = [drive.ready ? 'turn on Google Drive' : '', android && !single ? 'tap Open in Google Calendar' : ''].filter(Boolean);
+  const ways = [drive.ready ? 'turn on Google Drive' : '', !apple && !single ? 'tap Open in Google Calendar' : ''].filter(Boolean);
   return ways.length ? ' unless you ' + ways.join(' or ') : '';
 };
 

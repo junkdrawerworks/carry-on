@@ -4938,7 +4938,8 @@ for (const hour of [8, 10]) {
 
 // ================= A trip in the calendar =================
 // A trip still to come can be saved as a calendar file, with an alert the evening before and the trip's link; one
-// under way or over has no such button. On an Android phone, it can also open in Google Calendar, filled in.
+// under way or over has no such button. Everywhere but an iPhone or iPad (an Android phone, a computer, a Chromebook),
+// it can also open in Google Calendar, filled in.
 {
   const { ctx, page } = await phone();
   await page.click('text=Start with a starter list');
@@ -4952,7 +4953,21 @@ for (const hour of [8, 10]) {
     assert.ok(ics.split('\r\n').includes(line), line);
   }
   assert.match(await page.locator('#toast span').innerText(), /^Saved Lisbon\.ics\. Open it to add Lisbon to your calendar, with a reminder at 7 pm the evening before\.$/);
-  assert.deepEqual(await page.locator('main .trip-tools .btn').allInnerTexts(), ['Copy as text', 'Add to my calendar'], 'not an Android phone: the file alone');
+  // This browser says it's a computer (Chrome on Linux): Google Calendar too.
+  assert.deepEqual(await page.locator('main .trip-tools .btn').allInnerTexts(), ['Copy as text', 'Add to my calendar', 'Open in Google Calendar'], 'a computer');
+  // An iPhone, and an iPad, whose Safari says it's a Mac with a touch screen: the file alone, which opens in Calendar.
+  // A Mac, with no touch screen, is a computer.
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
+  const asMac = touch => `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => ${touch} });`;
+  const appleOnes = [];
+  for (const [what, o, tools] of [['an iPhone', { userAgent: IPHONE }, ['Copy as text', 'Add to my calendar']], ['an iPad', { userAgent: MAC, init: asMac(5) }, ['Copy as text', 'Add to my calendar']], ['a Mac', { userAgent: MAC, init: asMac(0), desk: true }, ['Copy as text', 'Add to my calendar', 'Open in Google Calendar']]]) {
+    const one = await phone(o);
+    await one.page.click('text=Start with a starter list');
+    await planTrip(one.page, { where: 'Lisb', from: 3, to: 7 });
+    assert.deepEqual(await one.page.locator('main .trip-tools .btn').allInnerTexts(), tools, what);
+    appleOnes.push([what, one]);
+  }
   {
     const android = await phone({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36' });
     await android.page.click('text=Start with a starter list');
@@ -4972,8 +4987,12 @@ for (const hour of [8, 10]) {
     const both = await phone({ google: fakeGoogle(), userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36' });
     assert.equal(await about(both.page), 'nothing else of yours leaves this browser unless you turn on Google Drive or tap Open in Google Calendar.');
     await both.ctx.close();
-    assert.equal(await about(page), 'nothing else of yours leaves this browser.', 'not an Android phone');
-    const driveOnly = await phone({ google: fakeGoogle() });
+    assert.equal(await about(page), 'nothing else of yours leaves this browser unless you tap Open in Google Calendar.', 'a computer');
+    for (const [what, one] of appleOnes) {
+      assert.equal(await about(one.page), what === 'a Mac' ? 'nothing else of yours leaves this browser unless you tap Open in Google Calendar.' : 'nothing else of yours leaves this browser.', what);
+      await one.ctx.close();
+    }
+    const driveOnly = await phone({ google: fakeGoogle(), userAgent: IPHONE });
     assert.equal(await about(driveOnly.page), 'nothing else of yours leaves this browser unless you turn on Google Drive.');
     await driveOnly.ctx.close();
   }
