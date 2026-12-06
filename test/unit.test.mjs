@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, alsoBy, ways, byWords, clock } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, usedGot, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, alsoBy, ways, byWords, clock } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -1309,6 +1309,68 @@ test('what’s still to buy again: the latest trip that’s over with anything u
   later();
   d = M.mark(d, 'last', 'g:s-clothes-socks', 1);
   assert.equal(restock(d, t0), null, 'all got: none, though an older trip has some left');
+});
+
+test('used up, then ticked as packed on a later trip: it counts as got, and the line on Trips goes', () => {
+  const t0 = '2026-12-05', tp = 's-liquids-toothpaste', tb = 's-toiletries-toothbrush';
+  // Each mark at a time of its own, as a person makes them.
+  const at = (x, id, k, v, t) => ({ ...x, trips: { ...x.trips, [id]: { ...x.trips[id], marks: { ...x.trips[id].marks, [k]: { v, t } } } } });
+  const put = (x, id, start, end) => M.putTrip(x, { id, start, end, travel: 'fly', place: LISBON });
+  let d = put(put(starter(), 'used', '2026-11-20', '2026-11-25'), 'next', '2026-12-10', '2026-12-12');
+  d = at(at(d, 'used', 'r:' + tp, 2, 5000), 'used', 'r:' + tb, 2, 5000);
+  const got = x => usedUp(x, x.trips.used).map(y => [y.name, y.got, y.packed?.id ?? null]);
+  const paste = x => got(x)[0];
+  assert.deepEqual(got(d), [['Toothpaste', false, null], ['Toothbrush', false, null]], 'a later trip only planned: nothing got');
+  // Ticked as packed on the next trip since: got, saying which trip; the line on Trips names only what's left, and
+  // goes once everything is got or packed again.
+  let n = at(d, 'next', 'p:' + tp, 1, 6000);
+  assert.deepEqual(got(n), [['Toothpaste', true, 'next'], ['Toothbrush', false, null]]);
+  assert.deepEqual(restock(n, t0).left.map(x => x.name), ['Toothbrush']);
+  n = at(n, 'used', 'g:' + tb, 1, 6000);
+  assert.equal(restock(n, t0), null, 'one packed, one got: no line');
+  assert.equal(restock(at(d, 'next', 'p:' + tb, 1, 6000), t0).left.length, 1, 'only what was packed');
+  // A tick going counted for how many it stood for (a thing that comes more than one) is a packing tick too.
+  assert.equal(paste(M.pack(d, 'next', tp, 3))[1], true);
+  // Not a packing tick that counts: one unticked since, one from before it was used up (packed ahead), one on a trip
+  // that started before this one ended (two trips at once, one tube), one on this trip, one on a trip deleted since, one
+  // for a thing to buy there on that trip since.
+  const no = [
+    ['unticked since', at(at(d, 'next', 'p:' + tp, 1, 6000), 'next', 'p:' + tp, 0, 6500)],
+    ['ticked before it was used up', at(d, 'next', 'p:' + tp, 1, 4000)],
+    ['the same time', at(d, 'next', 'p:' + tp, 1, 5000)],
+    ['a trip that started before it ended', at(put(d, 'side', '2026-11-24', '2026-12-01'), 'side', 'p:' + tp, 1, 6000)],
+    ['this trip', at(d, 'used', 'p:' + tp, 1, 6000)],
+    ['a trip deleted since', M.removeTrip(at(d, 'next', 'p:' + tp, 1, 6000), 'next')],
+    ['bought there on that trip since', at(at(d, 'next', 'p:' + tp, 1, 6000), 'next', 'x:' + tp, 'buy', 7000)],
+  ];
+  for (const [why, x] of no) assert.deepEqual(paste(x), ['Toothpaste', false, null], why);
+  // A day trip is over the day it starts: its own tick never counts, but a trip that starts the day another ends does.
+  let day1 = at(put(starter(), 'day', '2026-11-28', '2026-11-28'), 'day', 'r:' + tp, 2, 5000);
+  assert.equal(usedUp(at(day1, 'day', 'p:' + tp, 1, 6000), day1.trips.day)[0].got, false, 'a day trip’s own tick');
+  day1 = at(put(day1, 'then', '2026-11-28', '2026-11-30'), 'then', 'p:' + tp, 1, 6000);
+  assert.equal(usedUp(day1, day1.trips.day)[0].got, true, 'starting the day it ended');
+  // Got it and packed later go by whichever is newer: got it taken off after the packing leaves it to buy; packed after
+  // got it was taken off, it's got; got it ticked newer than the packing is got.
+  const packed = at(d, 'next', 'p:' + tp, 1, 6000);
+  assert.deepEqual(paste(at(packed, 'used', 'g:' + tp, 0, 7000)), ['Toothpaste', false, null], 'got it taken off since');
+  assert.deepEqual(paste(at(at(d, 'used', 'g:' + tp, 0, 5500), 'next', 'p:' + tp, 1, 6000)), ['Toothpaste', true, 'next'], 'packed since got it was taken off');
+  assert.deepEqual(paste(at(packed, 'used', 'g:' + tp, 1, 7000)), ['Toothpaste', true, null], 'got it since');
+  // The latest packing counts, of two later trips.
+  const two = at(at(put(packed, 'third', '2026-12-20', '2026-12-22'), 'third', 'p:' + tp, 1, 8000), 'used', 'g:' + tp, 0, 7000);
+  assert.deepEqual(paste(two), ['Toothpaste', true, 'third']);
+  // A tap on got it is newer than the packing tick, from a phone whose clock runs ahead too.
+  const ahead = at(d, 'next', 'p:' + tp, 1, Date.now() + 60e3), was = usedGot(ahead, ahead.trips.used, tp);
+  assert.equal(was.got, true);
+  const tapped = M.mark(ahead, 'used', 'g:' + tp, 0, was.at);
+  assert.equal(usedGot(tapped, tapped.trips.used, tp).got, false, 'taken off');
+  const again = M.mark(tapped, 'used', 'g:' + tp, 1, usedGot(tapped, tapped.trips.used, tp).at);
+  assert.deepEqual(usedGot(again, again.trips.used, tp), { got: true, at: again.trips.used.marks['g:' + tp].t });
+  // Nothing new is saved: a copy of Carry On from before (without got it) reads the same ticks, and merging with it
+  // changes nothing here.
+  const older = x => JSON.parse(JSON.stringify(x), (k, v) => (/^g:/.test(k) ? undefined : v));
+  later();
+  const theirs = M.mark(older(packed), 'next', 'p:s-clothes-belt', 1);
+  for (const m of [M.mergeDocs(packed, theirs), M.mergeDocs(theirs, packed)]) assert.deepEqual(got(m), got(packed));
 });
 
 test('a trip that’s over keeps the list it had; one still to come or under way follows My list', () => {

@@ -5137,6 +5137,25 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   const line = page.locator('.past li', { hasText: 'Denver' }).locator('.used-line');
   assert.equal(await line.innerText(), 'Used up: Shoes');
   await fits(page, 'Trips with what a trip used up');
+  // Ticked as packed on a later trip: it counts as got, saying which trip, and the line goes. Got it taken off after
+  // that leaves it to buy, and the line comes back.
+  await page.evaluate(() => {
+    const { store, M, D, render } = window.carryOn, t0 = D.today();
+    store.apply(d => M.mark(M.putTrip(d, { id: 'next1', place: { name: 'Boston', cc: 'US', country: 'United States' }, start: D.add(t0, 20), end: D.add(t0, 22), travel: 'fly' }), 'next1', 'p:s-clothes-shoes', 1));
+    render();
+  });
+  assert.equal(await line.count(), 0, 'packed on a later trip: the line goes');
+  await page.goto(base + '#/trip/past1');
+  await page.waitForSelector('.used-up');
+  assert.equal(await gotTick('Shoes').getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await used.locator('small').allInnerTexts(), ['🧴 Liquids bag', '👕 Clothes · packed for Boston']);
+  assert.equal(await page.locator('main >> text=Copy the list').count(), 0, 'nothing left to copy');
+  await gotTick('Shoes').click();
+  await drawn(page);
+  assert.equal(await gotTick('Shoes').getAttribute('aria-checked'), 'false', 'got it taken off: to buy after all');
+  assert.deepEqual(await used.locator('small').allInnerTexts(), ['🧴 Liquids bag', '👕 Clothes']);
+  await page.goto(base + '#/');
+  assert.equal(await line.innerText(), 'Used up: Shoes');
   await line.click();
   await page.waitForSelector('.pass h1');
   assert.deepEqual(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [document.activeElement.textContent, r.top >= document.querySelector('.bar').offsetHeight && r.bottom <= innerHeight, scrollY > 0]; }), ['Used up: buy more before next time', true, true], 'the focus on its heading, in view');

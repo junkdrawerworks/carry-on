@@ -472,7 +472,7 @@ function homeView() {
   const past = all.filter(t => t.end < t0).sort((a, b) => b.start.localeCompare(a.start));
   for (const t of coming) maybeWeather(t);
   // Under the latest trip that's over, what it used up that isn't got yet: "Used up: Toothpaste, Poop bags and 4 more",
-  // which opens that list. It goes once everything's got.
+  // which opens that list. It goes once everything's got, or packed on a later trip.
   const restock = R.restock(doc(), t0), left = restock?.left.map(x => x.name) || [];
   return [
     h('div', { class: 'page-head' },
@@ -1200,17 +1200,18 @@ function buyThere(t, list) {
 }
 
 // A row of To buy there or Used up, with a tick for got it, so the list works as a shopping list: one tick for both
-// (rules.js gotBuy, gotUsed). It shows at once on the row tapped, and the trip is drawn again just after, as a packing
-// tick is (itemRow); what's ticked is read from the trip as it is now, so a second quick tap unticks it. kind: 'buy' or
-// 'used'; under: the line under its name; end: what goes at its right.
+// (rules.js gotBuy, usedGot). It shows at once on the row tapped, and the trip is drawn again just after, as a packing
+// tick is (itemRow); what's ticked is read from the trip as it is now, so a second quick tap unticks it. A used-up thing
+// ticked because it was packed on a later trip unticks too: the tap is newer than that tick. kind: 'buy' or 'used';
+// under: the line under its name; end: what goes at its right.
 function gotRow(t, x, kind, under, end = null) {
   const key = `got-${kind}:${x.id}`, line = under ? 'g_' + key.replace(/[^\w-]/g, '_') : null;
   const toggle = e => {
     const trip = doc().trips[t.id];
     if (!trip) return;
-    const was = (kind === 'buy' ? R.gotBuy : R.gotUsed)(trip, x.id);
+    const used = kind === 'used' ? R.usedGot(doc(), trip, x.id) : null, was = used ? used.got : R.gotBuy(trip, x.id);
     keepAwake(t.id);
-    store.apply(d => M.mark(d, t.id, 'g:' + x.id, was ? 0 : 1));
+    store.apply(d => M.mark(d, t.id, 'g:' + x.id, was ? 0 : 1, used?.at || 0));
     const li = e?.currentTarget?.closest?.('li.row');
     if (li?.isConnected) {
       li.classList.toggle('done', !was);
@@ -1225,14 +1226,15 @@ function gotRow(t, x, kind, under, end = null) {
 }
 
 // A trip that's over: what it used up (Not bringing it back, coming home), to buy before the next one, each ticked as
-// it's got, and what isn't got yet to copy for Keep or Notes: "☐ Toothpaste".
+// it's got, and what isn't got yet to copy for Keep or Notes: "☐ Toothpaste". One packed on a later trip since counts
+// as got, saying so: "🧴 Liquids bag · packed for Lisbon".
 function usedUpList(t) {
   const list = t.end < today() ? R.usedUp(doc(), t) : [];
   if (!list.length) return null;
   const left = list.filter(x => !x.got);
   return h('section', { class: 'aside used-up' },
     h('h2', { tabindex: '-1' }, 'Used up: buy more before next time'),
-    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'used', `${x.bag.icon} ${x.bag.name}`))),
+    h('ul', { class: 'rows' }, list.map(x => gotRow(t, x, 'used', `${x.bag.icon} ${x.bag.name}${x.packed ? ` · packed for ${title(x.packed)}` : ''}`))),
     left.length ? h('button', { type: 'button', class: 'btn small copy-used', 'data-key': 'copy-used', onclick: () => copyOut(`Used up on ${title(t)}, to buy before next time\n\n${left.map(x => `☐ ${x.name}\n`).join('')}`, { heading: 'Used up, as text', where: 'Keep or Notes' }) }, 'Copy the list') : null);
 }
 

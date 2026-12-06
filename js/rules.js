@@ -421,7 +421,25 @@ export const packedSince = (trip, id) => {
 // sunscreen got on the trip and then used up is still to buy again.
 const gotSince = (trip, id, since) => { const g = trip.marks?.['g:' + id]; return g?.v === 1 && g.t >= since; };
 export const gotBuy = (trip, id) => gotSince(trip, id, trip.marks?.['x:' + id]?.t || 0);
-export const gotUsed = (trip, id) => gotSince(trip, id, trip.marks?.['r:' + id]?.t || 0);
+// Got again, for a thing a trip used up: ticked as got since it was marked Not bringing it back, or ticked as packed
+// since then on a later trip, one that starts on or after this one's last day, so the line on Trips clears itself
+// once the toothpaste bought without a tick goes in the bag. Nothing new is saved: it's read from the ticks. A packing
+// tick from before it was used up isn't one (a trip packed ahead), nor is one on a trip that started before this one
+// ended (two trips at once, one tube), on a trip deleted since, or for a thing to buy there on that trip (packedSince).
+// Whichever is newer counts: got it unticked after the packing (the tube packed was nearly empty) leaves it to buy,
+// and packed after got it was unticked, it's got. { got, packed: the later trip, when its tick is what counts, at:
+// the time a tap on got it must be newer than to count }.
+export function usedGot(doc, trip, id) {
+  const m = trip.marks || {}, since = m['r:' + id]?.t || 0, g = m['g:' + id], ticked = g && g.t >= since ? g : null;
+  let later = null;
+  for (const x of M.trips(doc)) {
+    const p = x.marks?.['p:' + id];
+    if (x.id === trip.id || x.start < trip.end || p?.v !== 1 || !(p.t > since) || !packedSince(x, id)) continue;
+    if (!later || p.t > later.t) later = { trip: x, t: p.t };
+  }
+  const at = Math.max(since, ticked?.t || 0, later?.t || 0);
+  return later && !(ticked && ticked.t >= later.t) ? { got: true, packed: later.trip, at } : { got: ticked?.v === 1, at };
+}
 
 export function plan(doc, trip, mode = 'go') {
   const cond = conditions(doc, trip), on = cond.on;
@@ -629,14 +647,18 @@ export function textGroups(doc, trip, mode = 'go') {
 }
 
 // What a trip used up: the things on My list marked Not bringing it back coming home, in My list's order, to buy
-// again before the next trip. [{ id, name, bag, got (bought again: gotUsed) }], each with its bag.
+// again before the next trip. [{ id, name, bag, got (bought again, or packed on a later trip: usedGot), packed? (that
+// later trip) }], each with its bag.
 export function usedUp(doc, trip) {
   const marks = trip.marks || {};
-  return M.bags(doc).filter(b => b.kind === 'bag').flatMap(b => M.items(doc, b.id).filter(x => marks['r:' + x.id]?.v === 2).map(x => ({ id: x.id, name: x.name, bag: b, got: gotUsed(trip, x.id) })));
+  return M.bags(doc).filter(b => b.kind === 'bag').flatMap(b => M.items(doc, b.id).filter(x => marks['r:' + x.id]?.v === 2).map(x => {
+    const { got, packed } = usedGot(doc, trip, x.id);
+    return { id: x.id, name: x.name, bag: b, got, ...(packed ? { packed } : {}) };
+  }));
 }
 
-// What's still to buy again: the latest trip that's over with anything used up, and what of that isn't got yet, while
-// some of it isn't. Trips shows it under that trip. { trip, left: [as usedUp] } or null.
+// What's still to buy again: the latest trip that's over with anything used up, and what of that isn't got yet (nor
+// packed on a later trip), while some of it isn't. Trips shows it under that trip. { trip, left: [as usedUp] } or null.
 export function restock(doc, t0 = today()) {
   const t = M.trips(doc).filter(x => x.end < t0).sort((a, b) => b.start.localeCompare(a.start) || b.end.localeCompare(a.end) || a.id.localeCompare(b.id)).find(x => usedUp(doc, x).length);
   const left = t ? usedUp(doc, t).filter(x => !x.got) : [];

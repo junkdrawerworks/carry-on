@@ -678,14 +678,16 @@ export function restoreTrip(doc, id) {
   return { ...next, trips: { ...next.trips, [id]: x } };
 }
 
-function tripPart(doc, id, part, k, value) {
+// after: a time the change must be newer than, as well as the record's last one (another trip's tick it outweighs).
+function tripPart(doc, id, part, k, value, after = 0) {
   const trip = doc.trips[id];
   if (!trip || gone(trip)) return doc;
   const old = trip[part]?.[k];
-  return { ...doc, trips: { ...doc.trips, [id]: { ...trip, [part]: { ...trip[part], [k]: { ...value, t: stamp(old) } } } } };
+  return { ...doc, trips: { ...doc.trips, [id]: { ...trip, [part]: { ...trip[part], [k]: { ...value, t: Math.max(stamp(old), after + 1) } } } } };
 }
-// A tick, a skip or a move on one trip: 'p:ID', 'r:ID', 'x:ID', 'b:ID'.
-export const mark = (doc, id, k, v) => tripPart(doc, id, 'marks', k, { v });
+// A tick, a skip or a move on one trip: 'p:ID', 'r:ID', 'x:ID', 'b:ID'. after: as tripPart's (a got it that has to
+// outweigh a packing tick on a later trip from a phone whose clock runs ahead, rules.js usedGot).
+export const mark = (doc, id, k, v, after = 0) => tripPart(doc, id, 'marks', k, { v }, after);
 // Several ticks at once (a whole bag).
 export function markAll(doc, id, list, v) {
   let next = doc;
