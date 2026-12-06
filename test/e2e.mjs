@@ -2881,6 +2881,15 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual([await count(), await page.evaluate(() => document.activeElement.dataset.key)], ['10 things', 'item:i-x18']);
   await toastUndo(page);
   assert.deepEqual([await count(), (await found()).at(-1)], ['11 things', 'Spare 19']);
+  // One found and renamed so it isn't any more: it goes, and the focus goes to the box, not to the page.
+  await box.fill('spare 80');
+  await page.locator('main .edit-row', { has: page.locator('.name', { hasText: /^Spare 80$/ }) }).click();
+  await until(() => sheetOpen(page), 'its sheet');
+  await page.fill('.sheet input[type="text"]', 'Spare tire');
+  await page.click('.sheet .btn.primary');
+  await until(async () => !(await sheetOpen(page)), 'the sheet to close');
+  await drawn(page);
+  assert.deepEqual([await count(), await page.evaluate(() => document.activeElement.dataset.key)], ['Nothing called “spare 80” on your list.', 'find']);
   // Escape shows everything again, and so does clearing the box.
   await box.press('Escape');
   assert.deepEqual([(await found()).length, await count(), await box.inputValue()], [all, '', '']);

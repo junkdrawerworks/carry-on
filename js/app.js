@@ -171,7 +171,9 @@ function render() {
     (used || h1 || main).focus({ preventScroll: true });
   }
   else if (onTitle) h1?.focus({ preventScroll: true });
-  const back = key ? byKey(main, key) : fid ? main.querySelector('#' + CSS.escape(fid)) : null;
+  // One drawn again but hidden (a thing Find a thing no longer finds, renamed in its sheet) can't take the focus, which
+  // would be lost to the page: the nearest one shown takes it, the box at the worst.
+  const same = key ? byKey(main, key) : fid ? main.querySelector('#' + CSS.escape(fid)) : null, back = same?.closest('[hidden]') ? null : same;
   if (back) {
     back.focus({ preventScroll: true });
     if (caret && back.setSelectionRange) try { back.setSelectionRange(...caret); } catch { /* not a text box */ }
