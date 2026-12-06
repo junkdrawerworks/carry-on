@@ -467,7 +467,7 @@ async function planTrip(page, { where, pick = 0, from, to, by = 'Flying', on = [
     const r = await fetch(new URL(s.src, at)), pic = await createImageBitmap(await r.blob());
     return `${s.src} ${r.status} ${r.headers.get('content-type')} ${pic.width}x${pic.height}`;
   })), [shots, man.url]), shots.map(s => `${s.src} 200 ${s.type} ${s.sizes}`));
-  assert.equal(shots.length, 3);
+  assert.deepEqual(shots.map(s => s.form_factor), ['narrow', 'narrow', 'narrow', 'wide']);
 
   // ---------- another phone opens the link ----------
   const other = await phone();

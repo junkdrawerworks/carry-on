@@ -1,4 +1,5 @@
-// Renders the README screenshots (docs/*.png) and the link preview (og.png):  node tools/screenshots.mjs
+// Renders the README screenshots (docs/phone-*.png), the picture of a computer's screen for Chrome's install sheet there
+// (docs/computer-trip.png, in the manifest) and the link preview (og.png):  node tools/screenshots.mjs
 // The weather is the test stand-in (test/fixture.mjs) and the clock is fixed, so the same pictures come out every time.
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -25,10 +26,10 @@ const NOW = new Date('2026-10-26T09:00:00');
 const browser = await pw.chromium.launch();
 await mkdir(join(root, 'docs'), { recursive: true });
 
-// As a phone, whose scrollbar takes no room, with less motion asked for, so a sheet or a meter is never caught
-// partway.
-async function open(viewport, deviceScaleFactor, colorScheme = 'light') {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor, isMobile: true, hasTouch: true, serviceWorkers: 'block', colorScheme, reducedMotion: 'reduce' });
+// As a phone, whose scrollbar takes no room (or with phone false, a computer), with less motion asked for, so a sheet
+// or a meter is never caught partway.
+async function open(viewport, deviceScaleFactor, colorScheme = 'light', phone = true) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor, isMobile: phone, hasTouch: phone, serviceWorkers: 'block', colorScheme, reducedMotion: 'reduce' });
   await ctx.clock.setSystemTime(NOW);
   await openMeteo(ctx);
   const page = await ctx.newPage();
@@ -76,6 +77,15 @@ async function setUp(page) {
   await page.locator('.edit-row', { hasText: 'Sunscreen' }).click();
   await settle(page);
   await page.screenshot({ path: join(root, 'docs/phone-item.png') });
+  await page.context().close();
+}
+
+// Chrome's install sheet on a computer shows only pictures marked wide in the manifest: the same trip at 1280 x 800.
+{
+  const page = await open({ width: 1280, height: 800 }, 1, 'light', false);
+  await setUp(page);
+  await settle(page);
+  await page.screenshot({ path: join(root, 'docs/computer-trip.png') });
   await page.context().close();
 }
 

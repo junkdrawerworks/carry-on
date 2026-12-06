@@ -16,6 +16,7 @@
   "screenshots": [
     { "src": "docs/phone-trips.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Your trips as luggage tags, with the weather and how much is packed" },
     { "src": "docs/phone-trip.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "A trip: the forecast, and what it calls for" },
-    { "src": "docs/phone-bags.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Packing by bag, each thing saying why it came" }
+    { "src": "docs/phone-bags.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Packing by bag, each thing saying why it came" },
+    { "src": "docs/computer-trip.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "A trip on a computer: the forecast, and what it calls for" }
   ]
 }

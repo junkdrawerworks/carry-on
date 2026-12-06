@@ -4558,11 +4558,11 @@ test('every icon the manifest names is there, at its size', () => {
   assert.equal(size(/\bhref=["']?([^"'\s>]+)/.exec(touch)[1]), '180x180', 'the apple-touch-icon is 180 x 180');
 });
 
-// Chrome's larger install sheet, on Android, shows the manifest's pictures of a phone (form_factor narrow), within its
-// limits (web.dev, "How to add Richer Install UI"): PNG or JPEG, each side 320 to 3,840 px, the long side at most 2.3
-// times the short, one aspect ratio for each form factor, eight at most. Each is there at the size it says, a path on
-// this site, with words for a screen reader, and it's one of the README's pictures that tools/screenshots.mjs redraws,
-// so it stays current.
+// Chrome's larger install sheet shows the manifest's pictures of a phone (form_factor narrow) on Android, and on a
+// computer those of a computer's screen (wide), needing one of each, within its limits (web.dev, "How to add Richer
+// Install UI"): PNG or JPEG, each side 320 to 3,840 px, the long side at most 2.3 times the short, one aspect ratio for
+// each form factor, eight at most. Each is there at the size it says, a path on this site, with words for a screen
+// reader, and tools/screenshots.mjs redraws it, so it stays current; a phone's is one of the README's pictures.
 test('the install sheet’s pictures are there, at their sizes, within Chrome’s limits', () => {
   const size = f => { const b = readRepo(f, null); assert.equal(b.toString('latin1', 1, 4), 'PNG', `${f} is a PNG`); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
   const shots = JSON.parse(readRepo('manifest.webmanifest')).screenshots, redrawn = readRepo('tools/screenshots.mjs');
@@ -4576,9 +4576,11 @@ test('the install sheet’s pictures are there, at their sizes, within Chrome’
     assert.ok(Math.min(w, h) >= 320 && Math.max(w, h) <= 3840 && Math.max(w, h) <= 2.3 * Math.min(w, h), `${s.src}: ${w} x ${h}`);
     assert.ok(['narrow', 'wide'].includes(s.form_factor) && s.label?.trim(), `${s.src} says what it's for and shows`);
     assert.equal(ratios[s.form_factor] ??= w / h, w / h, `${s.src} has the same shape as the other ${s.form_factor} ones`);
-    assert.ok(redrawn.includes(`'${s.src}'`) && readRepo('README.md').includes(`src="${s.src}"`), `${s.src} is a README picture tools/screenshots.mjs redraws`);
+    assert.ok(redrawn.includes(`'${s.src}'`), `${s.src} is one tools/screenshots.mjs redraws`);
+    if (s.form_factor === 'narrow') assert.ok(readRepo('README.md').includes(`src="${s.src}"`), `${s.src} is a README picture`);
   }
   assert.ok(shots.some(s => s.form_factor === 'narrow'), 'a phone’s');
+  assert.ok(shots.some(s => s.form_factor === 'wide'), 'a computer’s');
 });
 
 // sw.js changes whenever a file it keeps does, so a release replaces the whole offline copy at once: FILES in sw.js is
