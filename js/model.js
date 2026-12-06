@@ -40,7 +40,9 @@
 //           trip did, as everywhere before.
 //   set     condition key → { v: true | false | null, t }. Occasions picked, and anything the person turned on
 //           or off by hand over what the weather and place say (null puts it back to automatic). And 'laundry',
-//           Laundry there (rules.js WASH): Yes (true), No (false) or Auto (null).
+//           Laundry there (rules.js WASH): Yes (true), No (false) or Auto (null). And 'fly', 'drive' or 'train', other
+//           than travel: Also, a second way of getting there (rules.js ALSO), true, or null once taken off. A copy of
+//           Carry On from before it skips a way of getting there in set, so it keeps it and does nothing with it.
 //   marks   'p:ID' packed (1), 'r:ID' back in the bag coming home (1) or not coming back (2), 'x:ID' 'skip' or
 //           'add' for this trip only, or 'buy' (bought there instead of packed), or 'pack' (packed this trip, though My
 //           list's Buy it there when… says to buy it there), 'b:ID' the bag it goes in this trip,

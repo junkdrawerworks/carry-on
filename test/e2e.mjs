@@ -1378,10 +1378,12 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.fill('#where', 'Reyk');
   await page.locator('.results button').first().click();
   await page.fill('#start', await day(page, 20));
+  await page.click('[data-key="also:train"]');
   await page.reload();
   await page.waitForSelector('.form');
   assert.match(await page.locator('.where-field .picked').innerText(), /^Reykjavík/);
   assert.equal(await page.inputValue('#start'), await day(page, 20));
+  assert.equal(await page.locator('[data-key="also:train"]').getAttribute('aria-pressed'), 'true', 'and Also');
   // Paste a list, half pasted, till it's closed.
   await page.goto(base + '#/list');
   await page.click('main >> text=Paste a list');
@@ -1855,6 +1857,74 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   await page.waitForSelector('#washLabel');
   assert.equal(await wash(), 'Auto');
   await fits(page, 'Plan a trip with Laundry there');
+  await ctx.close();
+}
+
+// ================= Also driving: a rental car on a flying trip =================
+// Under Getting there, Also picks the other ways as well: a flying trip with a rental brings what comes when driving,
+// saying "Also driving", and the boarding pass says "Flying + car". Edit, Plan another like this and What this trip
+// calls for keep it; picked as the way there, it's no longer one as well.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.click('text=Plan a trip');
+  await page.waitForSelector('.also');
+  const also = () => page.locator('.also .chip').allInnerTexts(), pressed = () => page.locator('.also .chip[aria-pressed="true"]').allInnerTexts();
+  assert.deepEqual([await also(), await pressed()], [['🚗 Driving', '🚆 Train'], []], 'flying: the other two');
+  await page.click('[data-key="also:drive"]');
+  assert.deepEqual(await pressed(), ['🚗 Driving']);
+  // Driving picked as the way there: Also offers the other two, and driving is no longer one as well.
+  await page.locator('.form .seg button', { hasText: 'Driving' }).click();
+  assert.deepEqual([await also(), await pressed()], [['✈️ Flying', '🚆 Train'], []]);
+  await page.locator('.form .seg button', { hasText: 'Flying' }).click();
+  assert.deepEqual([await also(), await pressed()], [['🚗 Driving', '🚆 Train'], []]);
+  await page.click('[data-key="also:drive"]');
+  await fits(page, 'Plan a trip with Also');
+  await page.fill('#where', 'Lisb');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 3));
+  await page.fill('#end', await day(page, 7));
+  await page.click('text=Make my list');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.pass-row div', { hasText: 'By' }).locator('dd').innerText(), 'Flying + car');
+  assert.match(await row(page, 'Car charger').innerText(), /🚗 Also driving/);
+  assert.ok((await rowsText(page)).includes('Neck pillow'), 'still flying');
+  assert.match(await page.locator('.bag', { hasText: 'Liquids bag' }).locator('.bag-note').innerText(), /for a carry-on/, 'the airport rule, flying');
+  assert.ok((await page.locator('.needs .chip').allInnerTexts()).some(x => x.includes('Also driving')), 'This trip calls for says it');
+  await fits(page, 'a trip flying and driving');
+  // Its luggage tag says it too, for a screen reader.
+  await page.click('main .crumb');
+  assert.equal(await page.locator('.tag-card .dates .sr-only').textContent(), 'flying + car');
+  await page.click('.tag-card');
+  await page.waitForSelector('.pass h1');
+  // Edit keeps it, and so does Plan another like this.
+  await page.click('.pass .icon-btn');
+  await page.waitForSelector('.also');
+  assert.deepEqual(await pressed(), ['🚗 Driving'], 'Edit');
+  await page.click('text=Plan another like this');
+  await page.waitForSelector('.also');
+  assert.deepEqual(await pressed(), ['🚗 Driving'], 'Plan another like this');
+  await page.goBack();
+  await page.goBack();
+  await page.waitForSelector('.pass h1');
+  // What this trip calls for has it too: taken off there, the car charger goes, and the change is said.
+  await page.click('[data-key="conds"]');
+  await until(() => sheetOpen(page), 'the sheet');
+  assert.deepEqual(await page.locator('.sheet .also .chip[aria-pressed="true"]').allInnerTexts(), ['🚗 Driving']);
+  await page.click('.sheet [data-key="also:drive"]');
+  await closeSheet(page);
+  assert.equal(await row(page, 'Car charger').count(), 0);
+  assert.equal(await page.locator('.pass-row div', { hasText: 'By' }).locator('dd').innerText(), 'Flying');
+  await until(async () => /Car charger is off/.test(await page.locator('#toast span').innerText().catch(() => '')), 'what changed');
+  // On there again, then driving picked as the way there: just Driving.
+  await page.click('[data-key="conds"]');
+  await until(() => sheetOpen(page), 'the sheet');
+  await page.click('.sheet [data-key="also:drive"]');
+  await page.click('.sheet [data-key="travel:drive"]');
+  assert.deepEqual([await page.locator('.sheet .also .chip').allInnerTexts(), await page.locator('.sheet .also .chip[aria-pressed="true"]').allInnerTexts()], [['✈️ Flying', '🚆 Train'], []]);
+  await closeSheet(page);
+  assert.equal(await page.locator('.pass-row div', { hasText: 'By' }).locator('dd').innerText(), 'Driving');
+  assert.equal(await page.evaluate(() => Object.values(window.carryOn.store.doc.trips)[0].set.drive.v), null, 'no longer one as well');
   await ctx.close();
 }
 

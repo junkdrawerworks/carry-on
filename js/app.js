@@ -55,6 +55,7 @@ function keepDraft() {
   if (!draft) return;
   const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
   if (draft.tags) kept.tags = [...draft.tags];
+  if (draft.also) kept.also = [...draft.also];
   if (draft.picked) kept.picked = [...draft.picked];
   kept.typed = draft.main?.typed || '';
   kept.stops = draft.stops.map(({ key, id, place, from, was, moves, after, auto, typed }) => ({ key, id, place, from, was, moves, after, auto, typed }));
@@ -64,8 +65,8 @@ function readDraft(key) {
   let kept = null;
   try { kept = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { /* nothing kept */ }
   if (kept?.key !== key || !Array.isArray(kept.stops)) return null;
-  const { typed, tags, picked, ...rest } = kept;
-  return { ...rest, main: { typed }, err: '', ...(tags ? { tags: new Set(tags) } : {}), picked: new Set(picked || []) };
+  const { typed, tags, also, picked, ...rest } = kept;
+  return { ...rest, main: { typed }, err: '', ...(tags ? { tags: new Set(tags) } : {}), ...(also ? { also: new Set(also) } : {}), picked: new Set(picked || []) };
 }
 function dropDraft() {
   try { sessionStorage.removeItem(DRAFT); } catch { /* nothing kept */ }
@@ -566,13 +567,14 @@ function tagCard(t) {
   const where = R.legs(t).length > 1 ? route(t) : (t.name ? [pl?.name, country] : [country || (pl?.admin !== pl?.name ? pl?.admin : '')]).filter(Boolean).join(', ');
   // The tag is one link, read as one: its name comes first (when shows above it, css .tag-card .when), and its
   // pictures are words for a screen reader, or nothing where the words beside them say it.
-  const by = R.CONDITIONS.find(x => x.k === t.travel);
+  // How it gets there, by its pictures: ✈️, or with Also, ✈️🚗.
+  const by = R.ways(t).map(k => R.CONDITIONS.find(x => x.k === k).icon).join('');
   return h('a', { class: 'tag-card' + (now ? ' now' : ''), href: `#/trip/${t.id}` },
     h('span', { class: 'hole', 'aria-hidden': 'true' }),
     fitted('h2', t),
     h('span', { class: 'when' }, whenText(t)),
     where ? h('span', { class: 'where' }, where) : null,
-    h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · `, h('span', { 'aria-hidden': 'true' }, by.icon), h('span', { class: 'sr-only' }, by.name.toLowerCase())),
+    h('span', { class: 'dates' }, `${D.span(t.start, t.end, t0.slice(0, 4))} · ${n ? plural(n, 'night') : 'day trip'} · `, h('span', { 'aria-hidden': 'true' }, by), h('span', { class: 'sr-only' }, R.byWords(t).toLowerCase())),
     w ? h('span', { class: 'glance' }, h('span', { 'aria-hidden': 'true' }, W.dayIcon(pic)), ` ${W.temp(w.minLo, c.units)}–${W.temp(w.maxHi, c.units)}${w.rain ? ' · rain' + (w.rainDays.length ? ' likely' : ' some days') : ''}${w.snow ? ' · snow' : ''}`) : null,
     h('span', { class: 'meter', 'aria-hidden': 'true' }, meter(t.id + ':tag', p.done, p.total)),
     // Finished this visit, its stamp thumps down the first time Trips shows it.
@@ -876,7 +878,7 @@ function tripView(t) {
         h('div', {}, h('dt', {}, 'Leave'), h('dd', {}, D.long(t.start))),
         h('div', {}, h('dt', {}, 'Back'), h('dd', {}, D.long(t.end))),
         h('div', {}, h('dt', {}, 'Nights'), h('dd', {}, String(n))),
-        h('div', {}, h('dt', {}, 'By'), h('dd', {}, R.CONDITIONS.find(x => x.k === t.travel).name))),
+        h('div', {}, h('dt', {}, 'By'), h('dd', {}, R.byWords(t)))),
       complete ? stamp(mode) : null)),
     // A stop whose first night is outside the trip's dates isn't on it (two phones changed the trip before they synced,
     // say), which is said here, with the way to put it right.
@@ -890,10 +892,12 @@ function tripView(t) {
       h('ul', { class: 'chips' }, onKeys.map(k => {
         const info = R.condInfo(doc(), k);
         // Abroad says too when only some of your plugs fit there.
-        const said = c.why[k] && c.why[k] !== info.name ? c.why[k] : '', note = k === 'abroad' ? c.plugNote : '';
+        // Another way of getting there, as well as the trip's own, by its words: "Also driving".
+        const name = R.alsoBy(t).includes(k) ? c.why[k] : info.name;
+        const said = c.why[k] && c.why[k] !== name ? c.why[k] : '', note = k === 'abroad' ? c.plugNote : '';
         const why = [said, note].filter(Boolean).join(' · '), wid = 'why-' + k.replace(/[^\w-]/g, '_');
-        return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${info.name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, k) },
-          h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, info.name), why ? h('small', { id: wid }, why) : null)));
+        return h('li', {}, h('button', { type: 'button', class: 'chip on', 'data-key': 'chip:' + k, 'aria-label': `${name}: change`, 'aria-describedby': why ? wid : null, onclick: () => condSheet(t.id, k) },
+          h('span', { 'aria-hidden': 'true' }, info.icon), h('span', {}, h('b', {}, name), why ? h('small', { id: wid }, why) : null)));
       }))),
     // The morning you move on from one place to the next, the hotel checklist for the place you're leaving.
     moveLine(t),
@@ -1202,8 +1206,8 @@ function holdStill(y, redraw) {
   }
 }
 
-// The starter Liquids bag's note is the airport's rule for a carry-on (TSA's "3-1-1"), so it shows only when flying;
-// a note of your own always shows.
+// The starter Liquids bag's note is the airport's rule for a carry-on (TSA's "3-1-1"), so it shows only when flying,
+// as the way there or as well (Also); a note of your own always shows.
 const AIRPORT_NOTE = starterList().bags.find(b => b.id === 's-liquids')?.note;
 
 // A row of chips, one for each bag and list of jobs on the screen, that goes straight to it: on a trip, each with its
@@ -1283,7 +1287,7 @@ function bagCard(t, g, mode, hide, why, jobs = false) {
       b.id !== '_loose' && b.id !== R.LAST.id && b.id !== R.AHEAD.id && !g.gone ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'bagmore:' + b.id, 'aria-label': `More for ${b.name}`, html: ICONS.more, onclick: () => bagSheet(t, g, mode) }) : null));
   return h('section', { class: 'bag' + (all ? ' all' : '') + (jobs ? ' jobs' : ''), 'data-bag': b.id },
     head,
-    b.note && !(b.id === 's-liquids' && t.travel !== 'fly' && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
+    b.note && !(b.id === 's-liquids' && !R.ways(t).includes('fly') && b.note === AIRPORT_NOTE) ? h('p', { class: 'bag-note' }, b.note) : null,
     all && !open
       // Its rows open where the finger is: a quick second tap there goes nowhere rather than unticking the first (ui.js).
       ? onTap(h('button', { type: 'button', class: 'bag-done', 'data-key': 'fold:' + b.id }, foldedWords(g, mode, jobs)), () => { newScreen(); store.setOpen(t.id + ':' + b.id, true); drawAfterPaint(); })
@@ -1637,10 +1641,12 @@ function condSheet(id, at = '') {
       })),
       h('p', { class: 'brings muted small' }, brings(new Set(M.tags(doc()).filter(g => t.set?.[g.id]?.v).map(g => g.id)))),
       h('h3', { id: 'condTravel' }, 'Getting there'),
+      // Picked as the way there, it's no longer one as well.
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'condTravel' }, M.TRAVEL.map(k => {
         const info = R.CONDITIONS.find(x => x.k === k);
-        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => M.putTrip(d, { id, travel: k })); draw(); drawAfterPaint(); } }, pic(info.icon, info.name));
+        return h('button', { type: 'button', 'data-key': 'travel:' + k, 'data-k': k, 'aria-pressed': String(t.travel === k), onclick: () => { store.apply(d => { const n = M.putTrip(d, { id, travel: k }); return n.trips[id].set?.[k]?.v ? M.setCond(n, id, k, null) : n; }); draw(); drawAfterPaint(); } }, pic(info.icon, info.name));
       })),
+      alsoChips(t.travel, k => t.set?.[k]?.v === true, k => { store.apply(d => M.setCond(d, id, k, t.set?.[k]?.v === true ? null : true)); draw(); drawAfterPaint(); }),
       h('h3', {}, 'Place and weather'),
       h('p', { class: 'muted small' }, 'Auto follows the place and the forecast. Yes or No sets it for this trip only.'),
       h('ul', { class: 'auto-list' }, R.AUTO_KEYS.map(k => {
@@ -1671,6 +1677,17 @@ function condSheet(id, at = '') {
 }
 
 // ---------- planning or changing a trip ----------
+
+// Also: the other ways of getting there, to pick as well as the trip's own (a rental car on a flying trip, the drive to
+// the airport), under Getting there: "Also: 🚗 Driving 🚆 Train". has(k): whether it's picked; flip(k, button): tapped.
+function alsoChips(travel, has, flip) {
+  return h('div', { class: 'also', role: 'group', 'aria-labelledby': 'alsoLabel' },
+    h('span', { class: 'small muted', id: 'alsoLabel' }, 'Also:'),
+    M.TRAVEL.filter(k => k !== travel).map(k => {
+      const info = R.CONDITIONS.find(x => x.k === k);
+      return h('button', { type: 'button', class: 'chip' + (has(k) ? ' on' : ''), 'data-key': 'also:' + k, 'aria-pressed': String(has(k)), onclick: e => flip(k, e.currentTarget) }, pic(info.icon, info.name));
+    }));
+}
 
 const NO_PLACES = 'No places by that name.';
 
@@ -1821,6 +1838,8 @@ function tripForm(t, again = false) {
     place: t?.place || null, start: editing ? t.start : '', end: editing ? t.end : '', travel: t?.travel || 'fly', name: t?.name || '',
     tags: new Set(Object.entries(t?.set || {}).filter(([k, m]) => m.v === true && doc().tags[k]).map(([k]) => k)),
     wash: washOf(t?.set?.[R.WASH]?.v),
+    // The other ways of getting there it has as well (Also). Going again, as last time.
+    also: new Set(t ? R.alsoBy(t) : []),
   };
   for (const k of Object.keys(st)) if (k in dr) st[k] = dr[k];
   const errBox = h('p', { class: 'err', role: 'alert' }, dr.err);
@@ -1900,6 +1919,13 @@ function tripForm(t, again = false) {
   // Going again, what was added just for the old trip, to bring again: none picked till tapped.
   const extras = again ? R.lastAdded(doc(), t) : [];
   dr.picked ||= new Set();
+  // Also, under Getting there.
+  const alsoBox = () => alsoChips(st.travel, k => st.also.has(k), (k, b) => {
+    if (!st.also.delete(k)) st.also.add(k);
+    set('also', st.also);
+    b.classList.toggle('on', st.also.has(k)); b.setAttribute('aria-pressed', String(st.also.has(k)));
+  });
+  let alsoRow = alsoBox();
   // What the occasions picked bring, said again as they're picked.
   const broughtLine = h('p', { class: 'brings muted small', role: 'status' }, brings(st.tags));
   const save = () => {
@@ -1935,6 +1961,11 @@ function tripForm(t, again = false) {
       // Laundry there, saved only when it changes, with its own time; No counts things by the day for every day.
       const wash = st.wash === 'yes' ? true : st.wash === 'no' ? false : null;
       if (wash !== (d.trips[id]?.set?.[R.WASH]?.v ?? null)) next = M.setCond(next, id, R.WASH, wash);
+      // Also, saved only where it changes; the way there isn't one as well.
+      for (const k of M.TRAVEL) {
+        const was = d.trips[id]?.set?.[k]?.v === true, now = st.also.has(k) && k !== st.travel;
+        if (was !== now) next = M.setCond(next, id, k, now ? true : null);
+      }
       if (moved) next = M.clearWx(next, id);
       for (const s of put) next = M.putStop(next, id, { id: s.id || undefined, place: s.place, from: s.from });
       for (const sid of off) next = M.removeStop(next, id, sid);
@@ -1964,9 +1995,16 @@ function tripForm(t, again = false) {
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Getting there'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Getting there' }, M.TRAVEL.map(k => {
           const info = R.CONDITIONS.find(x => x.k === k);
-          const b = h('button', { type: 'button', 'aria-pressed': String(st.travel === k), onclick: () => { set('travel', k); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); } }, pic(info.icon, info.name));
+          const b = h('button', { type: 'button', 'aria-pressed': String(st.travel === k), onclick: () => {
+            set('travel', k);
+            b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+            // The way there is no longer one as well, and Also offers the other two.
+            if (st.also.delete(k)) set('also', st.also);
+            alsoRow.replaceWith(alsoRow = alsoBox());
+          } }, pic(info.icon, info.name));
           return b;
-        }))),
+        })),
+        alsoRow),
       h('div', { class: 'field' }, h('span', { class: 'label', id: 'whatsOn' }, 'What’s on?'),
         h('div', { class: 'chips pick', role: 'group', 'aria-labelledby': 'whatsOn' }, M.tags(doc()).map(g => {
           const b = h('button', { type: 'button', class: 'chip' + (st.tags.has(g.id) ? ' on' : ''), 'aria-pressed': String(st.tags.has(g.id)), onclick: () => {

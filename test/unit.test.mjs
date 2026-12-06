@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import * as M from '../js/model.js';
-import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, clock } from '../js/rules.js';
+import { plan, conditions, qtyOf, units, grown, tick, shortOf, whyNot, passes, whenWords, bagComing, legs, outside, legDays, occasionThings, onlyFor, recentPlaces, lastAdded, usedUp, restock, textGroups, onGoing, toListDoc, condInfo, packedSince, WASH, alsoBy, ways, byWords, clock } from '../js/rules.js';
 import { summarize, stale, tripWeather, tripDays, placeKey, forecastEdge, dayIcon, dayWords, searchPlaces, uvEstimate } from '../js/weather.js';
 import { plugsFor, plugText, localCountry } from '../js/plugs.js';
 import { parsePaste, encodeList, decodeList, guess, bagIcon, bagKind, sortLoose, listText, fitList, cleanList } from '../js/share.js';
@@ -4110,6 +4110,47 @@ test('laundry there: No counts what comes by the day for every day, Yes and Auto
   for (const m of [M.mergeDocs(no, both), M.mergeDocs(both, no)]) assert.equal(m.trips.t1.set[WASH].v, true, 'the newer wins');
 });
 
+test('also: a second way of getting there brings what comes for it, saying so, and an older copy keeps it', () => {
+  let doc = M.setPref(starter(), 'home', 'US');
+  // A Car bag that comes when driving, as on a list from a link, and a thing that stays home when driving.
+  doc = M.putBag(doc, { id: 'car', name: 'Car bag', icon: '🚗', when: ['drive'] });
+  doc = M.putItem(doc, { id: 'ice', name: 'Ice scraper', bag: 'car' });
+  doc = M.putItem(doc, { id: 'kindle', name: 'Kindle', bag: 's-daybag', unless: ['drive'] });
+  doc = M.putTrip(doc, { id: 't1', start: T, end: add(T, 4), travel: 'fly', place: { name: 'San Francisco', cc: 'US', country: 'United States' } });
+  const rows = d => plan(d, d.trips.t1).groups.flatMap(g => g.rows), row = (d, name) => rows(d).find(r => r.name === name);
+  const flying = plan(doc, doc.trips.t1);
+  assert.equal(row(doc, 'Car charger'), undefined, 'flying alone: no car charger');
+  assert.deepEqual(flying.left.find(l => l.item.name === 'Car charger').why, 'Only when you’re driving');
+  assert.deepEqual(flying.leftBags.find(l => l.bag.id === 'car').why, 'Only when you’re driving');
+  assert.deepEqual([alsoBy(doc.trips.t1), ways(doc.trips.t1), byWords(doc.trips.t1)], [[], ['fly'], 'Flying']);
+  // A rental car too: the car bag and the car charger come, saying why, and the flying things stay.
+  const rental = M.setCond(doc, 't1', 'drive', true), c = conditions(rental, rental.trips.t1);
+  assert.deepEqual([c.on.fly, c.on.drive, c.why.fly, c.why.drive], [true, true, 'Flying', 'Also driving']);
+  assert.deepEqual(row(rental, 'Car charger').hits, ['drive']);
+  assert.deepEqual(plan(rental, rental.trips.t1).groups.find(g => g.bag.id === 'car').rows.map(r => r.name), ['Ice scraper']);
+  assert.ok(row(rental, 'Neck pillow') && row(rental, 'Boarding pass or tickets'), 'still flying');
+  assert.equal(row(rental, 'Kindle'), undefined, 'what stays home when driving stays home');
+  assert.deepEqual([alsoBy(rental.trips.t1), ways(rental.trips.t1), byWords(rental.trips.t1)], [['drive'], ['fly', 'drive'], 'Flying + car']);
+  assert.equal(byWords(M.setCond(rental, 't1', 'train', true).trips.t1), 'Flying + car + train');
+  assert.equal(byWords(M.putTrip(M.setCond(doc, 't1', 'fly', true), { id: 't1', travel: 'train' }).trips.t1), 'Train + plane');
+  // The way there isn't one as well: driving, with drive still in the set, is driving.
+  const driving = M.putTrip(rental, { id: 't1', travel: 'drive' });
+  assert.deepEqual([alsoBy(driving.trips.t1), byWords(driving.trips.t1), conditions(driving, driving.trips.t1).why.drive], [[], 'Driving', 'Driving']);
+  // Taken off, it's gone.
+  assert.equal(row(M.setCond(rental, 't1', 'drive', null), 'Car charger'), undefined);
+  // Saved in the trip's set with its own time, so a copy of Carry On from before it keeps it as it reads and saves the
+  // trip (it skips a way of getting there in the set), and it merges on its own.
+  assert.deepEqual(M.cleanTrip(rental.trips.t1).set.drive, rental.trips.t1.set.drive);
+  later();
+  const renamed = M.putTrip(M.cleanDoc(JSON.parse(M.canon(doc))), { id: 't1', name: 'San Francisco week' });
+  for (const m of [M.mergeDocs(rental, renamed), M.mergeDocs(renamed, rental), M.mergeDocs(rental, renamed, { first: true })]) {
+    assert.deepEqual([m.trips.t1.set.drive.v, m.trips.t1.name, byWords(m.trips.t1)], [true, 'San Francisco week', 'Flying + car']);
+  }
+  later();
+  const off = M.setCond(rental, 't1', 'drive', null);
+  for (const m of [M.mergeDocs(rental, off), M.mergeDocs(off, rental)]) assert.equal(m.trips.t1.set.drive.v, null, 'taken off later wins');
+});
+
 test('qty', () => {
   let doc = M.setPref(starter(), 'laundry', 3);
   doc = trip(doc, {});
@@ -4196,6 +4237,7 @@ function fuzz(seed, steps) {
     let next = M.putTrip(d, { id: fid, place: t.place || null, start, end: add(start, nights(t.start, t.end)), travel: t.travel, name: t.name });
     for (const g of M.tags(d)) if (t.set?.[g.id]?.v === true) next = M.setCond(next, fid, g.id, true);
     if (typeof t.set?.[WASH]?.v === 'boolean') next = M.setCond(next, fid, WASH, t.set[WASH].v);
+    for (const k of alsoBy(t)) next = M.setCond(next, fid, k, true);
     for (const s of stops) next = M.putStop(next, fid, { id: id('s'), ...s });
     for (const x of picked) next = M.putExtra(next, fid, { id: id('e'), name: x.name, bag: x.bag });
     return [next, [fid, picked]];
@@ -4239,7 +4281,7 @@ function fuzz(seed, steps) {
         else if (what < 0.9 && packing.length) next = M.mark(doc, t.id, 'b:' + pick(rows).id, pick(packing).id);
         else next = M.mark(doc, t.id, 'l:' + (chance(0.3) && packing.length ? pick(packing) : pick(rows)).id, pick([true, false, null]));
       } break;
-      case 'cond': if (t) { const k = pick(['abroad', 'plug', 'hot', 'cold', 'rain', WASH, ...tagsL.map(g => g.id)]); next = k === WASH ? counting(doc, d => M.setCond(d, t.id, k, pick([true, false, null]))) : M.setCond(doc, t.id, k, pick([true, false, null])); } break;
+      case 'cond': if (t) { const k = pick(['abroad', 'plug', 'hot', 'cold', 'rain', WASH, 'drive', 'train', ...tagsL.map(g => g.id)]); next = k === WASH ? counting(doc, d => M.setCond(d, t.id, k, pick([true, false, null]))) : M.setCond(doc, t.id, k, pick([true, false, null])); } break;
       case 'extra': if (t && packing.length) { const eid = id('e'); next = M.putExtra(doc, t.id, { id: eid, name: pick(FUZZ_THINGS), bag: pick(packing).id }); if (chance(0.3)) next = M.mark(next, t.id, 'p:' + eid, 1); } break;
       case 'delExtra': if (t && M.extras(t).length) next = M.removeExtra(doc, t.id, pick(M.extras(t)).id); break;
       case 'stop': if (t && nights(t.start, t.end) >= 2) { const from = add(t.start, int(1, nights(t.start, t.end) - 1)); if (!M.stops(t).some(s => s.from === from)) next = M.putStop(doc, t.id, { id: id('s'), place: pick(FUZZ_PLACES.slice(0, 6)), from }); } break;

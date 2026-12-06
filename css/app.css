@@ -541,6 +541,9 @@ main > h1 + .card { margin-top: 14px; }
 .where-status { margin: 4px 2px 0; }
 .where-status:empty { margin: 0; }
 /* Until home is set: the guess at it under Where to?, and its picker. */
+/* Also, under Getting there: the other ways of getting there, to pick as well. */
+.also { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.sheet .also { margin-top: 8px; }
 /* What the occasions picked for a trip bring. */
 .brings { margin: 8px 2px 0; overflow-wrap: anywhere; }
 .brings:empty { display: none; }

@@ -75,6 +75,16 @@ export const laundry = doc => M.pref(doc, 'laundry', 7);
 // counts what comes by the day for every day of the trip; Yes and Auto stop at the laundry limit, as before. A copy of
 // Carry On from before it keeps it, as a condition nothing names.
 export const WASH = 'laundry';
+// Also: a second way of getting there, as well as the trip's own (a rental car on a flying trip, the drive to the
+// airport), by its key in the trip's set, true while it's on (model.js). What comes for it comes, saying so ("Also
+// driving"), and the boarding pass says both ("Flying + car"). A copy of Carry On from before it keeps it and does
+// nothing with it, as it does with a way of getting there in the set.
+export const ALSO = { fly: { says: 'Also flying', by: 'plane' }, drive: { says: 'Also driving', by: 'car' }, train: { says: 'Also by train', by: 'train' } };
+export const alsoBy = trip => M.TRAVEL.filter(k => k !== trip.travel && trip.set?.[k]?.v === true);
+// The ways a trip gets there: its own, then any it has as well.
+export const ways = trip => [trip.travel, ...alsoBy(trip)];
+// "Flying", "Flying + car", "Driving + plane + train".
+export const byWords = trip => [BY_KEY[trip.travel].name, ...alsoBy(trip).map(k => ALSO[k].by)].join(' + ');
 
 // "Thu, Fri and Sat"; more than three days becomes "on 5 days". Days more than a week apart have their dates, as
 // a weekday alone could be either of two: "Mon 2 and Mon 9".
@@ -204,6 +214,8 @@ export function conditions(doc, trip) {
   const auto = { [trip.travel]: true }, why = {}, no = {};
   let plugNote = '', sockets = '';
   why[trip.travel] = BY_KEY[trip.travel].name;
+  // And another way of getting there, as well (Also).
+  for (const k of alsoBy(trip)) { auto[k] = true; why[k] = ALSO[k].says; }
   // At home only when every place is known to be. A place in another country that counts as home (Puerto Rico from
   // the US) isn't abroad, but its plugs are its own.
   const known = ls.filter(l => l.place?.cc), away = known.filter(l => !sameHome(from, l.place.cc));
