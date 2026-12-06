@@ -250,6 +250,13 @@ main > h1 + .card { margin-top: 14px; }
 .welcome .how-head { margin: 26px 0 8px; font-size: 14px; }
 .welcome .how { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .welcome .past { margin-top: 22px; }
+/* Carry On on the Home Screen, before there's a list: how to bring over what was started in Safari. */
+.home-copy { margin: 0 0 12px; }
+
+/* In a Safari tab, on Trips: Safari's week, and how to keep the list, with a button that puts it away. */
+.notice { display: flex; align-items: flex-start; gap: 4px; margin: -4px 0 16px; padding: 8px 6px 8px 14px; border: 1.5px dashed var(--line); border-radius: 14px; background: var(--paper); font-size: 14px; }
+.notice p { flex: 1; margin: 0; padding: 6px 0; }
+.notice a { color: var(--accent-text); font-weight: 600; text-underline-offset: 2px; }
 
 /* ---------- trips: luggage tags ---------- */
 .tags { display: grid; gap: 14px; margin-bottom: 24px; }

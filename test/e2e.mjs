@@ -5748,6 +5748,70 @@ for (const hour of [8, 10]) {
   await ctx.close();
 }
 
+// ================= Safari's week, and Carry On on the Home Screen =================
+// Safari on an iPhone, iPad or Mac clears what a site keeps after a week of not opening it, so in a Safari tab with
+// Google Drive off, Trips says so until it's put away, and so do the first screen and Settings' Backup card. Carry On
+// on the Home Screen keeps a list of its own: before it has one, it says how to bring the list and trips over from
+// Safari. Nothing changes in other browsers.
+{
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const week = 'Safari clears what websites keep when you don’t open them for a week. Add Carry On to your Home Screen, or turn on Google Drive, to keep your list.';
+  const noAccount = page => page.locator('.welcome p', { hasText: 'No account' }).innerText();
+  const g = fakeGoogle();
+  const { ctx, page } = await phone({ google: g, userAgent: `${IPHONE} Version/17.5 Mobile/15E148 Safari/604.1` });
+  assert.equal(await noAccount(page), `No account. ${week}`);
+  assert.equal(await page.locator('.home-copy').count(), 0, 'a Safari tab isn’t the Home Screen copy');
+  await page.click('text=Start with a starter list');
+  await page.waitForSelector('text=No trips yet.');
+  const line = page.locator('main .notice');
+  assert.equal(await line.locator('p').innerText(), week);
+  await fits(page, 'Trips with Safari’s week');
+  // Its Google Drive part opens Settings at the Drive card, which says what it does (not how to bring a list back).
+  await line.locator('a').click();
+  await page.waitForSelector('.card.drive h2');
+  assert.equal(await page.locator('.card.drive h2').innerText(), 'SAVE ACROSS DEVICES');
+  await until(async () => Math.abs(await page.locator('.card.drive').evaluate(el => el.getBoundingClientRect().top - document.querySelector('.bar').offsetHeight - 12)) <= 2, 'the Drive card under the top bar');
+  assert.match(await page.locator('.card', { has: page.locator('h2', { hasText: /^Backup$/i }) }).innerText(), new RegExp(week.replace(/[.?]/g, '\\$&')));
+  // With Google Drive on, nothing is said.
+  await page.click('text=Save to Google Drive');
+  await until(() => page.evaluate(() => document.getElementById('cloud').dataset.s === 'ok'), 'Drive on');
+  assert.equal(await page.locator('.card', { has: page.locator('h2', { hasText: /^Backup$/i }) }).locator('p:visible', { hasText: 'Safari clears' }).count(), 0, 'not on the Backup card with Drive on');
+  await page.click('.brand');
+  await page.waitForSelector('text=No trips yet.');
+  assert.equal(await line.count(), 0, 'no line with Drive on');
+  await page.goto(base + '#/settings');
+  await confirmTwice(page.locator('.card.drive .btn.quiet'), 'Tap again to stop');
+  await until(async () => (await page.locator('.card.drive h2').innerText()) === 'SAVE ACROSS DEVICES', 'Drive off');
+  await page.click('.brand');
+  // Put away, it stays away on this device.
+  await line.locator('button').click();
+  await until(async () => (await line.count()) === 0, 'the line to go');
+  await page.reload();
+  await page.waitForSelector('text=No trips yet.');
+  assert.equal(await line.count(), 0, 'still away after a reload');
+  await ctx.close();
+  // Carry On on the Home Screen, before it has a list. (There, an iPhone says neither Version/ nor Safari/.)
+  const app = await phone({ userAgent: `${IPHONE} Mobile/15E148`, init: () => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }) });
+  assert.equal(await app.page.locator('.home-copy').innerText(), 'Started in Safari? Carry On on your Home Screen keeps a list of its own. In Safari, open My list, tap Send my list as a link and Copy the link, then come back here and use Paste my own list. A link carries the list but not trips: for those, use Save a backup in Carry On’s Settings in Safari, then Restore from a backup in Settings here.');
+  assert.equal(await noAccount(app.page), 'No account. Your list stays on this device.');
+  await fits(app.page, 'the Home Screen copy’s first screen');
+  await app.page.click('text=Start with a starter list');
+  await app.page.waitForSelector('text=No trips yet.');
+  assert.equal(await app.page.locator('main .notice').count(), 0);
+  await app.ctx.close();
+  // Safari on a Mac keeps web apps in the Dock (here without Google Drive, which this address doesn't offer).
+  const mac = await phone({ desk: true, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15' });
+  assert.equal(await noAccount(mac.page), 'No account. Safari clears what websites keep when you don’t open them for a week. Add Carry On to the Dock to keep your list.');
+  await mac.ctx.close();
+  // Chrome on an iPhone isn't Safari.
+  const chrome = await phone({ userAgent: `${IPHONE} CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1` });
+  assert.equal(await noAccount(chrome.page), 'No account. Your list stays on this device.');
+  await chrome.page.click('text=Start with a starter list');
+  await chrome.page.waitForSelector('text=No trips yet.');
+  assert.equal(await chrome.page.locator('main .notice').count(), 0);
+  await chrome.ctx.close();
+}
+
 // ================= A save that fails stands out =================
 // When this browser won't save (its storage full), a line under the top bar says so, with the time from when, and
 // stays: the toast that comes with a change in the same tap doesn't cover it, and what another tab saves meanwhile is

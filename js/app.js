@@ -20,6 +20,20 @@ const single = document.documentElement.hasAttribute('data-single');
 // Google Calendar, which imports a file only on a computer; a computer opens the file in its own calendar app, and Google
 // Calendar takes it only from its settings' Import; and a Chromebook's calendar is Google Calendar.
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Safari, on an iPhone, iPad or Mac, deletes everything a site keeps after seven days of Safari use without a visit
+// (WebKit blog, "Full Third-Party Cookie Blocking and More", 24 March 2020, "7-Day Cap on All Script-Writeable
+// Storage"), and a packing list is opened about once a trip. Carry On on the Home Screen isn't Safari: "Web
+// applications added to the home screen are not part of Safari and thus have their own counter of days of use" (the
+// same post), and their own storage, apart from Safari's ("Home Screen web apps have ... separate cookies and storage
+// from the browser": Apple, WWDC23, What's new in web apps). A Mac keeps its web apps in the Dock, where Safari copies
+// "no other kind of local storage" either (WebKit blog, "News from WWDC23: WebKit Features in Safari 17 beta").
+// Safari in a tab says Version/ and Safari/; other browsers there say their own names too. On the Home Screen (or in
+// the Dock), the page shows as an app of its own (display-mode: standalone, or on an iPhone, navigator.standalone).
+const ua = navigator.userAgent;
+const onMac = /Macintosh/.test(ua) && !apple;
+const safariTab = /iPhone|iPad|iPod|Macintosh/.test(ua) && /Version\/[\d.]+.* Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\/|DuckDuckGo|Chrome|Chromium|Edg\/|Firefox|Android/.test(ua);
+const ownApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const webkitApp = () => ownApp() && (apple || (onMac && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Firefox/.test(ua)));
 const doc = () => store.doc;
 const today = () => D.today();
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -272,7 +286,7 @@ function view(page, id) {
 // the browser, and on an iPhone, Carry On on the Home Screen keeps its own storage, apart from Safari's ("Home Screen
 // web apps have ... separate cookies and storage from the browser": Apple, WWDC23, What's new in web apps).
 const missing = id => {
-  const known = !!id && Object.hasOwn(doc().trips, id), own = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const known = !!id && Object.hasOwn(doc().trips, id), own = ownApp();
   return h('section', { class: 'card empty' }, h('h1', {}, 'That trip isn’t here'),
     h('p', {}, known || own ? 'It may have been deleted on another device.' : 'It isn’t saved in this browser. If you planned it in Carry On on your home screen, open it from there.'),
     h('a', { class: 'btn primary', href: '#/' }, 'All trips'));
@@ -327,13 +341,14 @@ function applyCounting(fn) {
 
 // ---------- the first screen ----------
 
-// Set by the first screen's Bring my list from Google Drive: Settings opens at its Google Drive card, once.
-let toDrive = false;
+// Set by the first screen's Bring my list from Google Drive ('bring'), or by Safari's week's "turn on Google Drive"
+// ('card'): Settings opens at its Google Drive card, once.
+let toDrive = '';
 // Bring also waits for Drive to be turned on: if its first sync then ends with still no list here, that Drive had
 // none, so it says so, and how to start one. (Checked once a list that did come has been read in, just after.)
 let bringing = false;
 function bring() {
-  toDrive = true;
+  toDrive = 'bring';
   if (bringing) return;
   bringing = true;
   drive.watch(s => {
@@ -355,9 +370,11 @@ function welcome() {
     h('h1', {}, 'Pack for the trip you’re actually taking.'),
     h('p', { class: 'lede' }, 'Keep everything you might pack in one list, sorted by bag. Each trip gets its own fresh copy, matched to the forecast, where you’re going and what you’ll be doing. There’s nothing to uncheck afterwards.'),
     startChoices(),
+    homeCopy(),
     h('p', { class: 'small muted' }, 'Pasting works with a list copied from Google Keep, Notes or a document. Put each bag’s things under its name.'),
-    // Where there's no Google Drive (the one-file copy, say), it isn't mentioned.
-    drive.isOn() ? savingTo() : h('p', { class: 'small muted' }, `No account. Your list stays on this device${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
+    // Where there's no Google Drive (the one-file copy, say), it isn't mentioned. In a Safari tab, the list stays only
+    // while Carry On is opened within a week.
+    drive.isOn() ? savingTo() : h('p', { class: 'small muted' }, 'No account. ', inSafari() ? safariWords() : `Your list stays on this device${drive.ready ? ' unless you turn on Google Drive' : ''}.`),
     h('h2', { class: 'kicker how-head' }, 'How it works'),
     h('ul', { class: 'how' },
       h('li', {}, h('b', {}, 'Sorted by bag. '), 'Pack one bag at a time, from the liquids bag to the day bag.'),
@@ -366,6 +383,26 @@ function welcome() {
       h('li', {}, h('b', {}, 'Knows your plans. '), 'Pick what’s on, like work or swimming: the work bag comes on work trips.'),
       h('li', {}, h('b', {}, 'Coming home too. '), 'A second pass makes sure nothing stays behind at the hotel.')),
     yourTrips());
+}
+
+// In a Safari tab with Google Drive off (not the one-file copy, which Safari opens from a file): Safari's week, and how
+// to keep the list. Said on Trips, where it can be put away for good on this device, on the first screen, and on
+// Settings' Backup card. The Google Drive part opens Settings at its card, from Trips (link).
+const inSafari = () => safariTab && !ownApp() && !single && !drive.isOn();
+const safariWords = (link = false) => ['Safari clears what websites keep when you don’t open them for a week. ', `Add Carry On to ${onMac ? 'the Dock' : 'your Home Screen'}`,
+  drive.ready ? [', or ', link ? h('a', { href: '#/settings', onclick: () => { toDrive = 'card'; } }, 'turn on Google Drive') : 'turn on Google Drive', ','] : '', ' to keep your list.'];
+function safariLine() {
+  if (!inSafari() || store.isShut('safari')) return null;
+  return h('div', { class: 'notice' }, h('p', {}, safariWords(true)),
+    h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'safari:shut', 'aria-label': 'Don’t show this again', html: ICONS.close, onclick: () => { store.shut('safari'); render(); } }));
+}
+// Carry On on the Home Screen (or in a Mac's Dock), before there's a list: it keeps its own, apart from Safari's, so
+// what was started in Safari comes over by hand. A list link carries the list (Paste my own list takes one) but not the
+// trips, which a backup carries.
+function homeCopy() {
+  if (!webkitApp() || single || drive.isOn()) return null;
+  const where = onMac ? 'in the Dock' : 'on your Home Screen';
+  return h('p', { class: 'small home-copy' }, h('b', {}, 'Started in Safari? '), `Carry On ${where} keeps a list of its own. In Safari, open My list, tap Send my list as a link and Copy the link, then come back here and use Paste my own list. A link carries the list but not trips: for those, use Save a backup in Carry On’s Settings in Safari, then Restore from a backup in Settings here.`);
 }
 
 // With Google Drive on, where a new list goes. (Bringing one from Drive isn't offered then: there's none there yet.)
@@ -428,6 +465,7 @@ function homeView() {
     h('div', { class: 'page-head' },
       h('h1', {}, 'Trips'),
       h('a', { class: 'btn primary', href: '#/new' }, h('span', { html: ICONS.plus }), 'Plan a trip')),
+    safariLine(),
     // Nothing coming up: a blank luggage tag for the next trip, which plans it.
     h('div', { class: 'tags' }, coming.length ? coming.map(tagCard) : h('a', { class: 'tag-card blank', href: '#/new' },
       h('span', { class: 'hole', 'aria-hidden': 'true' }),
@@ -2857,9 +2895,9 @@ function settingsView() {
   const homeSet = !!M.pref(d, 'home', '');
   const driveHost = h('section', { class: 'card drive' });
   const atDrive = toDrive;
-  toDrive = false;
+  toDrive = '';
   queueMicrotask(() => {
-    drive.card(driveHost, { bring: atDrive && !drive.isOn() });
+    drive.card(driveHost, { bring: atDrive === 'bring' && !drive.isOn() });
     // From the first screen: to the Drive card, under the top bar, with its button ready to tap. The card draws
     // again when Google's sign-in has loaded, button and all, so the focus goes to the new one, until it's
     // somewhere else or the screen has gone.
@@ -2892,6 +2930,9 @@ function settingsView() {
   };
   drawZone();
   queueMicrotask(() => drive.watch(() => { if (!zone.isConnected) return false; drawZone(); }, () => zone.isConnected));
+  // In a Safari tab, Safari's week on the Backup card, while Drive is off (turned on or off here, it says so at once).
+  const safariHere = safariTab && !single ? h('p', { class: 'small', hidden: !inSafari() }, safariWords()) : null;
+  if (safariHere) queueMicrotask(() => drive.watch(() => { if (!safariHere.isConnected) return false; safariHere.hidden = !inSafari(); }, () => safariHere.isConnected));
   let file;
   return [
     h('a', { class: 'crumb', href: '#/' }, h('span', { html: ICONS.back }), 'Trips'),
@@ -2923,6 +2964,7 @@ function settingsView() {
       // The one-file copy can't download a file, only bring one in.
       h('p', { class: 'muted small' }, single ? ['Bring in a backup saved at ', h('span', { class: 'nowrap' }, 'carry-on.junkdrawer.works'), '. This copy can’t save one; send your list as a link from My list instead.']
         : 'A file with your list and trips, to keep or to bring to another browser. Restoring adds what’s in it; nothing here is lost.'),
+      safariHere,
       h('div', { class: 'stack' },
         // Said, as a download can show only as a small icon in the address bar (Safari on an iPhone).
         single ? null : h('button', { type: 'button', class: 'btn', onclick: () => {

@@ -3,8 +3,8 @@
 import * as M from './model.js';
 
 export const KEY = 'carry-on';
-const DEVICE = 'carry-on.device'; // this device only: hide packed, folded bags, which way each trip is showing today, and
-// the hotel checklist ticked the morning you move on from a stop
+const DEVICE = 'carry-on.device'; // this device only: hide packed, folded bags, which way each trip is showing today,
+// the hotel checklist ticked the morning you move on from a stop, and the lines put away for good
 
 function text(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function parse(s) { try { return JSON.parse(s); } catch { return null; } }
@@ -20,12 +20,13 @@ const why = e => (e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_
 // This device's own settings, keeping only what's well formed, so junk left in storage can't stop the page. mode is
 // which way each trip was shown, Going or Coming home ('go', 'back'), and modeOn the day each was picked: a pick
 // lasts its own day. (modeOn is a map of its own, so a copy of the page from before still reads mode.) moved is the
-// hotel checklist ticked on the morning you move on from a stop, for that day only: { day, ticks: { key: 1 } }.
+// hotel checklist ticked on the morning you move on from a stop, for that day only: { day, ticks: { key: 1 } }. shut is
+// the lines put away for good on this device ({ safari: 1 }: Safari's week, on Trips).
 function readDevice() {
   const d = get(DEVICE);
   const map = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
   const moved = typeof d?.moved?.day === 'string' ? { day: d.moved.day, ticks: map(d.moved.ticks) } : null;
-  return { hide: !!d?.hide, open: map(d?.open), mode: map(d?.mode), modeOn: map(d?.modeOn), moved };
+  return { hide: !!d?.hide, open: map(d?.open), mode: map(d?.mode), modeOn: map(d?.modeOn), moved, shut: map(d?.shut) };
 }
 let device = readDevice();
 let last = text(KEY); // what this tab last read from storage or wrote there
@@ -112,6 +113,10 @@ export const store = {
     if (v) device.moved.ticks[k] = 1; else delete device.moved.ticks[k];
     put(DEVICE, device);
   },
+
+  // A line put away for good on this device (Safari's week, on Trips).
+  isShut: k => !!device.shut[k],
+  shut(k) { device.shut[k] = 1; put(DEVICE, device); },
 
   backup() { fresh(); return JSON.stringify({ ...M.cleanDoc(doc), saved: new Date().toISOString() }, null, 1); },
   // Merges a backup in, record by record, so nothing here is lost. Returns how many of each it brought back or
