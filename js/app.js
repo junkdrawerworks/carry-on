@@ -2934,7 +2934,7 @@ function offerList(given, title, { back = null, link = false, code = '' } = {}) 
       already ? h('p', { class: 'muted small already', role: 'status' }, already) : null,
       differ.length ? h('label', { class: 'check rules' }, h('input', { type: 'checkbox', 'data-key': 'their-rules', checked: ruling, onchange: e => { ruling = e.target.checked; draw(); } }),
         h('span', {}, differ.length === 1 ? `Use their rules for ${differ[0].name}` : differ.length >= both ? `Use their rules for the ${differ.length} you both have` : `Use their rules for the ${differ.length} that differ`,
-          h('small', { class: 'muted' }, 'When it comes along or stays home, how many, and its note, as they have it.'))) : null,
+          h('small', { class: 'muted' }, 'When it comes along, stays home or is bought there, how many, and its note, as they have it.'))) : null,
       // Only when the words can place something.
       sort.placed ? [
         h('label', { class: 'check sort' }, h('input', { type: 'checkbox', 'data-key': 'sort-loose', checked: sorted, onchange: e => { sorted = e.target.checked; draw(); } }),

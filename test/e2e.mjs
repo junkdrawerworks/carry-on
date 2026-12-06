@@ -3731,7 +3731,7 @@ if (existsSync(join(root, 'node_modules', 'esbuild'))) {
   // theirs are, with an Undo that puts yours back. Water the plants is set the same on both, so it isn't counted.
   const rules = page.locator('.sheet .check.rules');
   assert.equal(await rules.locator('input').isChecked(), false, 'off till ticked');
-  assert.equal((await rules.innerText()).split('\n')[0], 'Use their rules for the 2 that differ');
+  assert.deepEqual((await rules.innerText()).split('\n'), ['Use their rules for the 2 that differ', 'When it comes along, stays home or is bought there, how many, and its note, as they have it.']);
   await rules.locator('input').check();
   assert.equal(await page.locator('.sheet .already').innerText(), 'It’s all on your list already. Toothpaste and Sunscreen take their rules; the rest stays as you have it.');
   const rulesOf = () => page.evaluate(() => ['Toothpaste', 'Sunscreen', 'Water the plants'].map(n => Object.values(window.carryOn.store.doc.items).find(x => x.name === n).when.join(' ')));
