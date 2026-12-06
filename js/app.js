@@ -2335,15 +2335,20 @@ function listView() {
 
 // ---------- Find a thing, in My list ----------
 // A box near the top of My list: from two letters, only the things and jobs whose name or note has what's typed show,
-// under their bags, ignoring case and accents, and marks like E-ZPass's hyphen ("ezpass" finds it), with how many
-// there are or that nothing is called that. The rest of the page (the row of bags, the boxes to add a thing, the cards
+// under their bags, ignoring case, accents, spaces and marks like E-ZPass's hyphen ("ezpass" or "e z pass" finds it,
+// "heat shrink" finds Heat-shrink tubing), a plural finding the one too, with how many there are or that nothing is
+// called that. The rest of the page (the row of bags, the boxes to add a thing, the cards
 // under the list) waits till the box is cleared, Escape is pressed in it or My list is left. What's typed is for this
 // look only: never saved, but kept through a redraw (a sync, a thing saved from its sheet), as the page is drawn
 // again with only what's found. Each key typed shows or hides the rows already there, so the box itself stays put
 // and a phone's keyboard stays up.
 let finding = '';
-const findable = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, '').replace(/\s+/g, ' ').trim();
+// Only the letters and digits, without accents or capitals: a hyphen typed as a space, or left out, finds it all the same.
+const findable = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const finds = () => findable(finding).length >= 2;
+// What's typed, and for a plural the one as well, as a name may have either: "chargers" finds Phone charger as well as
+// Chargers out of the wall ("glasses", a glass; "batteries", a battery).
+const findWhat = q => [q, q.length > 4 && q.endsWith('ies') ? q.slice(0, -3) + 'y' : q.length > 3 && /(ss|x|z|ch|sh)es$/.test(q) ? q.slice(0, -2) : q.length > 3 && /[^s]s$/.test(q) ? q.slice(0, -1) : ''].filter(Boolean);
 function findBox() {
   const input = h('input', { type: 'search', 'data-key': 'find', value: finding, placeholder: 'Find a thing', 'aria-label': 'Find a thing', maxlength: 80, enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false',
     oninput: () => { finding = input.value; showFound(main); },
@@ -2357,11 +2362,11 @@ function findBox() {
 // Shows what's found, in box (the page, or My list being drawn), and says how many: "3 things", "2 things and 1 job",
 // 'Nothing called "ezpas" on your list.' With less than two letters, everything.
 function showFound(box) {
-  const q = findable(finding), on = q.length >= 2, kinds = new Set();
+  const q = findable(finding), on = q.length >= 2, kinds = new Set(), what = findWhat(q);
   let things = 0, jobs = 0;
   for (const bag of box.querySelectorAll('.bag.edit')) {
     let n = 0;
-    for (const li of bag.querySelectorAll('.rows > li')) { li.hidden = on && !li.dataset.find.split('\n').some(f => f.includes(q)); if (!li.hidden) n++; }
+    for (const li of bag.querySelectorAll('.rows > li')) { li.hidden = on && !li.dataset.find.split('\n').some(f => what.some(w => f.includes(w))); if (!li.hidden) n++; }
     bag.hidden = on && !n;
     if (on && n) { kinds.add(bag.dataset.kind); if (bag.classList.contains('jobs')) jobs += n; else things += n; }
   }

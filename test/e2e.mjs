@@ -2838,9 +2838,17 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.deepEqual(await found(), ['Crème brûlée torch'], 'no accents');
   await box.fill('carry-on');
   assert.deepEqual([await found(), await count()], [['Prescriptions', 'Power bank'], '2 things'], 'in their notes');
-  await box.fill('chargers');
+  // A space where the name has a hyphen, or none, finds it all the same.
+  await box.fill('carry on');
+  assert.deepEqual(await found(), ['Prescriptions', 'Power bank'], 'a space for the hyphen');
+  await box.fill('e z pass');
+  assert.deepEqual(await found(), ['E-ZPass']);
+  await box.fill('chargers out');
   assert.deepEqual([await found(), await count(), await page.locator('main .kind-head:visible').allInnerTexts()],
     [['Chargers out of the wall', 'Chargers out of the outlets'], '2 jobs', ['BEFORE YOU LEAVE HOME', 'BEFORE YOU LEAVE THE HOTEL']], 'jobs, under their headings');
+  // A plural finds the one too, as well as the plural.
+  await box.fill('chargers');
+  assert.deepEqual([(await found()).slice(0, 2), await count()], [['Phone charger', 'Laptop and charger'], '4 things and 2 jobs'], 'the one, for a plural');
   await box.fill('mail');
   assert.deepEqual([await found(), await count()], [['Stop the mail'], '1 job']);
   await box.fill('charger');
