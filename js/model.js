@@ -56,8 +56,9 @@
 //           for, so a lookup of a trip's old place, landing from another device, doesn't count for the new one.
 //           fcAt: when a lookup couldn't update the forecast and kept the last one's days, when that one was from.
 //           v: which of Carry On's weather rules read it (weather.js WX_V); a lookup from before v has none, and is 1. A
-//           trip that's over keeps the rules of its last lookup (rules.js conditions). A copy of Carry On from before v
-//           drops it when it reads a trip, and its own lookups are 1, as they are.
+//           trip that's over keeps the rules of its last lookup (rules.js conditions). elev: the place's height in
+//           metres, for snow on high ground. A copy of Carry On from before v and elev drops them when it reads a trip,
+//           and its own lookups are 1, with no height, as they are.
 //   stops   the places a trip goes on to after its first one (place): { id: { place, from, t, del?, wx? } }, from
 //           the night you get there. Each has its own wx, its place's weather for the trip's days. A trip with one
 //           place has none. A copy of Carry On from before stops drops them when it reads a trip, so they merge
@@ -225,13 +226,13 @@ function cleanDay(d) {
   return out;
 }
 // for: the place it was looked up for, "lat,lon" (weather.js placeKey). fcAt: when a kept forecast is from. v: the
-// rules that read it (weather.js WX_V), a whole number, none for 1.
+// rules that read it (weather.js WX_V), a whole number, none for 1. elev: the place's height, whole metres.
 export function cleanWx(w) {
   if (!w || typeof w !== 'object' || !Array.isArray(w.days)) return null;
   const days = w.days.map(cleanDay).filter(Boolean).slice(0, 120);
   const where = typeof w.for === 'string' && w.for.length <= 30 && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(w.for) ? w.for : '';
-  const v = Number.isInteger(w.v) && w.v > 1 && w.v < 100 ? w.v : 0;
-  return { at: tOk(w.at), ...(where ? { for: where } : {}), days, ...(w.err ? { err: str(w.err, 140) } : {}), ...(tOk(w.fcAt) ? { fcAt: tOk(w.fcAt) } : {}), ...(v ? { v } : {}) };
+  const v = Number.isInteger(w.v) && w.v > 1 && w.v < 100 ? w.v : 0, elev = typeof w.elev === 'number' ? numOk(w.elev, -500, 9000) : null;
+  return { at: tOk(w.at), ...(where ? { for: where } : {}), days, ...(w.err ? { err: str(w.err, 140) } : {}), ...(tOk(w.fcAt) ? { fcAt: tOk(w.fcAt) } : {}), ...(v ? { v } : {}), ...(elev !== null ? { elev: Math.round(elev) } : {}) };
 }
 
 // A tick's count ('q:ID') is a whole number up to 1820, 0 for none: as many as a thing can come, twenty a day (a list

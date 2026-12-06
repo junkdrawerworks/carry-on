@@ -11,10 +11,10 @@ export const API = {
 // in each of the last three years.
 export const AHEAD = 15;
 const YEARS = [1, 2, 3];
-// Which of Carry On's weather rules read a lookup (its v): 2 since cool came along with cold on a long trip, and Some sun
-// came in. A trip still
-// to come or under way goes by the rules as they are now, whatever its lookup says; one that's over keeps the rules of
-// its last lookup, which is never made again (rules.js conditions), so it doesn't change what it called for.
+// Which of Carry On's weather rules read a lookup (its v): 2 since cool came along with cold on a long trip, Some sun came
+// in, and snow on high ground counted as strong sun. A trip still to come or under way goes by the rules as they are
+// now, whatever its lookup says; one that's over keeps the rules of its last lookup, which is never made again (rules.js
+// conditions), so it doesn't change what it called for.
 export const WX_V = 2;
 
 // The last day the forecast has. Open-Meteo counts its 16 days from today in UTC, so where today has already
@@ -108,8 +108,8 @@ export function uvEstimate(lat, day, elev, rad) {
 // Typical weather for some days (in order): the same dates in each of the last three years, averaged. Each year
 // is read by its own dates, so 29 February, which most years don't have, reads 1 March. A year that fails adds
 // its error to errors, and the days are made from the others. Each day has an estimate of its UV (uvEstimate),
-// from the place's height as the archive gives it.
-async function typical(place, keys, today, signal, errors) {
+// from the place's height as the archive gives it, which goes in found.elev.
+async function typical(place, keys, today, signal, errors, found = {}) {
   // The archive runs about a week behind, so only years whose dates are already in it.
   const years = YEARS.filter(n => yearsBack(keys.at(-1), n) <= add(today, -7));
   const got = await Promise.allSettled(years.map(n => reach(archiveUrl(place, yearsBack(keys[0], n), yearsBack(keys.at(-1), n)), signal, 'the weather service')));
@@ -118,7 +118,7 @@ async function typical(place, keys, today, signal, errors) {
   got.forEach((g, i) => {
     if (g.status === 'rejected') { errors.push(g.reason); return; }
     const s = g.value.daily || {};
-    if (Number.isFinite(g.value.elevation)) elev = g.value.elevation;
+    if (Number.isFinite(g.value.elevation)) found.elev = elev = g.value.elevation;
     sets.push({ n: years[i], s, row: new Map((s.time || []).map((k, j) => [k, j])) });
   });
   const out = {};
@@ -167,16 +167,18 @@ const forecastAt = wx => wx.fcAt || (KEPT.test(wx.err || '') ? 0 : wx.at || 0);
 // of what was asked, in the window's last three days, are past the forecast, like the days after its edge, and say
 // nothing. When the forecast fails, the last lookup (prev) keeps the days its forecast had, if that forecast is less
 // than a day old, and fcAt says when it's from. With no connection and nothing new to go with them, it fails as a
-// whole.
+// whole. elev: the place's height in metres, as the forecast or the archive gives it (the last lookup's, when neither
+// came back), for snow on high ground (rules.js conditions).
 export async function tripWeather(place, start, end, today, { signal, now = Date.now(), prev = null } = {}) {
   if (!place || place.lat === undefined) throw new Error('This trip has no place to look up.');
   const days = range(start, end);
   const last = forecastEdge(today, now), first = add(today, -60);
   const fc = days.filter(d => d >= first && d <= last), ty = days.filter(d => d > last);
-  const out = {}, errors = [];
+  const out = {}, errors = [], found = {};
   let fcErr = null;
   const forecast = !fc.length ? null : reach(forecastUrl(place, fc[0], fc.at(-1)), signal, 'the weather service').then(raw => {
     const d = raw.daily || {};
+    if (Number.isFinite(raw.elevation)) found.elev = raw.elevation;
     (d.time || []).forEach((k, i) => {
       if (d.temperature_2m_max?.[i] == null || d.temperature_2m_min?.[i] == null) return;
       const rain = d.rain_sum?.[i], showers = d.showers_sum?.[i];
@@ -191,7 +193,7 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
     // Open-Meteo's own words for a day past its edge, should one still be asked for.
     fcErr = e.status === 400 && /out of allowed range/.test(e.reason) ? new Error('The forecast doesn’t reach that far yet.') : e;
   });
-  if (ty.length) Object.assign(out, await typical(place, ty, today, signal, errors));
+  if (ty.length) Object.assign(out, await typical(place, ty, today, signal, errors, found));
   await forecast;
   // The forecast failed: the last one's days, while it's fresh enough.
   let kept = 0;
@@ -207,7 +209,7 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
   const after = upTo === null ? [] : fc.filter(k => k > upTo);
   const tail = after.length && after[0] >= add(last, -2) ? after : [];
   const holes = gaps.filter(k => !tail.includes(k));
-  if (gaps.length && !signal?.aborted) Object.assign(out, await typical(place, gaps, today, signal, errors));
+  if (gaps.length && !signal?.aborted) Object.assign(out, await typical(place, gaps, today, signal, errors, found));
   if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
   const list = days.map(k => out[k]).filter(Boolean), missing = days.some(k => k >= first && !out[k]);
   // Nothing new, and the weather service couldn't be reached at all (no connection, say), or what's kept doesn't
@@ -215,6 +217,8 @@ export async function tripWeather(place, start, end, today, { signal, now = Date
   // page says why. One that answered with an error (busy, or a day's lookups used up) keeps its days.
   if (!list.length || (list.length === kept && (!fcErr.status || missing))) throw fcErr || errors[0] || new Error('No weather came back for those days.');
   const wx = { at: now, for: placeKey(place), days: list, v: WX_V };
+  const elev = found.elev ?? (prev && forPlace(prev, place) && Number.isFinite(prev.elev) ? prev.elev : null);
+  if (elev !== null) wx.elev = Math.round(elev);
   if (kept) wx.fcAt = was;
   const err = missing ? SHORT.missing
     : kept ? SHORT.kept(was, now) + (gaps.length ? SHORT.keptGaps : '')
@@ -253,8 +257,9 @@ export function stale(wx, start, end, today, now = Date.now(), place) {
 
 // What the weather means for packing. Thresholds in °C. On a trip of longDays or more, cool comes along with cold when
 // mildDays of its days have a low between cold and cool (rules.js conditions).
-// Some sun is a UV index of someUv or more (the WHO: protection from UV 3), strong sun uv or more.
-export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, someUv: 3, rad: 20, longDays: 8, mildDays: 3 };
+// Some sun is a UV index of someUv or more (the WHO: protection from UV 3), strong sun uv or more, or snow likely at a
+// place snowSun metres up or higher.
+export const LIMITS = { hot: 28, cool: 13, cold: 4, coldDay: 10, rainPop: 50, rainMm: 3, rainShare: 0.3, snowCm: 0.5, snowShare: 0.15, uv: 6, someUv: 3, snowSun: 1500, rad: 20, longDays: 8, mildDays: 3 };
 
 // The rain on a day, in mm. Open-Meteo's precipitation total and its chance of precipitation take in snow as well,
 // so a snow day would otherwise bring an umbrella. Days saved before the rain was asked for take the snow off the

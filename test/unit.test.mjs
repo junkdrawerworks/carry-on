@@ -370,6 +370,57 @@ test('some sun, a UV index of 3 or more, brings sunscreen but not the sun hat', 
   assert.equal(conditions(d, d.trips.t1).why.uv, 'UV up to 4 in Miami');
 });
 
+test('snow likely at a place 1,500 m up or higher is strong sun', async () => {
+  const doc = M.setPref(starter(), 'home', 'US');
+  // Aspen in February, past the forecast: snow on half the days, UV about 4.
+  const typ = (d, uv = 4.2) => ({ d, typ: 1, hi: 0, lo: -12, mm: 2, wet: 0.1, sn: 0.5, rad: 12, uv });
+  const days = [typ('2027-02-10'), typ('2027-02-11', 3.9), typ('2027-02-12', 4.4)];
+  const go = (elev, extra = {}, d = doc) => {
+    const x = trip(d, { place: { name: 'Aspen', cc: 'US', country: 'United States', lat: 39.19, lon: -106.82 }, start: '2027-02-10', end: '2027-02-12', wx: { at: 1, days, v: 2, ...(elev === null ? {} : { elev }) }, ...extra });
+    return plan(x, x.trips.t1);
+  };
+  let p = go(2404);
+  assert.equal(p.cond.auto.snow, true); assert.equal(p.cond.auto.sun, true);
+  assert.equal(p.cond.why.sun, 'Sun on snow at 7,887 ft');
+  assert.equal(p.cond.auto.uv, true); assert.equal(p.cond.why.uv, 'Sun on snow at 7,887 ft');
+  for (const n of ['Sunscreen', 'Sun hat', 'Snow boots', 'Warm coat']) assert.ok(allNames(p).includes(n), n);
+  assert.equal(go(2404, {}, M.setPref(doc, 'units', 'C')).cond.why.sun, 'Sun on snow at 2,404 m');
+  // Lower down, or with no snow likely, or with no height known (a lookup from before), the UV decides.
+  p = go(1200);
+  assert.equal(p.cond.auto.sun, false); assert.equal(p.cond.no.sun, 'UV about 4 then');
+  assert.ok(allNames(p).includes('Sunscreen') && !allNames(p).includes('Sun hat'), 'some sun: sunscreen, no hat');
+  assert.equal(go(null).cond.auto.sun, false);
+  assert.equal(go(1500).cond.auto.sun, true, '1,500 m counts');
+  const dry = trip(doc, { place: { name: 'Aspen', cc: 'US', lat: 39.19, lon: -106.82 }, start: '2027-02-10', end: '2027-02-12', wx: { at: 1, v: 2, elev: 2404, days: days.map(d => ({ ...d, sn: 0 })) } });
+  assert.equal(conditions(dry, dry.trips.t1).auto.sun, false);
+  // A trip that's over, looked up before, keeps what it had.
+  const was = clock.today;
+  try {
+    clock.today = () => '2027-03-01';
+    assert.equal(go(2404, { wx: { at: 1, days, elev: 2404 } }).cond.auto.sun, false);
+  } finally { clock.today = was; }
+  // With stops, only the high place's snow, and it's named.
+  let d = trip(doc, { place: { name: 'Denver', cc: 'US', lat: 39.74, lon: -104.98 }, start: '2027-02-08', end: '2027-02-12', wx: { at: 1, v: 2, elev: 1609, days: [typ('2027-02-08', 3), typ('2027-02-09', 3)].map(x => ({ ...x, sn: 0 })) } });
+  d = M.putStop(d, 't1', { id: 's1', place: { name: 'Aspen', cc: 'US', lat: 39.19, lon: -106.82 }, from: '2027-02-10' });
+  d = M.setStopWx(d, 't1', 's1', { at: 1, v: 2, elev: 2404, days });
+  assert.equal(conditions(d, d.trips.t1).why.sun, 'Sun on snow at 7,887 ft in Aspen');
+  // The lookup keeps the place's height, from the forecast or the archive, and so does the saved copy.
+  const now = Date.parse('2026-11-02T12:00:00Z');
+  const stub = weatherStub(now, (kind, u) => {
+    const time = range(u.searchParams.get('start_date'), u.searchParams.get('end_date'));
+    return { raw: { elevation: kind === 'forecast' ? 2417 : 2404, daily: { time, temperature_2m_max: time.map(() => 0), temperature_2m_min: time.map(() => -10), precipitation_sum: time.map(() => 2), snowfall_sum: time.map(() => 3), shortwave_radiation_sum: time.map(() => 12), uv_index_max: time.map(() => 3) } } };
+  });
+  try {
+    const place = { name: 'Aspen', lat: 39.19, lon: -106.82, cc: 'US' };
+    let wx = await tripWeather(place, '2026-11-04', '2026-11-05', '2026-11-02', { now });
+    assert.equal(wx.elev, 2417);
+    assert.equal(M.cleanWx(wx).elev, 2417);
+    wx = await tripWeather(place, '2027-02-10', '2027-02-11', '2026-11-02', { now });
+    assert.equal(wx.elev, 2404, 'from the archive, past the forecast');
+  } finally { stub.restore(); }
+  assert.equal(M.cleanWx({ at: 1, days, elev: 'high' }).elev, undefined);
+});
+
 test('a sunscreen already on a list that came for strong sun comes for some sun too', () => {
   const before = Date.UTC(2026, 10, 20), since = Date.UTC(2026, 11, 7);
   const item = (name, when, t = before) => M.cleanItem({ id: 'i1', name, bag: 'b1', when, t });

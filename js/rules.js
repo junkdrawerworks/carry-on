@@ -229,7 +229,7 @@ export function conditions(doc, trip) {
   }
   const w = summarize({ days: ls.flatMap(l => l.days) });
   // With stops, each place's days on their own: what the first place that calls for something says.
-  const parts = multi ? ls.map(l => ({ name: l.place?.name, w: summarize({ days: l.days }) })).filter(x => x.w) : [];
+  const parts = multi ? ls.map(l => ({ name: l.place?.name, w: summarize({ days: l.days }), elev: l.wx?.elev })).filter(x => x.w) : [];
   const where = test => { const x = parts.find(p => test(p.w)); return x ? ` in ${x.name}` : ''; };
   if (w && multi) {
     for (const k of ['hot', 'cold', 'rain', 'snow', 'sun', 'some']) w[k] = parts.some(x => x.w[k]);
@@ -240,6 +240,10 @@ export function conditions(doc, trip) {
   const mild = w ? ls.flatMap(l => l.days).filter(d => d.lo > LIMITS.cold && d.lo <= LIMITS.cool) : [];
   const both = !!w && rulesNow && w.cold && nights(trip.start, trip.end) + 1 >= LIMITS.longDays && mild.length >= LIMITS.mildDays;
   if (both) w.cool = true;
+  // Snow likely at a place 1,500 m up or higher is strong sun: fresh snow reflects most of the sun's UV back up, and there's
+  // more of it up there. The place with stops, as its own lookup gives its height.
+  const high = !w || !rulesNow ? null : (multi ? parts : [{ name: '', w, elev: ls[0].wx?.elev }]).find(x => x.w.snow && x.elev >= LIMITS.snowSun);
+  if (high) w.sun = true;
   if (w) {
     for (const k of ['hot', 'cool', 'cold', 'rain', 'snow', 'sun']) auto[k] = w[k];
     // Some sun: a UV index of 3 or more, strong sun included, which brings sunscreen (not the sun hat). A trip that's over,
@@ -265,8 +269,11 @@ export function conditions(doc, trip) {
       : snowy ? often(snowy.w.sn, `Snow in ${snowy.name}`) : often(w.sn, 'Snow');
     // The forecast's UV, or typical weather's estimate of it ("about"), or for typical days saved before there was an
     // estimate, how sunny they were.
+    // Or snow up high: "Sun on snow at 2,404 m", in feet with °F.
+    const height = m => (u === 'C' ? `${Math.round(m).toLocaleString('en-US')} m` : `${Math.round(m * 3.28084).toLocaleString('en-US')} ft`);
     why.sun = w.forecast && w.uv >= LIMITS.uv ? `UV up to ${Math.round(w.uv)}${where(x => x.forecast && x.uv === w.uv)}`
-      : w.tuv >= LIMITS.uv ? `UV about ${Math.round(w.tuv)}${where(x => x.tuv === w.tuv)} then` : sunny ? `Strong sun in ${sunny.name} then` : 'Strong sun then';
+      : w.tuv >= LIMITS.uv ? `UV about ${Math.round(w.tuv)}${where(x => x.tuv === w.tuv)} then` : sunny ? `Strong sun in ${sunny.name} then`
+        : high ? `Sun on snow at ${height(high.elev)}${high.name ? ` in ${high.name}` : ''}` : 'Strong sun then';
     // Why not: highs and lows to the nearest degree in the units shown, as the days show them, but where that lands on
     // the limit itself, just under or just over it, so a condition that's off never reads as on ("Highs just under 28°"
     // for 27.6 °C, where Hot starts at 28 °C; "Lows just over 13°" for 13.3 °C, where cool is 13 °C or less). UV and the
