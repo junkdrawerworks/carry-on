@@ -668,12 +668,16 @@ export function restock(doc, t0 = today()) {
   return left.length ? { trip: t, left } : null;
 }
 
-// The jobs for when you're home still to do after the latest trip that's over, as the trip shows them, while you're
-// home from it: none once another trip has begun since it ended, nor for a trip with no list for home. Trips shows them
-// under that trip. { trip, bag (the first list with any left), left: [rows] } or null.
+// The jobs for when you're home still to do after the trip you're home from, the one that's over that ended last, as
+// it shows them, while you're home: none while a trip is under way (another begun since it ended, or a long stay it was
+// a side trip from, which has its own line on its tag from its last day, and its own ticks once home), nor for a trip
+// with no list for home. Trips shows them under that trip. { trip, bag (the first list with any left), left: [rows] }
+// or null.
 export function homeLeft(doc, t0 = today()) {
-  const t = pastTrips(doc, t0)[0];
-  if (!t || M.trips(doc).some(x => x.start >= t.end && x.start <= t0 && x.end >= t0)) return null;
+  const all = M.trips(doc);
+  if (all.some(x => x.start <= t0 && t0 <= x.end)) return null;
+  const t = all.filter(x => x.end < t0).sort((a, b) => b.end.localeCompare(a.end) || b.start.localeCompare(a.start) || a.id.localeCompare(b.id))[0];
+  if (!t) return null;
   const lists = plan(doc, t, 'back').home.filter(g => g.rows.some(r => !r.done));
   return lists.length ? { trip: t, bag: lists[0].bag, left: lists.flatMap(g => g.rows.filter(r => !r.done)) } : null;
 }

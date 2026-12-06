@@ -477,8 +477,9 @@ function homeView() {
   // Under the latest trip that's over, what it used up that isn't got yet: "Used up: Toothpaste, Poop bags and 4 more",
   // which opens that list. It goes once everything's got, or packed on a later trip.
   const restock = R.restock(doc(), t0), left = restock?.left.map(x => x.name) || [];
-  // Above it, while you're home from that trip, the jobs for when you're home not done yet: "🏡 3 jobs for when you’re
-  // home", which opens the trip at them. It goes once they're all ticked, or another trip has begun.
+  // Under the trip you're home from (the one that ended last), above Used up, while you're home, the jobs for when
+  // you're home not done yet: "🏡 3 jobs for when you’re home", which opens the trip at them. It goes once they're all
+  // ticked, or another trip has begun; not while a long stay it was a side trip from goes on.
   const home = R.homeLeft(doc(), t0);
   return [
     h('div', { class: 'page-head' },

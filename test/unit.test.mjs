@@ -1388,6 +1388,17 @@ test('jobs for when you’re home on Trips: under the latest trip that’s over,
     assert.equal(homeLeft(M.markAll(d, 'last', jobs, 1), t0), null, 'all ticked: none, though an older trip has them all to do');
     // Away again: none once another trip has begun since it ended, on its first day, or its last.
     for (const [start, end] of [['2026-12-03', '2026-12-08'], ['2026-11-25', '2026-12-05'], [t0, t0]]) assert.equal(homeLeft(put(d, 'now', start, end), t0), null, `away ${start} to ${end}`);
+    // A side trip from a long stay still under way: you're not home yet, and on the long stay's last day its tag names
+    // them, so Trips doesn't too. Home from the long stay, they're the long stay's, ticked on its Coming home, though
+    // the side trip started later.
+    const stay = put(d, 'stay', '2026-11-10', '2026-12-08');
+    assert.equal(homeLeft(stay, t0), null, 'still on the long stay');
+    clock.today = () => '2026-12-08';
+    assert.equal(homeLeft(stay, '2026-12-08'), null, 'the long stay’s last day');
+    clock.today = () => '2026-12-09';
+    assert.deepEqual([homeLeft(stay, '2026-12-09').trip.id, homeLeft(stay, '2026-12-09').left.length], ['stay', jobs.length], 'home from the long stay');
+    assert.equal(homeLeft(M.markAll(stay, 'stay', jobs, 1), '2026-12-09'), null, 'ticked on the long stay: none, though the side trip has some left');
+    clock.today = () => t0;
     // A trip with no list for home shows nothing: none on My list, or the list left off it, or not what it calls for.
     assert.equal(homeLeft(trips(M.setPref(starter(), 'home', 'US')), t0), null, 'none on My list');
     assert.equal(homeLeft(M.mark(d, 'last', 'x:' + list.id, 'skip'), t0), null, 'left off');
