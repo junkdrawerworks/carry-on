@@ -827,8 +827,11 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   // Each stop needs a place and a night after leaving and before coming back, no two on one night.
   await page.click('text=Make my list');
   assert.equal(await alert(), 'Which place is the stop? Pick one, or take the stop off.');
+  // Added before the dates, its first night came with them, halfway between Leave and Back.
+  assert.equal(await page.inputValue('.stop input[type=date]'), await day(page, 6));
   await page.fill('#' + stopBox, 'Pari');
   await page.locator('.stop .results button', { hasText: 'France' }).click();
+  await page.fill('.stop input[type=date]', '');
   await page.click('text=Make my list');
   assert.equal(await alert(), 'When do you get to Paris? Pick the first night there.');
   await page.fill('.stop input[type=date]', await day(page, 9));
@@ -925,6 +928,61 @@ for (const clock of [null, (() => { const t = new Date(); t.setHours(0, 30, 0, 0
   assert.equal(await page.locator('.pass .sub').innerText(), 'United Kingdom', 'as a trip with one place has it');
   assert.match(await row(page, 'Plug adapter').innerText(), /🔌 Type G, 230\u00a0V · check/);
   assert.ok(!(await rowsText(page)).includes('Swimsuit'), 'no Paris heat');
+  await ctx.close();
+}
+
+// ================= A new stop starts on a night already filled in =================
+// Add a stop's first night starts halfway between the last place's first night and Back, once both are picked, and
+// moves with Leave until one is picked by hand. With no night free (a one-night trip), it stays empty.
+{
+  const { ctx, page } = await phone();
+  await page.click('text=Start with a starter list');
+  await page.click('text=Plan a trip');
+  await page.fill('#where', 'Lond');
+  await page.locator('.results button', { hasText: 'United Kingdom' }).click();
+  const night = n => page.inputValue(`#night-n${n}`), days = (...ns) => Promise.all(ns.map(n => day(page, n)));
+  await page.click('.add-stop');
+  assert.equal(await night(0), '', 'no dates yet');
+  await page.fill('#start', await day(page, 10));
+  assert.equal(await night(0), '', 'Back as Leave: no night free');
+  await page.fill('#end', await day(page, 24));
+  assert.equal(await night(0), await day(page, 17), 'Leave the 10th, Back the 24th: the 17th');
+  // Another: halfway between that one's night and Back.
+  await page.click('.add-stop');
+  assert.equal(await night(1), await day(page, 21));
+  // Both move with Leave; one picked by hand stays put.
+  await page.fill('#start', await day(page, 11));
+  assert.deepEqual([await night(0), await night(1)], await days(18, 22), 'they move with Leave');
+  await page.fill('#night-n0', await day(page, 13));
+  await page.fill('#start', await day(page, 10));
+  assert.deepEqual([await night(0), await night(1)], await days(13, 21), 'picked by hand, it stays');
+  // Back sooner than a stop's night: halfway again.
+  await page.fill('#end', await day(page, 20));
+  assert.equal(await night(1), await day(page, 17));
+  // A reload keeps it so, still moving with Leave.
+  await page.reload();
+  await page.waitForSelector('.form');
+  assert.deepEqual([await night(0), await night(1)], await days(13, 17));
+  await page.fill('#start', await day(page, 11));
+  assert.deepEqual([await night(0), await night(1)], await days(13, 18));
+  await page.fill('#where-n0', 'Pari');
+  await page.locator('.stop').nth(0).locator('.results button', { hasText: 'France' }).click();
+  await page.fill('#where-n1', 'Port');
+  await page.locator('.stop').nth(1).locator('.results button', { hasText: 'Portugal' }).click();
+  await fits(page, 'the trip form with stops filled in');
+  await page.click('text=Make my list');
+  await page.waitForSelector('.pass h1');
+  assert.equal(await page.locator('.pass .sub').innerText(), 'London,\u00a0United Kingdom → Paris,\u00a0France → Porto,\u00a0Portugal');
+  assert.deepEqual(await page.evaluate(() => Object.values(Object.values(window.carryOn.store.doc.trips)[0].stops).map(s => s.from).sort()), await days(13, 18));
+  // One night: none free, so a new stop stays empty, as before.
+  await page.click('main .crumb');
+  await page.click('text=Plan a trip');
+  await page.fill('#where', 'Lisb');
+  await page.locator('.results button').first().click();
+  await page.fill('#start', await day(page, 5));
+  await page.fill('#end', await day(page, 6));
+  await page.click('.add-stop');
+  assert.equal(await night(0), '', 'a one-night trip: empty');
   await ctx.close();
 }
 

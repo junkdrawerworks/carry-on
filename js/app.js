@@ -58,7 +58,7 @@ function keepDraft() {
   const kept = Object.fromEntries(PLAIN.filter(k => k in draft).map(k => [k, draft[k]]));
   for (const k of SETS) if (draft[k]) kept[k] = [...draft[k]];
   kept.typed = draft.main?.typed || '';
-  kept.stops = draft.stops.map(({ key, id, place, from, was, moves, after, auto, typed }) => ({ key, id, place, from, was, moves, after, auto, typed }));
+  kept.stops = draft.stops.map(({ key, id, place, from, was, moves, after, auto, mid, typed }) => ({ key, id, place, from, was, moves, after, auto, mid, typed }));
   try { sessionStorage.setItem(DRAFT, JSON.stringify(kept)); } catch { /* no room, or no storage here: it lasts while the page is open */ }
 }
 function readDraft(key) {
@@ -1882,10 +1882,28 @@ function tripForm(t, again = false) {
     const inside = s => { const at = D.add(s.was, by); return at > st.start && at < st.end; };
     return dr.stops.every(s => !s.moves || inside(s)) ? by : 0;
   };
+  // A stop added on this form (mid) starts halfway between the last place's first night and Back (Leave the 15th, Back
+  // the 25th: the 20th), once both are picked and there's a night free between them, and then moves with Leave, as
+  // going again's stops do (after), till its night is picked by hand. With no night free (a one-night trip) it waits,
+  // empty; and one whose night ends up outside the dates (Back moved sooner) is put halfway again.
+  const halfway = s => {
+    if (!D.isDay(st.start) || !D.isDay(st.end)) return '';
+    const last = dr.stops.filter(x => x !== s && x.from > st.start && x.from < st.end).reduce((a, x) => (x.from > a ? x.from : a), st.start);
+    const n = D.nights(last, st.end);
+    return n >= 2 ? D.add(last, Math.round(n / 2)) : '';
+  };
+  const placeNew = () => {
+    for (const s of dr.stops) {
+      if (!s.mid || (s.from && s.from > st.start && s.from < st.end)) continue;
+      s.from = halfway(s);
+      s.after = s.from ? D.nights(st.start, s.from) : undefined;
+    }
+  };
   const nights = () => {
-    for (const s of dr.stops) if (s.auto && st.start) s.from = D.add(st.start, s.after);
+    for (const s of dr.stops) if (s.auto && st.start && s.after !== undefined) s.from = D.add(st.start, s.after);
     const by = movedBy();
     for (const s of dr.stops) if (s.moves) s.from = D.add(s.was, by);
+    placeNew();
     for (const s of dr.stops) {
       const x = stopsBox.querySelector('#' + CSS.escape('night-' + s.key));
       if (x) { x.value = s.from; nightRange(x); }
@@ -1919,7 +1937,7 @@ function tripForm(t, again = false) {
     if (broughtLine.textContent !== said) broughtLine.textContent = said;
   };
   const stopRow = s => {
-    const pickNight = e => { s.from = e.target.value; s.auto = s.moves = false; changed(); };
+    const pickNight = e => { s.from = e.target.value; s.auto = s.moves = s.mid = false; changed(); };
     const night = h('input', { type: 'date', id: 'night-' + s.key, value: s.from, oninput: pickNight, onchange: pickNight });
     nightRange(night);
     // Each says which stop it takes off: "Take Porto off".
@@ -1939,8 +1957,9 @@ function tripForm(t, again = false) {
         h('div', { class: 'field' }, h('label', { for: 'night-' + s.key }, 'First night there'), night), off));
   };
   const addStop = h('button', { type: 'button', class: 'btn small add-stop', hidden: !st.place, onclick: () => {
-    const s = { key: 'n' + dr.n++, id: '', place: null, from: '' };
+    const s = { key: 'n' + dr.n++, id: '', place: null, from: '', auto: true, mid: true };
     dr.stops.push(s);
+    placeNew();
     changed();
     drawStops();
     stopsBox.querySelector('#' + CSS.escape('where-' + s.key))?.focus();
