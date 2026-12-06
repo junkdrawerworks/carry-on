@@ -60,6 +60,8 @@ let last = { action: undefined, at: 0 }, next = null;
 // reader using the keyboard hears that it can.
 let undoNow = null, byKeys = false;
 const mac = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+// An iPhone or iPad (an iPad's Safari says it's a Mac, but a Mac has no touch screen).
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const lives = () => ['said', 'sheetSaid'].map(id => document.getElementById(id));
 function hideToast() {
   document.getElementById('toast').hidden = true;
@@ -269,15 +271,38 @@ export function setupSheet() {
   t.addEventListener('focusout', () => pause(false));
   // A tap on the dimmed page around the sheet closes it.
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  // An iPhone or iPad puts its keyboard over the page rather than making it shorter (Safari doesn't take
+  // interactive-widget: MDN's browser compatibility data for the viewport meta), so a sheet's Save or Next could sit
+  // under it. While something in the sheet is being typed into, the sheet is lifted by how much of the screen the
+  // keyboard covers: the page's height below what's in view (window.visualViewport, which shrinks with the keyboard and
+  // moves down when Safari scrolls what's in view), and kept to the height in view. Not when zoomed in, where what's in
+  // view is smaller for that instead, and not elsewhere: Chrome on Android makes the page shorter, as it's asked to.
+  const vv = window.visualViewport;
+  const lift = () => {
+    const f = document.activeElement;
+    const typing = dlg.open && dlg.contains(f) && f.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="file"], [type="range"], [type="color"])');
+    const kb = ios && vv && typing && Math.abs(vv.scale - 1) < 0.01 ? Math.round(innerHeight - vv.height - vv.offsetTop) : 0;
+    const on = kb > 80;
+    dlg.classList.toggle('kb', on);
+    for (const [k, v] of [['--kb', kb], ['--kb-top', Math.round(vv?.offsetTop || 0)], ['--kb-room', Math.round(vv?.height || 0)]]) {
+      if (on) dlg.style.setProperty(k, v + 'px'); else dlg.style.removeProperty(k);
+    }
+  };
   // With the keyboard up, Chrome on Android makes the page shorter, and it counts a field behind the sheet's title
   // or its buttons as in view, so the field being typed in is brought clear of them here (the sheet's
-  // scroll-padding says how far). An iPhone puts its keyboard over the page instead.
+  // scroll-padding says how far). On an iPhone, the sheet is lifted first.
   (window.visualViewport || window).addEventListener('resize', () => {
+    lift();
     const f = document.activeElement;
     if (dlg.open && dlg.contains(f) && f.matches('input, textarea, select')) f.scrollIntoView({ block: 'nearest' });
   });
+  if (ios && vv) {
+    vv.addEventListener('scroll', lift);
+    dlg.addEventListener('focusin', lift);
+    dlg.addEventListener('focusout', () => setTimeout(lift));
+  }
   // Open again by the time it says it closed: that was the sheet before, and this one's done waits for its own close.
-  dlg.addEventListener('close', () => { placeToast(); if (dlg.open) return; backToOpener(); const f = onClose; onClose = null; if (f) f(); });
+  dlg.addEventListener('close', () => { lift(); placeToast(); if (dlg.open) return; backToOpener(); const f = onClose; onClose = null; if (f) f(); });
   // Enter in a text box inside a sheet presses its main button rather than closing it.
   dlg.addEventListener('submit', e => { e.preventDefault(); dlg.querySelector('.sheet-body .btn.primary:not([disabled])')?.click(); });
   // A sheet with more than one text box and no submit button isn't submitted by Enter at all (HTML Living Standard,

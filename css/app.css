@@ -661,6 +661,13 @@ main > h1 + .card { margin-top: 14px; }
 .sheet-actions .moved { flex: 1 0 100%; margin: 0; }
 .stack > .field { margin-bottom: 0; }
 
+/* An iPhone's or iPad's keyboard is up over the page (ui.js lift): the sheet sits on top of it, within what's in view,
+   and the room kept for the bar at the screen's foot goes, as the keyboard covers that. */
+.sheet.kb { top: var(--kb-top, 0px); bottom: var(--kb, 0px); max-height: calc(var(--kb-room, 100dvh) * .92); }
+.sheet.kb .sheet-body:not(:has(> .sheet-actions:last-child)) { padding-bottom: 18px; }
+.sheet.kb .sheet-actions { padding-bottom: 12px; }
+.sheet.kb .toast { top: calc(var(--kb-top, 0px) + 12px); }
+
 @media (min-width: 720px) {
   /* In the middle of the screen, it fades in where it is. */
   .sheet { margin: auto; border-radius: 16px; }

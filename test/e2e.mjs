@@ -5661,6 +5661,68 @@ for (const hour of [8, 10]) {
   await ctx.close();
 }
 
+// ================= On an iPhone: a sheet sits above the keyboard =================
+// Safari on an iPhone puts the keyboard over the page, and the page stays as tall: only what's in view
+// (window.visualViewport) gets shorter, and moves down when Safari scrolls the field into view. Here that's a
+// stand-in, as Chromium makes the page itself shorter. Not checked on a real iPhone.
+{
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const inView = () => {
+    const vv = new EventTarget();
+    vv.offsetTop = 0; vv.scale = 1; vv.shown = null;
+    Object.defineProperty(vv, 'height', { get: () => vv.shown ?? innerHeight });
+    Object.defineProperty(window, 'visualViewport', { get: () => vv, configurable: true });
+    // The keyboard comes up, px tall, with what's in view scrolled down by top; keyboard(0) puts it away.
+    window.keyboard = (px, top = 0) => { vv.shown = px ? innerHeight - px : null; vv.offsetTop = px ? top : 0; vv.dispatchEvent(new Event('resize')); vv.dispatchEvent(new Event('scroll')); };
+  };
+  const nextAt = page => page.evaluate(() => { const r = document.querySelector('#sheet .sheet-actions .btn.primary').getBoundingClientRect(), s = document.getElementById('sheet').getBoundingClientRect(); return { next: Math.round(r.bottom), top: Math.round(s.top), bottom: Math.round(s.bottom) }; });
+  const kbd = (page, px, top) => page.evaluate(([px, top]) => window.keyboard(px, top), [px, top]);
+  const { ctx, page } = await phone({ mobile: true, userAgent: IPHONE, init: inView });
+  await page.click('text=Start with a starter list');
+  await page.goto(base + '#/list');
+  await page.locator('.btn', { hasText: 'Paste a list' }).tap();
+  await until(() => sheetOpen(page), 'the paste sheet');
+  // Once it has slid up.
+  await page.evaluate(() => Promise.all(document.getElementById('sheet').getAnimations().map(a => a.finished)));
+  await page.keyboard.type('Toiletries:\n- Toothbrush\n- Floss\n');
+  // A 336 px keyboard on a 390 x 844 phone: Next just above it.
+  await kbd(page, 336, 0);
+  let at = await nextAt(page);
+  assert.ok(at.bottom === 508 && at.next <= 508 && at.next >= 508 - 70, `the sheet on the keyboard, Next just above it (sheet ${at.top}–${at.bottom}, Next to ${at.next})`);
+  assert.ok(at.top >= 0, 'the sheet’s top in view');
+  // Safari scrolls what's in view down 120 px to show the field: the sheet stays within it.
+  await kbd(page, 336, 120);
+  at = await nextAt(page);
+  assert.ok(at.top >= 120 && at.bottom === 628, `within what's in view (sheet ${at.top}–${at.bottom} in 120–628)`);
+  // The keyboard goes: the sheet is back at the foot of the screen.
+  await kbd(page, 0);
+  assert.equal((await nextAt(page)).bottom, 844);
+  await kbd(page, 336, 0);
+  await closeSheet(page);
+  assert.equal(await page.evaluate(() => document.getElementById('sheet').classList.contains('kb') || !!document.getElementById('sheet').style.getPropertyValue('--kb')), false, 'nothing left on the sheet once closed');
+  // Without anything being typed into (a sheet opened with the keyboard still going down), it isn't lifted.
+  await page.locator('.edit-row', { hasText: 'Belt' }).tap();
+  await until(() => sheetOpen(page), 'the item editor');
+  await page.evaluate(() => Promise.all(document.getElementById('sheet').getAnimations().map(a => a.finished)));
+  await kbd(page, 336, 0);
+  assert.equal((await nextAt(page)).bottom, 844, 'nothing typed into, nothing lifted');
+  await page.locator('#sheet input[type=text]').first().focus();
+  assert.equal((await nextAt(page)).bottom, 508, 'Name tapped: Save above the keyboard');
+  await kbd(page, 0);
+  await closeSheet(page);
+  await ctx.close();
+  // On Android, Chrome makes the page shorter instead, and a shorter view alone (zoomed in, say) lifts nothing.
+  const android = await phone({ mobile: true, init: inView });
+  await android.page.click('text=Start with a starter list');
+  await android.page.goto(base + '#/list');
+  await android.page.locator('.btn', { hasText: 'Paste a list' }).tap();
+  await until(() => sheetOpen(android.page), 'the paste sheet');
+  await android.page.evaluate(() => Promise.all(document.getElementById('sheet').getAnimations().map(a => a.finished)));
+  await kbd(android.page, 336, 0);
+  assert.equal((await nextAt(android.page)).bottom, 844, 'not on Android');
+  await android.ctx.close();
+}
+
 // ================= Things that move, once =================
 // render() draws the page afresh after every tap, so something that moves has to be marked for just the one redraw.
 {
